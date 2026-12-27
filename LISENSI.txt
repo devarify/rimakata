@@ -1,4 +1,7 @@
-Rimakata memakai karya berikut. Terima kasih kepada para pembuatnya.
+Rimakata: Copyright (c) 2026 Arif Yulianto, lisensi MIT.
+Teks lengkap: https://github.com/devarify/rimakata/blob/main/LICENSE
+
+Rimakata memakai karya berikut, masing-masing dengan lisensinya sendiri. Terima kasih kepada para pembuatnya.
 
 LVGL 8.4 dan lv_drivers      MIT                  lvgl.io
 FreeType 2.10.2              FreeType License     freetype.org
