@@ -4,13 +4,15 @@
 
 Pemutar musik dengan lirik berjalan untuk Snowsky Disc: album, artis, genre, playlist, lagu yang disukai, antrean, dan lirik yang mengikuti lagu. Setelan Wi-Fi, Bluetooth, dan equalizer diambil dari Disc, jadi tidak perlu diatur dua kali. Dipasang dari kartu TF; firmware tidak diubah.
 
-> **Status 1.1.3:** memutar lagu dan mengambil lirik lewat Wi-Fi sudah terbukti di Disc sungguhan pada versi 1.0.1. **Jangan memakai 1.1.0: pada percobaan pertama, Disc memulai ulang.** Versi 1.1.1 memperbaiki penyebab yang paling mungkin, dan 1.1.1 dan 1.1.2 sudah berjalan 5 dan 9 menit di Disc sungguhan lalu ditutup dengan normal. Fitur baru lainnya sebagian besar **baru lulus di simulator dan emulator**. Lihat [Yang perlu dipastikan di Disc](#yang-perlu-dipastikan-di-disc).
+> **Status 1.1.4:** memutar lagu, lirik lewat Wi-Fi, dan headphone Bluetooth sudah terbukti di Disc sungguhan pada versi sebelumnya. **Jangan memakai 1.1.0: pada percobaan pertama, Disc memulai ulang.** Versi 1.1.1 sampai 1.1.3 berjalan 3 sampai 9 menit di Disc sungguhan lalu ditutup dengan normal. Yang baru di 1.1.4, yaitu USB Audio, timer tidur, warna menu, dan status baterai, **baru lulus di simulator dan emulator**. Lihat [Yang perlu dipastikan di Disc](#yang-perlu-dipastikan-di-disc).
 
 ![Beranda, layar putar, dan lirik](docs/gambar/layar.png)
 
 ![Daftar album, isi album, dan playlist](docs/gambar/daftar.png)
 
-![Info lagu, kartu kualitas, dan kartu lirik](docs/gambar/bagikan.png)
+![Tiga kartu Bagikan: lirik, info lagu, dan album](docs/gambar/bagikan.png)
+
+![Warna menu, beranda berwarna Langit, dan timer tidur](docs/gambar/warna.png)
 
 ## Pasang
 1. [Unduh rimakata.zip](https://github.com/devarify/rimakata/raw/main/dist/rimakata.zip), ekstrak, lalu salin folder `apps` ke bagian paling luar kartu TF. Jangan memakai tombol **Code → Download ZIP**; isinya kode sumber.
@@ -28,7 +30,7 @@ Langkah lengkap dengan gambar, cara memperbarui, menghapus, dan mengatasi masala
 | Geser ke bawah di layar putar | Kembali ke daftar |
 | Geser kanan di daftar | Kembali |
 | Geser kiri di daftar | Buka layar putar |
-| Ketuk `•••`, atau tahan sebuah lagu | Menu lagu: suka, tambah ke playlist, putar setelah ini, buka album atau artis, info lagu, bagikan |
+| Ketuk `•••`, atau tahan sebuah lagu | Menu lagu: suka, tambah ke playlist, putar setelah ini, buka album atau artis, info lagu, bagikan. Dari layar putar ada juga timer tidur dan equalizer |
 | Tekan tombol volume sekali, dua kali, atau tahan | Volume atau ganti lagu, sesuai pilihanmu di Settings milik Disc |
 | Tombol putar | Putar atau jeda, juga saat layar mati |
 | Tombol daya | Matikan atau nyalakan layar, musik tetap berjalan |
@@ -54,8 +56,16 @@ Rimakata hanya membaca setelan itu dan tidak pernah mengubahnya. Hasil bacaannya
 |---|---|
 | **Pure Music** | Pakai mode ini |
 | Storage | Tidak bisa dibuka, karena kartu sedang dipakai komputer |
-| USB Audio | Suara tetap keluar dari lubang headphone Disc. Mengirim suara ke DAC lewat Type-C belum ada di Rimakata; pakai player bawaan |
+| USB Audio | Suara dikirim ke DAC atau DAP di Type-C, lihat [USB Audio](#usb-audio). Baru lulus di simulator, belum terbukti di Disc |
 | USB DAC, AirPlay, penerima Bluetooth | Fungsi itu milik player bawaan dan tidak ada di Rimakata. Kembalikan ke Pure Music dulu. Belum diuji |
+
+### USB Audio
+Disc bisa menjadi pengirim digital ke DAC atau DAP lain. Rimakata mengikuti mode yang dipilih di Disc:
+1. Di Disc, pilih mode **USB Audio**. Di alat penerima, pilih mode USB DAC, lalu sambungkan kabelnya.
+2. Putar satu lagu dari player bawaan sampai terdengar di alat penerima.
+3. Tanpa mencabut kabel, buka Rimakata. Nama DAC muncul di **Pengaturan → USB Audio**.
+
+Volume USB terpisah dan mulai dari 25 supaya tidak mengagetkan. Naikkan ke 100 dan matikan equalizer untuk mengirim suara tanpa diubah; angkanya diingat. ReplayGain tetap diterapkan pada lagu yang punya tag-nya, dan terlihat di Info lagu. Batas volume maksimum di Disc tidak berlaku untuk USB. Kalau kabel dicabut, lagu dijeda. Selama di mode ini Disc tidak mengisi baterai dari Rimakata.
 
 ## Lirik
 Rimakata memakai lirik pertama yang tersedia, dengan urutan ini:
@@ -76,11 +86,19 @@ Wi-Fi hanya menyala saat mencari lirik. Yang dikirim ke LRCLIB hanya judul, arti
 ## Info lagu dan Bagikan
 **••• → Info lagu** menampilkan yang biasa dicari audiophile: format dan resolusi (misalnya FLAC 24/96), bitrate, sample rate, bit depth, kanal, rasio kompresi, durasi, dan ukuran file. Untuk lagu yang sedang diputar ada juga sample rate yang dikirim ke DAC, dan apa saja yang diubah Rimakata pada suaranya (equalizer, ReplayGain, atau penggandaan sample rate). Angkanya dibaca dari file lagu.
 
-**••• → Bagikan info lagu** dan **••• → Bagikan lirik** membuka layar bersih untuk difoto. Lirik yang belum ada dicari dulu lewat Wi-Fi:
-- **Kartu kualitas:** sampul, judul, artis, album, dan resolusi lagu.
-- **Kartu lirik:** potongan lirik di atas warna sampul. Geser ke samping untuk berpindah kartu, geser naik atau turun untuk memilih baris. Dari layar lirik, kartunya mulai dari baris yang sedang dinyanyikan. Kartu ini hanya untuk lagu yang sedang diputar.
+**••• → Bagikan** membuka layar bersih untuk difoto. Geser ke samping untuk berpindah di antara tiga kartu:
+- **Album:** sampul besar, judul, artis, album, dan resolusi lagu.
+- **Info lagu:** tabel bitrate, sample rate, bit depth, dan lainnya.
+- **Lirik:** potongan lirik di atas warna sampul, hanya untuk lagu yang sedang diputar. Geser naik atau turun untuk memilih baris. Lirik yang belum ada dicari dulu lewat Wi-Fi.
+
+Dibuka dari layar lirik, kartu lirik tampil lebih dulu, mulai dari baris yang sedang dinyanyikan.
 
 Layar tetap terang selama 3 menit. Ketuk untuk kembali.
+
+## Timer tidur, warna, dan baterai
+- **Timer tidur:** **••• → Timer tidur** di layar putar. Pilih 15 sampai 90 menit, atau berhenti di akhir lagu. Selama terpasang, ikon bulan dan sisa menitnya tampil di puncak layar, dan cincin tipis di tepi layar menyusut. Suara mengecil dalam 12 detik terakhir, lalu lagu dijeda. Disc sendiri tetap menyala.
+- **Warna menu:** **Pengaturan → Warna menu**, delapan pilihan. Layar putar dan lirik tetap mengikuti warna sampul.
+- **Baterai:** persennya tampil di puncak beranda dan layar putar, dengan peringatan di 20% dan 10%.
 
 ## Yang perlu diketahui
 - **Format:** FLAC, MP3, WAV, M4A, AAC, OGG, Opus, APE, WMA, AIFF. Lagu WMA tampil dengan nama file dan foldernya, karena tag WMA belum dibaca.
@@ -92,14 +110,18 @@ Layar tetap terang selama 3 menit. Ketuk untuk kembali.
 - **Bluetooth terputus:** lagu dijeda, tidak pindah ke suara keras.
 - **Player bawaan berhenti** selama Rimakata terbuka dan kembali saat Rimakata ditutup. Ini aturan firmware: hanya satu yang bisa memakai layar dan suara. Untuk kembali, tahan tombol daya 3 detik atau pilih **Pengaturan → Keluar ke player Disc**.
 - **Melanjutkan:** lagu, posisi, dan antrean terakhir diingat saat aplikasi dibuka lagi.
-- **Baterai:** layar redup lalu mati sendiri (15 dan 25 detik saat memutar; di layar lirik 20 detik dan 5 menit). Sekitar semenit setelah layar mati sendiri, layar sentuh ikut tidur; nyalakan dengan tombol daya.
+- **Mengisi baterai:** selama Rimakata terbuka, Rimakata yang mengatur pengisian, dengan perintah yang sama seperti firmware dan mengikuti batas 80% di Disc.
+- **Hemat baterai:** layar redup lalu mati sendiri (15 dan 25 detik saat memutar; di layar lirik 20 detik dan 5 menit). Sekitar semenit setelah layar mati sendiri, layar sentuh ikut tidur; nyalakan dengan tombol daya.
 - **Bahasa:** mengikuti sistem bila terbaca. Bisa diganti di Pengaturan: Indonesia, Inggris, Mandarin sederhana, Mandarin tradisional.
 
 ## Yang perlu dipastikan di Disc
 Pada pemakaian pertama, mulai dengan volume rendah dan periksa:
 - [x] aplikasi terpasang, terbuka, dan sentuhan bekerja
 - [x] lagu terputar, Wi-Fi tersambung, dan lirik muncul (1.0.1)
-- [x] terbuka tanpa memulai ulang Disc (1.1.1 dan 1.1.2, 5 dan 9 menit)
+- [x] terbuka tanpa memulai ulang Disc (1.1.1 sampai 1.1.3, 3 sampai 9 menit)
+- [x] headphone Bluetooth tersambung dan bersuara (1.1.3)
+- [ ] DAC atau DAP di Type-C muncul dan bersuara di mode USB Audio
+- [ ] baterai terisi saat kabel daya dipasang dan Rimakata terbuka
 - [ ] suara tetap ada setelah memajukan lagu dan setelah menggeser waktu lirik
 - [ ] geser kiri dan kanan di layar lirik mengganti lagu
 - [ ] geser ke kanan dari tepi kiri kembali, dan tidak tertukar dengan ganti lagu
@@ -107,7 +129,7 @@ Pada pemakaian pertama, mulai dengan volume rendah dan periksa:
 - [ ] favorit dan playlist dari Disc muncul
 - [ ] equalizer terdengar sama dengan di player bawaan
 - [ ] Wi-Fi yang tersimpan di Disc langsung terpakai
-- [ ] headphone Bluetooth tersambung, bersuara, dan liriknya tepat waktu
+- [ ] lirik tepat waktu lewat Bluetooth
 - [ ] baterai lebih awet atau setidaknya setara dengan player bawaan
 - [ ] player bawaan, Wi-Fi, dan Bluetooth kembali normal setelah Rimakata ditutup
 

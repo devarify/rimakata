@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "audio_out.h"
@@ -12,6 +13,7 @@
 #include "fake_song.h"
 #include "fake_hw.h"
 #include "player.h"
+#include "port.h"
 #include "util.h"
 
 static char dir[] = "/tmp/rimakata-putar-XXXXXX";
@@ -201,6 +203,58 @@ static void part_bluetooth(void)
     ao_route(""); dlclose(lib);
 }
 
+/* A DAC on the cable. The numbers it gets must be those of the song, whatever kind of samples it takes. */
+static char place[9][200];
+static const char *at_place(int i, const char *name, const char *text, size_t n) { snprintf(place[i], 200, "%s/%s", dir, name); if (text && !write_file(place[i], text, n)) exit(2); return place[i]; }
+static void cards(const char *text) { at_place(0, "cards", text, strlen(text)); }
+static void part_usb(void)
+{
+    char name[60] = ""; mkdir(at_place(1, "card2", NULL, 0), 0755); at_place(1, "card2/pcm0p", "", 0); port.sound = dir;
+    cards(""); CHECK(port_dac(name, 60) == -1); cards(" 0 [x2000 ]: x2000 - x2000\n"); CHECK(port_dac(name, 60) == -1); cards(" 1 [Mic ]: USB-Audio - Mic\n"); CHECK(port_dac(name, 60) == -1); cards(" 1 [Mic ]: USB-Audio - Mic\n   \n 2 [D ]: USB-Audio\n"); CHECK(port_dac(name, 60) == 2 && !strcmp(name, "USB DAC"));
+    cards(" 0 [x2000 ]: x2000 - x2000\n    x\n 2 [PD6 ]: USB-Audio - AKLIAM PD6\n    AKLIAM\n"); CHECK(port_dac(name, 60) == 2 && !strcmp(name, "AKLIAM PD6"), "%s", name);
+    const char *a = song("a.flac", "ms=200000"), *hires = song("h.flac", "ms=60000\nrate=192000"); hw.usb_card = 2; hw.usb_most_rate = 192000; ao_route(AO_USB); ao_set_usb_volume(100);
+    for (int bytes = 4; bytes >= 2; --bytes) {
+        hw.usb_most_bytes = bytes; player_stop(); player_start(NULL); long long from = hw.frames; player_play(a, 10000, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(500);
+        CHECK(hw.usb_format == bytes && ao_usb_bits() == bytes * 8 && !hw.dac_powered); int want = 10 * 48000 + 5000, cut = 32 - bytes * 8; CHECK(hw.heard[from + 5000] == (int)((unsigned)want >> cut << cut), "%d byte: %d, seharusnya %d", bytes, hw.heard[from + 5000], want);
+        int32_t p0 = player_get().position_ms; rest(800); CHECK(near(player_get().position_ms - p0, 800, 60), "%d", player_get().position_ms - p0); player_pause(true); CHECK(wait_state(PLAYER_PAUSED, 700));
+    }
+    hw.usb_most_bytes = 4; ao_set_usb_volume(0); long long from = hw.frames; player_play(a, 10000, false); wait_state(PLAYER_PLAYING, 1500); rest(300); CHECK(hw.heard[from + 5000] == 0); ao_set_usb_volume(50); from = hw.frames; player_play(a, 10000, false); wait_state(PLAYER_PLAYING, 1500); rest(300); int half = hw.heard[from + 5000]; CHECK(half > 100000 && half < 200000, "%d", half); ao_set_usb_volume(100);
+    player_play(hires, 0, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(300); CHECK(player_get().out_rate == 192000); hw.usb_most_rate = 96000; player_play(a, 0, false); wait_state(PLAYER_PLAYING, 1500); player_play(hires, 0, false); CHECK(wait_state(PLAYER_BAD_AUDIO, 3000)); /* more than it can take: said, not skipped silently */
+    hw.usb_most_rate = 192000; player_play(a, 0, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(300); long long local = hw.frames; hw.usb_gone = 1; cards(""); CHECK(wait_state(PLAYER_BAD_AUDIO, 4000)); rest(100); local = hw.frames; rest(300); CHECK(hw.frames == local && !hw.dac_powered);
+    ao_route(""); player_play(a, 0, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(200); CHECK(hw.dac_powered && !ao_usb_bits());
+}
+
+/* Charging, as the firmware's supervisor does it. */
+static struct { unsigned long what[4000]; int count, plugged, level, broken; } line;
+static int ask_line(int fd, unsigned long what) { (void)fd; if (line.count < 4000) line.what[line.count++] = what; return line.broken == 1 ? -1 : 0; }
+static long read_line(int fd, void *data, size_t size) { (void)fd; if (line.broken == 2) return -1; unsigned char c = (unsigned char)line.plugged; memcpy(data, size == 1 ? (void *)&c : (void *)&line.level, size); return (long)size; }
+static int times(unsigned long what) { int n = 0; for (int i = 0; i < line.count; ++i) n += line.what[i] == what; return n; }
+static void charging(const char *power, const char *role, bool protect)
+{
+    char p[100]; int n = 0; for (const char *w[] = {"mq_player", "--app", "./rimakata", "self", power, "y"}, **x = w; x < w + 6; ++x) n += snprintf(p + n, sizeof(p) - (size_t)n, "%s", *x) + 1;
+    port.parent = at_place(2, "parent", p, (size_t)n); port.role = at_place(3, "role", role, strlen(role)); port.charger = at_place(4, "c", "", 0); port.plug = at_place(5, "p", "", 0); port.meter = at_place(6, "m", "", 0);
+    port.request = ask_line; port.fetch = read_line; port.pace_ms = 10; port.retry_ms = 30; line.count = 0; port_start(protect); rest(150);
+}
+static void battery(const char *s) { port.battery = at_place(7, "b", s, strlen(s)); }
+static void part_charge(void)
+{
+    enum { SINK = 0x20004e26, OFF = 0x20004928, ON = 0x20004929, METER = 0x2000410b, METER_END = 0x20004116 };
+    battery("50\n"); line.plugged = 1; line.level = 900;
+    charging("y", "device\n", true); CHECK(!port_ours() && !line.count); port_stop(); charging("y", "host\n", true); CHECK(!port_ours() && port_feeds() && !line.count); port_stop();
+    charging("n", "host\n", true); CHECK(port_ours() && port_feeds() && !line.count); port_stop(); /* the DAC's power is not touched at all */
+    port.parent = "/tidak/ada"; port_start(true); CHECK(!port_ours()); port_stop();
+    charging("n", "device\n", true); CHECK(port_ours() && !port_feeds() && line.what[0] == METER && line.what[1] == SINK && line.what[2] == OFF && times(ON) == 3 && times(OFF) == 1, "%d %d", times(ON), times(OFF));
+    battery("80\n"); rest(80); CHECK(times(OFF) == 2); rest(80); CHECK(times(OFF) == 2 && times(ON) == 3); battery("79\n"); rest(100); CHECK(times(ON) == 6);
+    line.plugged = 0; rest(80); CHECK(times(OFF) == 3); line.plugged = 1; line.level = 500; rest(80); CHECK(times(ON) == 6); line.level = 501; rest(100); CHECK(times(ON) == 9);
+    battery("aneh\n"); rest(80); CHECK(times(OFF) == 4); battery("250\n"); rest(60); CHECK(times(ON) == 9); battery("20\n"); rest(100); CHECK(times(ON) == 12); port_stop(); CHECK(line.what[line.count - 1] == METER_END); int n = line.count; rest(60); CHECK(line.count == n);
+    bool on; port.status = at_place(8, "s", "Discharging\n", 12); battery("95\n"); CHECK(port_battery(&on) == 95 && !on); charging("n", "device\n", false); CHECK(times(ON) == 3); CHECK(port_battery(&on) == 95 && on); /* the limit is off on the Disc */
+    line.broken = 2; rest(60); n = times(ON); CHECK(port_battery(&on) == 95 && !on); CHECK(line.what[line.count - 1] == METER_END || times(OFF) > 1); rest(80); CHECK(times(ON) == n); line.broken = 0; rest(200); CHECK(times(ON) == n + 3, "%d %d", times(ON), n); port_stop();
+    line.broken = 1; charging("n", "device\n", true); CHECK(times(ON) == 0); port_stop(); line.broken = 0;
+    port.status = at_place(8, "s", "Charging\n", 9); CHECK(port_battery(&on) == 95 && on); battery("101\n"); CHECK(port_battery(&on) == -1); battery(""); CHECK(port_battery(NULL) == -1);
+    port.charger = "/tidak/ada"; line.count = 0; port_start(true); rest(80); CHECK(times(ON) == 0 && times(OFF) == 0); port_stop();
+    for (int i = 0; i < line.count; ++i) CHECK(line.what[i] == METER || line.what[i] == METER_END); /* never anything unknown to a power chip */
+}
+
 int main(int argc, char **argv)
 {
     const char *part = argc > 1 ? argv[1] : "basic";
@@ -212,6 +266,8 @@ int main(int argc, char **argv)
     else if (!strcmp(part, "units")) part_units();
     else if (!strcmp(part, "tune")) part_tune();
     else if (!strcmp(part, "bluetooth")) part_bluetooth();
+    else if (!strcmp(part, "usb")) part_usb();
+    else if (!strcmp(part, "charge")) part_charge();
     else part_sleep();
     CHECK(hw.silent == 0, "%lld bagian dikirim ke jalur bisu", hw.silent); /* everything sent was heard */
     player_stop(); decoder_unload();

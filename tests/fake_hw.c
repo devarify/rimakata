@@ -16,7 +16,7 @@ fake_hw hw = {.screen = 60, .touch = 1};
 #define RULE(x) do { if (!(x)) { fprintf(stderr, "SDK rule broken: %s (%s)\n", #x, __func__); abort(); } } while (0)
 
 struct disc_hw_audio { unsigned int rate; int powered, muted; };
-struct pcm { struct pcm_config c; unsigned int size; int running, ready, dead; long long written, played; double since; };
+struct pcm { int usb; struct pcm_config c; unsigned int size; int running, ready, dead; long long written, played; double since; };
 static struct disc_hw_audio dac;
 static struct pcm *the_pcm;
 static int dac_open;
@@ -75,9 +75,17 @@ static void advance(struct pcm *p)
 static long long heard_at;
 struct pcm *pcm_open(unsigned int card, unsigned int dev, unsigned int flags, const struct pcm_config *c)
 {
-    RULE(card == 0 && dev == 3 && flags == PCM_OUT && !the_pcm && dac_open && dac.powered && dac.rate == c->rate);
-    RULE(c->channels == 2 && c->format == PCM_FORMAT_S32_LE);
+    int bytes = c->format == PCM_FORMAT_S32_LE ? 4 : c->format == PCM_FORMAT_S24_3LE ? 3 : c->format == PCM_FORMAT_S16_LE ? 2 : 0;
+    RULE(!the_pcm && flags == PCM_OUT && c->channels == 2 && bytes);
+    RULE(card ? (int)card == hw.usb_card && dev == 0 && !(dac_open && dac.powered) : dev == 3 && bytes == 4 && dac_open && dac.powered && dac.rate == c->rate);
     struct pcm *p = calloc(1, sizeof(*p));
+    if (card) {
+        p->usb = bytes; p->c = *c; p->size = c->period_size * c->period_count;
+        p->ready = !hw.usb_gone && bytes <= hw.usb_most_bytes && (int)c->rate <= hw.usb_most_rate && p->size * bytes * 2 <= 1 << 20;
+        hw.usb_format = bytes; the_pcm = p; heard_at = hw.frames;
+        if (p->ready) hw.pcm_opens++;
+        return p;
+    }
     p->c = *c; p->size = c->period_size * c->period_count; p->ready = 1;
     if (hw.pcm_open_fails > 0) { --hw.pcm_open_fails; p->ready = 0; }
     if (hw.max_period && (int)c->period_size > hw.max_period) p->ready = 0;
@@ -93,17 +101,22 @@ int pcm_writei(struct pcm *p, const void *data, unsigned int n)
 {
     RULE(p == the_pcm && p->ready);
     if (hw.write_fails > 0) { --hw.write_fails; return -EIO; }
-    if (dac.muted) p->dead = 1;
+    if (p->usb && hw.usb_gone) return -ENODEV;
+    if (!p->usb && dac.muted) p->dead = 1;
     if (hw.runaway) { p->written += n; p->played += n; return p->written == n ? 0 : (int)n; }
     int first = p->written == 0;
-    const int *in = data;
+    const int *in = data; const unsigned char *raw = data;
     for (unsigned int done = 0; done < n;) {
         advance(p);
         long long room = p->size - (p->written - p->played);
         if (room <= 0) { usleep(1000); continue; }
         unsigned int k = n - done < room ? n - done : (unsigned int)room;
         for (unsigned int i = 0; i < k; ++i, ++heard_at)
-            if (!p->dead && heard_at < hw.heard_room) hw.heard[heard_at] = in[(done + i) * 2];
+            if (!p->dead && heard_at < hw.heard_room) {
+                unsigned int v = (unsigned int)in[p->usb ? 0 : (done + i) * 2];
+                if (p->usb) { v = 0; for (int k = 0; k < p->usb; ++k) v |= (unsigned int)raw[(done + i) * 2 * p->usb + k] << (32 - p->usb * 8 + k * 8); }
+                hw.heard[heard_at] = (int)v;
+            }
         p->written += k; done += k;
         if (!p->running && p->written - p->played >= p->c.start_threshold) { p->running = 1; p->since = clock_s(); }
     }

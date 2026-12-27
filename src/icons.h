@@ -46,4 +46,8 @@
 #define IC_HEADPHONES "\xEF\x80\x9F"
 #define IC_INFO "\xEE\xA2\x8E"
 #define IC_SHARE "\xEE\xA0\x8D"
+#define IC_USB "\xEE\x87\xA0"
+#define IC_PALETTE "\xEE\x90\x8A"
+#define IC_BEDTIME "\xEE\xBD\x84"
+#define IC_BOLT "\xEE\xA8\x8B"
 #endif

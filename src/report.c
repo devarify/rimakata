@@ -8,6 +8,7 @@
 #include "audio_out.h"
 #include "disc_hw.h"
 #include "player.h"
+#include "port.h"
 #include "stock.h"
 #include "text.h"
 #include "util.h"
@@ -97,13 +98,16 @@ bool report_save(const report_facts *f)
     copy_command(out, "Bluetooth programs", "for p in bluealsa bluetoothctl brcm_patchram_plus hciconfig; do echo $p: $(command -v $p); done; cat /sys/class/rfkill/rfkill*/name 2>/dev/null");
     /* Whether the sound could leave through USB-C, to another player that acts as a DAC. Only looked at. */
     copy_command(out, "USB", "for f in /sys/class/usb_role/*/role /sys/class/typec/port*/*_role /sys/class/typec/port*/port_type /sys/class/udc/*/state "
-                             "/sys/bus/usb/devices/*/product /sys/class/power_supply/*/online /proc/asound/cards /proc/asound/pcm /proc/asound/card[1-9]/stream0; do "
+                             "/sys/bus/usb/devices/*/product /sys/class/power_supply/*/online /sys/class/power_supply/*/capacity /sys/class/power_supply/*/status /proc/asound/cards /proc/asound/pcm /proc/asound/card[1-9]/stream0; do "
                              "[ -r $f ] && echo \"$f: $(cat $f 2>/dev/null)\"; done; "
                              "ls -l /sys/class/usb_role/*/role /sys/class/typec/port*/power_role 2>/dev/null; echo drivers: $(ls /sys/bus/usb/drivers 2>/dev/null); "
                              "echo gadgets: $(ls /sys/kernel/config/usb_gadget 2>/dev/null); zcat /proc/config.gz 2>/dev/null | grep -E 'SND_USB|USB_DWC2|TYPEC|ROLE_SWITCH'");
+    char dac[60] = "none";
+    port_dac(dac, sizeof(dac));
+    fprintf(out, "\n[port]\nlooked after by %s, %s, DAC: %s\n", port_ours() ? "Rimakata" : "the Disc", port_feeds() ? "feeds" : "charges", dac);
     copy_command(out, "Bluetooth sound", "bluealsa-cli -v list-pcms 2>/dev/null | sed 's/dev_[0-9A-Fa-f_]*/dev/g'");
     /* Which mode the Disc runs in shows in what it started. */
-    copy_command(out, "programs", "ps w 2>/dev/null | grep -v ' \\[' | cut -c1-110 | head -60");
+    copy_command(out, "programs", "ps w 2>/dev/null | grep -v ' \\[' | cut -c1-110 | head -60 | sed -E 's/([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}/(address)/g'");
     copy_file(out, "memory", "/proc/meminfo");
     snprintf(path, sizeof(path), "%s/laporan.txt", f->app);
     bool ok = fclose(out) == 0 && write_file(path, data, length);

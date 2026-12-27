@@ -4,7 +4,7 @@ Rimakata adalah pemutar musik dengan lirik berjalan. Aplikasinya disimpan di kar
 
 ![Beranda, layar putar, dan lirik](gambar/layar.png)
 
-> **Versi 1.1.3.** Jangan memakai 1.1.0, karena Disc bisa memulai ulang. Memutar lagu dan lirik lewat Wi-Fi sudah berjalan di Disc sungguhan. Versi 1.1.1 dan 1.1.2 sudah berjalan 5 dan 9 menit di Disc tanpa memulai ulang. Bluetooth dan equalizer baru diuji di simulator. Cadangkan isi kartu TF dulu, dan mulai mendengarkan dengan volume rendah. Aplikasi pihak ketiga di Disc berjalan dengan akses penuh ke sistem, jadi pasang hanya dari sumber yang kamu percaya.
+> **Versi 1.1.4.** Jangan memakai 1.1.0, karena Disc bisa memulai ulang. Memutar lagu dan lirik lewat Wi-Fi sudah berjalan di Disc sungguhan. Headphone Bluetooth juga sudah berjalan. USB Audio, timer tidur, warna menu, dan status baterai baru diuji di simulator. Cadangkan isi kartu TF dulu, dan mulai mendengarkan dengan volume rendah. Aplikasi pihak ketiga di Disc berjalan dengan akses penuh ke sistem, jadi pasang hanya dari sumber yang kamu percaya.
 
 ## Siapkan
 - Snowsky Disc dengan firmware terbaru. Pastikan ada menu **Settings → App management**. Kalau belum ada, [perbarui firmware](https://www.fiio.com/newsinfo/1111807.html) dulu. Aplikasi sejenis, Disc Albums, meminta V2.73 ke atas.
@@ -85,8 +85,16 @@ Disc punya beberapa mode kerja di **Settings → Working Mode**.
 |---|---|
 | **Pure Music** | Pakai mode ini |
 | Storage | Tidak bisa dibuka, karena kartu sedang dipakai komputer |
-| USB Audio | Suara tetap keluar dari lubang headphone Disc. Mengirim suara ke DAC lewat Type-C belum ada di Rimakata; pakai player bawaan |
+| USB Audio | Suara dikirim ke DAC atau DAP di Type-C, lihat [USB Audio](#usb-audio). Baru lulus di simulator, belum terbukti di Disc |
 | USB DAC, AirPlay, penerima Bluetooth | Fungsi itu milik player bawaan dan tidak ada di Rimakata. Kembalikan ke Pure Music dulu. Belum diuji |
+
+### USB Audio
+Disc bisa menjadi pengirim digital ke DAC atau DAP lain. Rimakata mengikuti mode yang dipilih di Disc:
+1. Di Disc, pilih mode **USB Audio**. Di alat penerima, pilih mode USB DAC, lalu sambungkan kabelnya.
+2. Putar satu lagu dari player bawaan sampai terdengar di alat penerima.
+3. Tanpa mencabut kabel, buka Rimakata. Nama DAC muncul di **Pengaturan → USB Audio**.
+
+Volume USB terpisah dan mulai dari 25 supaya tidak mengagetkan. Naikkan ke 100 dan matikan equalizer untuk mengirim suara tanpa diubah; angkanya diingat. ReplayGain tetap diterapkan pada lagu yang punya tag-nya, dan terlihat di Info lagu. Batas volume maksimum di Disc tidak berlaku untuk USB. Kalau kabel dicabut, lagu dijeda. Selama di mode ini Disc tidak mengisi baterai dari Rimakata.
 
 ## Tombol yang perlu diingat
 | Tindakan | Hasil |
@@ -97,7 +105,7 @@ Disc punya beberapa mode kerja di **Settings → Working Mode**.
 | Geser ke bawah di layar putar | Kembali ke daftar |
 | Geser kanan di daftar | Kembali |
 | Geser kiri di daftar | Buka layar putar |
-| Ketuk `•••`, atau tahan sebuah lagu | Menu lagu: suka, tambah ke playlist, putar setelah ini, buka album atau artis |
+| Ketuk `•••`, atau tahan sebuah lagu | Menu lagu: suka, tambah ke playlist, putar setelah ini, buka album atau artis, info lagu, bagikan. Dari layar putar ada juga timer tidur dan equalizer |
 | Tekan tombol volume sekali, dua kali, atau tahan | Volume atau ganti lagu, sesuai pilihanmu di Settings milik Disc |
 | Tombol putar | Putar atau jeda, juga saat layar mati |
 | Tombol daya | Matikan atau nyalakan layar, musik tetap berjalan |
@@ -109,7 +117,7 @@ Kamu juga bisa keluar lewat **Pengaturan → Keluar ke player Disc**.
 
 ## Memperbarui
 1. Salin folder `apps/rimakata` yang baru ke kartu, timpa yang lama.
-2. Di Disc, ketuk lagi `app.json` dan setujui.
+2. Di Disc, ketuk lagi `app.json` dan setujui. **Jangan lewatkan langkah ini di 1.1.4:** tanpa itu, USB Audio tidak akan jalan.
 
 Lirik, playlist, dan pengaturanmu tetap ada. Setelah pembaruan, koleksi bisa dibaca ulang sekali, jadi pembukaan pertama lebih lama.
 
@@ -134,6 +142,9 @@ Lirik, playlist, dan pengaturanmu tetap ada. Setelah pembaruan, koleksi bisa dib
 | Lirik terlalu cepat atau lambat | Ketuk ikon pengatur di kiri bawah layar lirik, lalu − atau +. |
 | Suara hilang setelah menggeser waktu lirik atau memajukan lagu | Kemungkinan besar kesalahan versi 1.0.1. Perbarui ke versi terbaru; kalau masih terjadi, kirim laporannya. |
 | "Suara belum siap" | Pastikan Disc di mode Pure Music, lalu ketuk **Coba lagi**. |
+| Tertulis "Pasang ulang untuk USB" | Disc masih memakai pendaftaran lama. Keluar, ketuk `app.json` sekali lagi di File browser, lalu setujui. |
+| "DAC USB belum terbaca" | Pastikan alat penerima di mode USB DAC. Sambungkan dulu dari player bawaan sampai bersuara, lalu buka Rimakata tanpa mencabut kabel. Kalau tetap kosong, kirim `jejak.txt` dan laporannya. |
+| Suara USB pelan | Naikkan volume di Rimakata; volume USB mulai dari 25. |
 | Bluetooth tersambung tetapi tidak bersuara | Pastikan versinya 1.1.3 atau lebih baru, lalu naikkan volume; Bluetooth punya volume sendiri. Kalau tetap senyap, kirim `jejak.txt` dari `apps/rimakata`. |
 | Equalizer tertulis "Tidak terbaca" | Disc tidak menyimpan kurva preset itu di tempat yang bisa dibaca, jadi lagu diputar tanpa EQ. Buat ulang kurvanya sebagai preset User di Disc. |
 | "Bluetooth tidak menyala" | Tutup dan buka lagi Rimakata, lalu coba sekali lagi. Kalau tetap gagal, kirim laporannya. |

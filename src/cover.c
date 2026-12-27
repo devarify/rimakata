@@ -293,7 +293,7 @@ static uint32_t *fade(const uint8_t *rgb, uint32_t ground, bool photo)
 {
     uint32_t *out = malloc(COVER_FULL * COVER_FULL * 4);
     for (int y = 0; out && y < COVER_FULL; ++y) {
-        double t = photo ? smooth(125, 208, y) : fmax(0.5 * (1 - smooth(0, 90, y)), smooth(70, 215, y) * 0.97);
+        double t = photo ? smooth(125, 208, y) : fmax(0.6 * (1 - smooth(10, 105, y)), smooth(50, 190, y) * 0.97);
         int k = (int)(t * 256);
         for (int x = 0; x < COVER_FULL; ++x) {
             const uint8_t *p = rgb + (y * COVER_FULL + x) * 3;

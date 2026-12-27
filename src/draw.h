@@ -14,8 +14,11 @@ void draw_free(void);
 const lv_font_t *font(font_id id);
 
 extern palette colors;
-extern const palette plain_colors; /* the library; players take the colours of the album */
-#define SURFACE 0x241B20
+extern palette plain_colors; /* the library; players take the colours of the album */
+extern uint32_t surface_color, raised_color; /* tiles, and what lies on or above them */
+#define SURFACE surface_color
+/* Everything in the library's colours, worked out from one. */
+void draw_theme(uint32_t accent);
 #define NO_COLOR UINT32_MAX
 lv_color_t rgb(uint32_t c);
 

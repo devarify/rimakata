@@ -7,9 +7,28 @@
 
 extern const char rk_font_medium[], rk_font_medium_end[], rk_font_bold[], rk_font_bold_end[], rk_font_black[], rk_font_black_end[], rk_font_icons[], rk_font_icons_end[];
 
-const palette plain_colors = {0x000000, 0xFFFFFF, 0xBBADB3, 0xFF86A5, 0x3B0D22};
+palette plain_colors = {0x000000, 0xFFFFFF, 0xBBADB3, 0xFF86A5, 0x3B0D22};
+uint32_t surface_color = 0x241B20, raised_color = 0x3A2D34;
 palette colors = {0x000000, 0xFFFFFF, 0xBBADB3, 0xFF86A5, 0x3B0D22};
 static lv_font_t *fonts[F_COUNT], *others[F_COUNT];
+
+/* A grey with a little of the accent in it. */
+static uint32_t tint(uint32_t accent, double grey, double share)
+{
+    uint32_t v = 0;
+    for (int shift = 16; shift >= 0; shift -= 8)
+        v = v << 8 | (uint32_t)(grey + (accent >> shift & 255) * share);
+    return v;
+}
+
+void draw_theme(uint32_t accent)
+{
+    plain_colors.accent = accent;
+    plain_colors.dim = tint(accent, 157, 0.12);
+    plain_colors.wash = tint(accent, 0, 0.22);
+    surface_color = tint(accent, 17, 0.08);
+    raised_color = tint(accent, 30, 0.115);
+}
 
 void draw_init(const char *cjk)
 {

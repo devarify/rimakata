@@ -12,6 +12,7 @@
 
 #include "disc_hw.h"
 #include "guard.h"
+#include "port.h"
 #include "util.h"
 
 static disc_hw_audio *dac;
@@ -19,7 +20,8 @@ static struct pcm *pcm;
 static unsigned int pcm_rate, buffer_frames, start_frames;
 static uint64_t sent, began; /* frames since the PCM was opened; when it started to play */
 static bool asleep, told;
-static atomic_int volume = 40, applied = -1, far_volume = 50;
+static atomic_int volume = 40, applied = -1, far_volume = 50, usb_volume = 25;
+static atomic_int usb_bytes; /* of a sample, when pcm is a USB DAC */
 static bool far_told;
 static double far_peak; /* the loudest sent to the headphones since they were opened, for the trace */
 static ao_tuning tuning = {0, -1, -1};
@@ -85,6 +87,11 @@ void ao_set_far_volume(int percent)
     far_volume = percent;
 }
 
+void ao_set_usb_volume(int percent)
+{
+    usb_volume = percent;
+}
+
 static atomic_bool tuned; /* the DAC knows the filter and DRE */
 
 void ao_tune(const ao_tuning *t)
@@ -105,9 +112,14 @@ void ao_route(const char *address)
 bool ao_wireless(void)
 {
     pthread_mutex_lock(&route_lock);
-    bool on = route[0] != '\0';
+    bool on = route[0] && strcmp(route, AO_USB);
     pthread_mutex_unlock(&route_lock);
     return on;
+}
+
+int ao_usb_bits(void)
+{
+    return usb_bytes * 8;
 }
 
 /* A PCM that was stopped takes more sound without any error on the Disc, but nothing is heard. So stopping always
@@ -123,9 +135,10 @@ static void close_pcm(void)
     }
     if (!pcm)
         return;
-    if (dac && !asleep)
+    if (dac && !asleep && !usb_bytes)
         disc_hw_audio_set_mute(dac, 1);
     pcm_close(pcm);
+    usb_bytes = 0;
     pcm = NULL;
     pcm_rate = 0;
     sent = 0;
@@ -208,6 +221,46 @@ static bool open_pcm(unsigned int rate)
     return false;
 }
 
+/* The kernel does the talking with the DAC. The best kind of sample it takes is tried first. */
+static bool open_usb(unsigned int rate)
+{
+    static const struct { enum pcm_format format; int bytes; } kinds[] = {{PCM_FORMAT_S32_LE, 4}, {PCM_FORMAT_S24_3LE, 3}, {PCM_FORMAT_S16_LE, 2}};
+    static const unsigned int counts[] = {25, 10, 4}; /* of 20 ms: high rates don't fit half a second into the driver */
+    char name[60] = "", why[128] = "";
+    int card = port_dac(name, sizeof(name));
+    if (card < 0) {
+        guard_soon("sound: no USB DAC");
+        return false;
+    }
+    for (int i = 0; i < 9; ++i) {
+        struct pcm_config config = {
+            .channels = 2,
+            .rate = rate,
+            .period_size = rate / 50,
+            .period_count = counts[i % 3],
+            .format = kinds[i / 3].format,
+            .start_threshold = rate / 50 * 4,
+        };
+        pcm = pcm_open((unsigned int)card, 0, PCM_OUT, &config);
+        if (pcm && pcm_is_ready(pcm)) {
+            usb_bytes = kinds[i / 3].bytes;
+            pcm_rate = rate;
+            buffer_frames = pcm_get_buffer_size(pcm);
+            start_frames = config.start_threshold;
+            sent = 0;
+            guard_soon("sound: USB card %d %s at %u Hz, %d bit, buffer %u, volume %d", card, name, rate, usb_bytes * 8, buffer_frames, (int)usb_volume);
+            return true;
+        }
+        snprintf(why, sizeof(why), "%s", pcm ? pcm_get_error(pcm) : "out of memory");
+        if (pcm)
+            pcm_close(pcm);
+        pcm = NULL;
+    }
+    guard_soon("sound: USB card %d refused %u Hz: %s", card, rate, why);
+    note("USB DAC at %u Hz: %s", rate, why);
+    return false;
+}
+
 static bool load_alsa(void)
 {
     if (alsa.library)
@@ -276,7 +329,7 @@ bool ao_open(unsigned int rate)
     char address[sizeof(route)];
     pthread_mutex_lock(&lock);
     pthread_mutex_lock(&route_lock);
-    bool ok = (remote || (pcm && !asleep)) && pcm_rate == rate && !route_changed;
+    bool ok = (remote || (pcm && (usb_bytes || !asleep))) && pcm_rate == rate && !route_changed;
     route_changed = false;
     memcpy(address, route, sizeof(address));
     pthread_mutex_unlock(&route_lock);
@@ -285,7 +338,7 @@ bool ao_open(unsigned int rate)
         if (address[0]) {
             if (dac && !asleep) /* nobody listens at the sockets */
                 asleep = disc_hw_audio_set_power(dac, 0) == 0;
-            ok = open_remote(address, rate);
+            ok = strcmp(address, AO_USB) ? open_remote(address, rate) : open_usb(rate);
         } else /* A failed session is closed and built again once, as the SDK asks. */
             ok = (prepare_dac(rate) || prepare_dac(rate)) && open_pcm(rate);
         if (!ok)
@@ -305,22 +358,48 @@ static int64_t waiting(void)
     return (int64_t)sent - (int64_t)((now_ms() - began) * pcm_rate / 1000);
 }
 
-/* The DAC takes no part in Bluetooth, so the volume is worked into the sound. Not with the steps of the DAC: those are made
+/* The Disc's DAC takes no part in Bluetooth and USB, so the volume is worked into the sound. Not with the steps of the DAC: those are made
  * for its strong output and left next to nothing here. Half the number is half as loud (10 dB), as BlueALSA counts it. */
-static long write_remote(const int32_t *frames, unsigned int count)
+static void work_volume(const int32_t *frames, int32_t *quiet, unsigned int count, int percent)
 {
-    static int32_t quiet[1024 * 2];
-    int percent = far_volume;
     float left = percent <= 0 ? 0 : percent >= 100 ? 1 : powf((float)percent / 100, 1.661f), right = left;
     if (tuning.balance > 0)
         left *= powf(10, -(float)tuning.balance / 40);
     else
         right *= powf(10, (float)tuning.balance / 40);
-    if (count > 1024)
-        count = 1024;
     for (unsigned int i = 0; i < count; ++i) {
         quiet[i * 2] = (int32_t)((double)frames[i * 2] * left);
         quiet[i * 2 + 1] = (int32_t)((double)frames[i * 2 + 1] * right);
+    }
+}
+
+static int write_usb(const int32_t *frames, unsigned int count)
+{
+    static int32_t quiet[1024 * 2];
+    int size = usb_bytes;
+    if (count > 1024)
+        count = 1024;
+    work_volume(frames, quiet, count, usb_volume);
+    /* Fewer bits are the upper ones. Packed in place: what is written never overtakes what is read. */
+    uint8_t *out = (uint8_t *)quiet;
+    for (unsigned int i = 0; size < 4 && i < count * 2; ++i) {
+        uint32_t v = (uint32_t)quiet[i] >> (32 - size * 8);
+        for (int k = 0; k < size; ++k)
+            *out++ = (uint8_t)(v >> k * 8);
+    }
+    int n = pcm_writei(pcm, quiet, count);
+    if (n < 0)
+        guard_soon("sound: USB stopped: %s", pcm_get_error(pcm));
+    return n == 0 ? (int)count : n;
+}
+
+static long write_remote(const int32_t *frames, unsigned int count)
+{
+    static int32_t quiet[1024 * 2];
+    if (count > 1024)
+        count = 1024;
+    work_volume(frames, quiet, count, far_volume);
+    for (unsigned int i = 0; i < count; ++i) {
         if (!far_told && fabs((double)quiet[i * 2]) > far_peak)
             far_peak = fabs((double)quiet[i * 2]);
     }
@@ -354,7 +433,7 @@ static long device_delay(void)
 bool ao_write(const int32_t *frames, unsigned int count)
 {
     while ((pcm || remote) && count) {
-        int n = remote ? (int)write_remote(frames, count) : pcm_writei(pcm, frames, count);
+        int n = remote ? (int)write_remote(frames, count) : usb_bytes ? write_usb(frames, count) : pcm_writei(pcm, frames, count);
         if (n < 0) {
             if (!remote)
                 note("PCM write: %s", pcm_get_error(pcm));

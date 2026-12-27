@@ -8,6 +8,8 @@ typedef struct {
     int no_delay;         /* the driver can't tell how much is waiting */
     int runaway;          /* writes return at once, as if the sound were already played */
     long long silent;     /* frames that went to a PCM nobody hears */
+    int usb_card, usb_most_bytes, usb_most_rate, usb_gone; /* a DAC on the cable: its number, best sample and rate; pulled out */
+    int usb_format; /* bytes of a sample, last opened */
     int only_rate;        /* pcm_open refuses other rates; 0 = none */
     int dac_opens, dac_powered, pcm_opens, underruns;
     int percent_left, percent_right; /* attenuation last set */

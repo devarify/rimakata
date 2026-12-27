@@ -4,12 +4,15 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#define THEME_COUNT 8
+
 typedef struct {
     char path[1024];
     int32_t position_ms;
     bool playing, on_lyrics;
-    int volume, far_volume; /* sockets, Bluetooth */
+    int volume, far_volume, usb_volume; /* sockets, Bluetooth, USB */
     int eq;                 /* -1 as on the Disc, 0 off, or a preset */
+    int color;              /* of the menus, 0 to THEME_COUNT - 1 */
     char bluetooth[18]; /* the headphones in use, or empty */
     char lang[12]; /* empty: follow the system */
     bool shuffle;

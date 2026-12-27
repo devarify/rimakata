@@ -113,6 +113,24 @@ Yang baru: menu Equalizer (perubahan terdengar tanpa menghentikan lagu, dengan p
 
 **Rencana keluaran USB.** Disc juga dipakai sebagai pengirim digital ke DAC atau DAP lain. Mode USB AUDIO di Disc [mengirim suara digital lewat Type-C](https://www.fiio.com/newsinfo/1111815.html). Menurut [catatan diskOS](https://github.com/b0hemia/diskOS/blob/main/docs/HARDWARE.md), pengendali USB-nya bisa menjadi host. Yang belum diketahui: apakah peran `host` bisa diatur dari aplikasi, dan bagaimana dengan arah daya Type-C, karena `power_manage: "y"` membuat firmware memilih menerima daya. Bagian `[USB]` di laporan hanya membaca keadaannya.
 
+**Hasil di Disc** (`jejak.txt`, 27 Desember 2026): berjalan sekitar 3,5 menit, ditutup normal. Pengguna memastikan musik terdengar di headphone Bluetooth. Volume BlueALSA sebelumnya memang 31 dari 127, jadi dugaan volume terbukti. Sinyal terkeras −9 sampai −10 dB.
+
+### 1.1.4
+**DAC USB tidak terbaca.** Laporan 1.1.3 diambil di mode USB Audio dengan DAP terpasang: peran port `host`, driver `snd-usb-audio` ada, tetapi tidak ada perangkat USB dan hanya kartu suara 0. Menurut [catatan snowsky-disc-qemu](https://github.com/eudj1n/snowsky-disc-qemu/blob/2.x/research/docs/reports/third-party-apps.md), dengan `power_manage: "y"` pengawas firmware menjalankan "switch USB-C to sink and disable OTG" sebelum aplikasi terbuka, sehingga DAC kehilangan sambungan. SDK menyediakan `"n"` untuk aplikasi yang mengatur pengisian dan peran daya sendiri.
+
+| Keputusan | Alasan |
+|---|---|
+| `power_manage: "n"`, dan port dibiarkan di mode USB Audio | Tidak perlu perintah daya apa pun; keadaan dari player bawaan diharapkan tetap |
+| Di mode lain, `port` menirukan pengawas firmware | Tanpa itu, baterai tidak terisi atau batas 80% diabaikan |
+| Tidak menyalakan 5 V sendiri | Nomor perintah untuk peran sumber daya tidak diketahui, dan menebak perintah ke chip daya berbahaya |
+| Argumen pengawas dibaca dari `/proc/<induk>/cmdline` | Pendaftaran lama tetap `"y"` sampai `app.json` diketuk lagi; dua pengatur pengisian tidak boleh berjalan bersama |
+
+**Belum terbukti:** apakah player bawaan sendiri mematikan 5 V saat menyerahkan layar ke aplikasi. Kalau ya, DAC tetap hilang, dan `jejak.txt` akan berisi `usb: still no DAC after 10 s`. Langkah berikutnya saat itu adalah `SGM41513_OTG_ON` (`0x2000492c`), yang memang dikirim player bawaan, dengan persetujuan pengguna.
+
+**Yang baru, atas permintaan pengguna:** satu menu Bagikan dengan tiga kartu, kontrol player yang lebih lapang, warna menu, timer tidur, dan status baterai. Alamat Bluetooth disamarkan di `laporan.txt`.
+
+**Pengujian:** 3.798 pemeriksaan di PC lulus pada jalan penuh terakhir dengan satu kegagalan, yaitu batas waktu tes penyambungan ulang Bluetooth saat komputer sibuk; tes itu lulus 12 dari 12 kali saat diulang, lalu dibuat menunggu keadaan. Sebagai kode MIPS, satu dari 18 jalan tes jeda melaporkan satu sampel hilang saat emulator penuh; 16 ulangan berikutnya lulus, sama dengan kode 1.1.3.
+
 ## 3. Yang dipelajari tentang Disc
 
 **Pasti** berarti terlihat langsung di Disc atau tertulis di SDK. **Kuat** berarti beberapa petunjuk sejalan, tetapi belum dibuktikan langsung.
@@ -185,7 +203,7 @@ Membuka aplikasi menghentikan player bawaan, Wi-Fi, dan Bluetooth, apa pun moden
 |---|---|
 | Pure Music | Mode yang dianjurkan |
 | Storage | Aplikasi tidak bisa dibuka; dipakai untuk menyalin file |
-| USB AUDIO | Disc menjadi pengirim digital ke DAC lewat Type-C. Suara Rimakata tetap ke colokan headphone; lihat rencana di 1.1.3 |
+| USB AUDIO | Disc menjadi pengirim digital ke DAC lewat Type-C. Sejak 1.1.4 Rimakata mengirim suaranya ke DAC itu; lihat 1.1.4 |
 | USB DAC, AirPlay, terima Bluetooth | Fungsinya milik player bawaan. Membuka Rimakata di mode ini belum dicoba. |
 
 Kalau suara gagal dan `WORK_MODE` bukan 0, Rimakata menyarankan pindah ke Pure Music.
@@ -243,6 +261,8 @@ Setiap baris berisi detik sejak dibuka, memori yang masih tersedia, dan langkahn
 - **Berhenti tepat setelah `sound: filter …` atau `sound: opening the DAC`** dengan memori lega: curigai driver DAC.
 - **`bluetooth: connect 0, … stream ready`**: headphone tersambung dan jalur suaranya ada. `no way for the sound`: tersambung tanpa jalur suara.
 - **`sound: Bluetooth took 5 s, loudest … dB`**: suara benar-benar terkirim, sekeras itu. Sekitar −10 dB wajar pada volume 50%; di bawah −40 dB nyaris tidak terdengar.
+- **`port: host, looked after by Rimakata`**: pendaftaran baru dipakai dan portnya mode USB Audio. `by the Disc`: `app.json` perlu diketuk lagi.
+- **`usb: …`** dan **`sound: USB card …`**: nama DAC, format, dan volumenya. `still no DAC after 10 s`: tidak ada yang tersambung.
 - **`crash: signal 11 at …`**: kesalahan kode. Alamatnya bisa dicari dengan `mips-linux-gnu-addr2line`.
 - **Berhenti di tempat lain dengan memori lega**: bandingkan jarak waktunya dengan 10 detik watchdog.
 
@@ -274,7 +294,9 @@ File ini ada di `apps/rimakata/` pada kartu TF. Rimakata menulisnya sendiri saat
 - **Membaca basis data Disc**: `sysconfig.db` sudah terbaca; favorit, playlist, dan kurva equalizer belum dipastikan. Bentuk tabelnya diketahui dari catatan komunitas saja.
 - **Equalizer.** Belum dibandingkan dengan suara player bawaan, dan belum diketahui preset bawaan mana yang punya kurva.
 - **Wi-Fi bersama** dengan file jaringan milik Disc.
-- **Bluetooth**, dari menyalakan layanan sampai suara keluar dan ketepatan lirik.
+- **USB Audio**: apakah DAC tetap tersambung saat aplikasi terbuka, format suaranya, dan pencabutan kabel.
+- **Pengisian baterai** oleh `port`, dan angka baterai dari `cw221X-bat`.
+- **Bluetooth**: ketepatan liriknya. Suaranya sudah terbukti di 1.1.3.
 
 **Harus dibuktikan di Disc:**
 - Suara tetap ada setelah pindah posisi, ganti lagu, dan jeda lama, dengan PCM yang ditutup dan dibuka ulang.
@@ -284,4 +306,4 @@ File ini ada di `apps/rimakata/` pada kartu TF. Rimakata menulisnya sendiri saat
 - Perilaku di mode selain Pure Music.
 - Pemakaian baterai dibanding player bawaan. Belum pernah diukur.
 
-**Langkah berikutnya:** pasang 1.1.3, buka, lalu lihat `jejak.txt`. Kalau berjalan baik, coba setiap butir di atas, lalu simpan laporan dari **Pengaturan → Cek perangkat**. Laporan itu memuat susunan tabel, preset equalizer yang terbaca, dan program Bluetooth yang tersedia. Setiap perbedaan dengan tiruan dijadikan aturan baru di pengujian.
+**Langkah berikutnya:** pasang 1.1.4 dan ketuk `app.json` lagi, buka, lalu lihat `jejak.txt`. Kalau berjalan baik, coba setiap butir di atas, lalu simpan laporan dari **Pengaturan → Cek perangkat**. Laporan itu memuat susunan tabel, preset equalizer yang terbaca, dan program Bluetooth yang tersedia. Setiap perbedaan dengan tiruan dijadikan aturan baru di pengujian.

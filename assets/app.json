@@ -4,6 +4,6 @@
     "icon": "icon.png",
     "executable": "rimakata",
     "audio_mode": "self",
-    "power_manage": "y",
+    "power_manage": "n",
     "long_press_exit": "y"
 }

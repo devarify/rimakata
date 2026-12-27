@@ -1,6 +1,6 @@
 # Rimakata: rancangan
 
-Pemutar musik lengkap dengan lirik berjalan untuk Snowsky Disc (dual CS43131), dipasang dari kartu TF. Dokumen ini menjelaskan versi 1.1.3. Alasan dan riwayatnya ada di [catatan pengembangan](catatan-pengembangan.md).
+Pemutar musik lengkap dengan lirik berjalan untuk Snowsky Disc (dual CS43131), dipasang dari kartu TF. Dokumen ini menjelaskan versi 1.1.4. Alasan dan riwayatnya ada di [catatan pengembangan](catatan-pengembangan.md).
 
 **Tujuan:** dari "ingin dengar" ke "sudah terputar" secepat mungkin, dengan lirik yang pas.
 **Bukan tujuan:** streaming, DSD, dan mengubah setelan Disc.
@@ -16,15 +16,17 @@ Pemutar musik lengkap dengan lirik berjalan untuk Snowsky Disc (dual CS43131), d
 ## Layar
 | Layar | Isi |
 |---|---|
-| Beranda | Enam petak: Disukai, Playlist, Album, Artis, Genre, Lagu. Pengaturan di atas. |
+| Beranda | Enam petak: Disukai, Playlist, Album, Artis, Genre, Lagu. Pengaturan dan status baterai di atas. |
 | Daftar | Album, artis, genre, dan playlist. Daftar panjang bisa digulir cepat per huruf di tepi kanan. |
 | Isi daftar | Sampul, tombol putar dan acak, lalu lagunya. Titik tiga atau tekan lama membuka menu lagu. |
-| Putar | Sampul memenuhi layar, judul, garis waktu, putar/jeda, sebelumnya, berikutnya, acak, ulangi, suka, menu, lirik, antrean |
+| Putar | Sampul memenuhi layar, judul, garis waktu, putar/jeda, sebelumnya, berikutnya, acak, ulangi, suka, menu, lirik, antrean. Baris status di puncak: baterai, dan timer tidur bila terpasang. |
 | Lirik | Baris yang dinyanyikan berwarna putih dan berada di tengah. Ketuk sebuah baris untuk pindah ke sana. |
 | Antrean | Urutan lagu berikutnya |
 | Info lagu | Judulnya resolusi (FLAC 24/96), lalu bitrate, sample rate, bit depth, kanal, kompresi, durasi, ukuran, keluaran, dan apa yang diubah pada suara |
-| Bagikan | Dua kartu tanpa tombol untuk difoto: kualitas dan lirik, masing-masing dengan menunya sendiri. Kartu lirik mencari liriknya sendiri bila belum ada. Layar terang 3 menit; ketuk untuk kembali. |
-| Pengaturan | Bluetooth, Wi-Fi, Setelan dari Disc, bahasa, cek perangkat, keluar |
+| Bagikan | Satu menu, tiga kartu tanpa tombol untuk difoto: album, info lagu, dan lirik. Geser ke samping untuk berpindah; dari layar lirik, kartu lirik tampil dulu. Kartu lirik mencari liriknya sendiri bila belum ada. Layar terang 3 menit; ketuk untuk kembali. |
+| Timer tidur | 15, 30, 45, 60, 90 menit, atau akhir lagu |
+| Warna menu | Delapan warna melingkar mengikuti layar bulat, dengan contoh di tengah |
+| Pengaturan | Bluetooth, USB Audio, equalizer, Wi-Fi, Setelan dari Disc, warna menu, bahasa, cek perangkat, keluar |
 
 Bilah kecil di bawah layar koleksi menunjukkan lagu yang sedang diputar. Baris daftar menyempit mengikuti tepi bulat, sehingga tidak ada teks yang terpotong. Di baris yang sempit, judul didahulukan dan keterangan kanan disembunyikan.
 
@@ -37,12 +39,12 @@ Bilah kecil di bawah layar koleksi menunjukkan lagu yang sedang diputar. Baris d
 
 - **Geser ke kanan dari tepi kiri** (56 piksel dari tepi bulat): kembali di semua layar, seperti player bawaan. Papan ketik dikecualikan supaya ketikan yang tergeser tidak menutupnya. Panah di atas tetap ada.
 - **"Sebelumnya"** pada tombol layar: setelah 3 detik, lagu kembali ke awal dulu.
-- **Garis waktu:** menarik jari jauh dari garis membatalkannya.
+- **Garis waktu:** menarik jari jauh dari garis membatalkannya. Usapan naik atau turun yang dimulai di garis tetap dianggap usapan.
 - **Tombol volume:** sekali, dua kali, dan tahan mengikuti pilihan di Settings Disc. Bila dipakai mengganti lagu, Vol+ = sebelumnya dan Vol− = berikutnya.
 - **Tombol daya:** layar mati atau menyala, musik tetap berjalan. Ditahan 3 detik: keluar.
 
 ## Warna dan huruf
-Koleksi memakai dasar hitam, huruf putih, dan aksen merah muda `#FF86A5`. Layar putar mengambil warna dari sampul. Layar lirik memakai warna sampul yang lebih pekat sebagai latar, dengan kontras yang tetap terjaga. Hurufnya Red Hat Display, ikonnya Material Icons Round, dan aksara Asia memakai huruf milik firmware.
+Koleksi memakai dasar hitam, huruf putih, dan satu aksen pilihan pengguna: Koral `#FF86A5` (awal), Jingga, Madu, Limau, Mint, Langit, Lavender, atau Perak. Warna petak dan abu-abunya dihitung dari aksen itu (`draw_theme`). Layar putar mengambil warna dari sampul. Layar lirik memakai warna sampul yang lebih pekat sebagai latar, dengan kontras yang tetap terjaga. Hurufnya Red Hat Display, ikonnya Material Icons Round, dan aksara Asia memakai huruf milik firmware.
 
 ## Aturan perilaku
 - **Lirik**, urutan sumber: pilihan pengguna, `.lrc` di samping lagu, lirik di dalam file, lalu LRCLIB lewat Wi-Fi. Judul, artis, dan durasi (selisih maks. 2 detik) harus cocok. Hasil unduhan disimpan sebagai `.lrc` di samping lagu dan tidak pernah menimpa file yang ada.
@@ -51,7 +53,11 @@ Koleksi memakai dasar hitam, huruf putih, dan aksen merah muda `#FF86A5`. Layar 
 - **Pengatur waktu lirik:** langkah 0,5 detik sampai ±10 detik, disimpan per lagu. Hanya kata-katanya yang bergeser; suara tidak pernah disentuh.
 - **Buka/tutup:** lagu, posisi, antrean, layar, dan perangkat Bluetooth terakhir dipulihkan. Data rusak diabaikan.
 - **Suara:** setiap berhenti atau pindah posisi, PCM ditutup dan disiapkan dari awal. PCM yang sudah dihentikan tidak boleh dipakai lagi.
-- **Bluetooth putus:** lagu dijeda, tidak dilanjutkan lewat colokan.
+- **Bluetooth putus atau kabel DAC dicabut:** lagu dijeda, tidak dilanjutkan lewat colokan.
+- **USB Audio** (`src/port.c`): Rimakata tidak pernah menyalakan daya 5 V ke luar dan tidak mengubah arah port. Bila Disc sudah di mode USB Audio, portnya dibiarkan, lalu kartu suara `USB-Audio` dipakai begitu muncul. Volume awal 25; di 100 tanpa equalizer dan ReplayGain, setiap bit sama dengan isi file.
+- **Mengisi baterai:** `power_manage: "n"` membuat aplikasi bertanggung jawab atas pengisian. Di mode selain USB Audio, Rimakata mengirim perintah yang sama dengan pengawas firmware, termasuk batas 80%. Kalau Disc masih memakai pendaftaran lama (`"y"`), Rimakata tidak menyentuhnya.
+- **Timer tidur:** dihitung dengan jam, suara mengecil dalam 12 detik terakhir, lalu jeda. Volume kembali begitu lagu berhenti. Tidak terbawa ke pembukaan berikutnya.
+- **Baterai:** dibaca tiap 5 detik hanya saat layar menyala. Kalau sistem tidak memberi angka, tidak ada yang ditampilkan.
 - **Memori:** Disc yang kehabisan memori berhenti menanggapi, lalu watchdog-nya memulai ulang seluruh perangkat. Karena itu JPEG dibaca sepotong-sepotong langsung ke ukuran kecil (`src/jpeg.c`, paling banyak sekitar 5 MB). Gambar lain hanya dibuka bila butuh paling banyak 28 MB dan 30 MB masih tersisa untuk sistem. Tidak ada file gambar yang dimuat utuh.
 - **Jejak dan mode aman** (`src/guard.c`): langkah pembukaan ditulis langsung ke kartu di `jejak.txt`. Tanda di folder data dihapus setelah satu menit atau saat ditutup. Bila tanda itu masih ada saat dibuka, jejak lama disimpan sebagai `jejak-restart.txt`, dan Rimakata mulai tanpa memutar lagu, tanpa membaca sampul baru, tanpa filter dan DRE, dan tanpa menyalakan Bluetooth.
 - **Mengalah pada sistem:** utas suara memakai nice −12, bukan prioritas real-time. Kalau memori tetap habis, kernel diminta menutup Rimakata lebih dulu.
@@ -93,10 +99,10 @@ Dipelajari dari uji di Disc dan catatan [Disc Albums](https://github.com/pipe-co
 ## Susunan kode
 | Bagian | File di `src/` |
 |---|---|
-| Suara | `player` utas pemutar, `decoder` pembungkus libfiio_decoder, `eq` equalizer, `audio_out` DAC, PCM, dan jalur Bluetooth |
+| Suara | `player` utas pemutar, `decoder` pembungkus libfiio_decoder, `eq` equalizer, `audio_out` DAC, PCM, jalur Bluetooth, dan DAC USB |
 | Koleksi | `tags` pembaca tag, `library` lagu dan pengelompokan, `lists` disukai dan playlist, `queue` antrean, `cover` sampul dan warna, `jpeg` pembaca JPEG hemat memori |
 | Lirik | `lrc` pembaca, `lyrics` pencarian, `http` dan `roots` HTTPS |
-| Disc | `stock` setelan dan data player bawaan, `wifi` + `wifi.sh`, `bt` + `bt.sh`, `power` layar dan sentuhan |
+| Disc | `stock` setelan dan data player bawaan, `wifi` + `wifi.sh`, `bt` + `bt.sh`, `port` USB-C, pengisian, dan baterai, `power` layar dan sentuhan |
 | Tampilan | `ui` semua layar, `roll` daftar panjang, `draw` huruf dan bentuk, `icons.h`, `text` terjemahan |
 | Lainnya | `store` simpanan, `report` laporan, `guard` jejak dan mode aman, `util`, `main` perangkat |
 
