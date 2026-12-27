@@ -1,0 +1,25 @@
+#!/bin/bash
+# net.sh <program>: runs test_net with a local server and pretend Wi-Fi tools.
+program=$1; R=$(mktemp -d /tmp/rimakata-net-XXXXXX); mkdir -p "$R/bin" "$R/musik"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout "$R/ca.key" -out "$R/ca.pem" -days 30 -subj "/CN=Uji CA" 2>/dev/null
+openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout "$R/s.key" -out "$R/s.csr" -subj "/CN=localhost" 2>/dev/null
+openssl x509 -req -in "$R/s.csr" -CA "$R/ca.pem" -CAkey "$R/ca.key" -CAcreateserial -days 30 -extfile <(echo "subjectAltName=DNS:localhost") -out "$R/s.pem" 2>/dev/null
+export R
+tool() { printf '#!/bin/bash\n%s\n' "$2" > "$R/bin/$1"; chmod +x "$R/bin/$1"; }
+tool rfkill 'exit 0'
+tool pidof 'exit 1'
+tool wpa_supplicant '[ "$$" ] && touch "$R/radio"; trap "rm -f $R/radio; exit 0" TERM; while :; do sleep 0.05; done'
+tool wpa_cli 'while [ "${1#-}" != "$1" ]; do shift 2; done
+case $1 in ping) [ -f "$R/radio" ] && echo PONG;; scan) echo OK;; reconnect) echo -n u >> "$R/ups"; echo OK;; reconfigure) echo OK;;
+status) [ -f "$R/salah" ] && echo wpa_state=SCANNING || echo wpa_state=COMPLETED;;
+scan_results) printf "bssid / frequency / signal level / flags / ssid\n00:11:22:33:44:01\t2412\t-70\t[WPA2-PSK-CCMP][ESS]\tRumah\n00:11:22:33:44:02\t2412\t-40\t[WPA2-PSK-CCMP][ESS]\tRumah\n00:11:22:33:44:03\t2412\t-50\t[ESS]\tCaf\\\\xc3\\\\xa9\n00:11:22:33:44:04\t2412\t-60\t[WPA2-PSK-CCMP][ESS]\t\\\\x00\\\\x00\n00:11:22:33:44:05\t5180\t-65\t[WPA2-PSK+SAE-CCMP][ESS]\tA\\\\\\\\B\n00:11:22:33:44:06\t5180\t-80\t[WPA2-EAP-CCMP][ESS]\tKantor\nrusak\n\n";; esac'
+tool udhcpc 'touch "$R/ip"'
+tool ifconfig 'if [ $# = 1 ]; then [ -f "$R/ip" ] && [ -f "$R/radio" ] && echo "          inet addr:10.0.0.7  Bcast:10.0.0.255"; elif [ "$2" = down ]; then rm -f "$R/ip"; fi; exit 0'
+# Quick sleeps: the script waits whole seconds for real hardware.
+tool sleep '/bin/sleep 0.05'
+rm -rf /tmp/rimakata-wifi
+python3 -I "$(dirname "$0")/server.py" "$R/s.pem" "$R/s.key" "$R/port" & server=$!
+for i in $(seq 100); do [ -s "$R/port" ] && break; /bin/sleep 0.05; done
+PATH="$R/bin:$PATH" timeout 100 $program "$R" "$(cat "$R/port")" "$R/ca.pem"; code=$?
+kill $server; pgrep -f "$R/bin/wpa_supplicant" >/dev/null && { echo "GAGAL: wpa_supplicant tertinggal"; pkill -f "$R/bin/wpa_supplicant"; code=1; }
+rm -rf "$R"; exit $code

@@ -1,0 +1,18 @@
+#ifndef RK_POWER_H
+#define RK_POWER_H
+
+#include <stdbool.h>
+
+typedef enum { USE_PAUSED, USE_PLAYING, USE_READING } screen_use;
+
+void power_init(void);
+/* Dims and switches off when nothing was touched for a while. Returns ms until it wants to be asked again. */
+int power_update(screen_use use);
+/* A finger or a key: back to full light. Returns false when the touch only woke the screen and must do nothing else. */
+bool power_touch(void);
+void power_toggle(void);
+bool power_screen_off(void);
+/* Full light again, for leaving the app. */
+void power_restore(void);
+
+#endif

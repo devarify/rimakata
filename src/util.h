@@ -1,0 +1,27 @@
+#ifndef RK_UTIL_H
+#define RK_UTIL_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
+
+uint64_t now_ms(void);
+uint64_t hash_text(const char *text);
+/* Reads at most max bytes and adds a terminating NUL. NULL when missing, too large or unreadable. */
+char *read_file(const char *path, size_t max, size_t *length);
+/* Replaces the file in one step, so a power cut leaves either the old or the new content. */
+bool write_file(const char *path, const void *data, size_t length);
+bool file_exists(const char *path);
+bool make_dirs(const char *path);
+char *text_dup(const char *text);
+/* Copies valid UTF-8 only: control characters become spaces, broken bytes become '?'. */
+void text_clean(char *out, size_t size, const char *in);
+const char *path_name(const char *path);
+void path_dir(char *out, size_t size, const char *path);
+/* Path without its extension. */
+void path_stem(char *out, size_t size, const char *path);
+bool has_ext(const char *path, const char *ext);
+
+#endif

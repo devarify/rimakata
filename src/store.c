@@ -1,0 +1,139 @@
+#include "store.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "util.h"
+
+#define MAX_SHIFTS 2000
+
+static char folder[512];
+static saved_state last_saved;
+static bool have_last;
+static struct {
+    uint64_t song;
+    int ms;
+} shifts[MAX_SHIFTS];
+static int shift_count;
+
+const char *store_path(const char *name, char *out, unsigned long size)
+{
+    snprintf(out, size, "%s/%s", folder, name);
+    return out;
+}
+
+static int limit(long value, long low, long high, long otherwise)
+{
+    return (int)(value < low || value > high ? otherwise : value);
+}
+
+void store_init(const char *dir)
+{
+    snprintf(folder, sizeof(folder), "%s", dir);
+    char path[600];
+    make_dirs(store_path("lirik", path, sizeof(path)));
+    have_last = false;
+    shift_count = 0;
+    char *data = read_file(store_path("geser", path, sizeof(path)), 200000, NULL);
+    for (char *row = data; row && *row && shift_count < MAX_SHIFTS;) {
+        unsigned long long song;
+        int ms;
+        if (sscanf(row, "%llx %d", &song, &ms) == 2 && ms >= -10000 && ms <= 10000 && ms) {
+            shifts[shift_count].song = song;
+            shifts[shift_count++].ms = ms;
+        }
+        row = strchr(row, '\n');
+        if (row)
+            ++row;
+    }
+    free(data);
+}
+
+saved_state store_load(void)
+{
+    saved_state s = {.volume = 40};
+    char path[600];
+    char *data = read_file(store_path("terakhir", path, sizeof(path)), 8192, NULL);
+    char *next = NULL;
+    for (char *row = data ? strtok_r(data, "\n", &next) : NULL; row; row = strtok_r(NULL, "\n", &next)) {
+        char *value = strchr(row, '=');
+        if (!value)
+            continue;
+        *value++ = '\0';
+        long n = strtol(value, NULL, 10);
+        if (!strcmp(row, "lagu") && value[0] == '/' && strlen(value) < sizeof(s.path))
+            strcpy(s.path, value);
+        else if (!strcmp(row, "posisi"))
+            s.position_ms = limit(n, 0, 86400000, 0);
+        else if (!strcmp(row, "putar"))
+            s.playing = n == 1;
+        else if (!strcmp(row, "lirik"))
+            s.on_lyrics = n == 1;
+        else if (!strcmp(row, "volume"))
+            s.volume = limit(n, 0, 100, 40);
+        else if (!strcmp(row, "lompat"))
+            s.seek_unit = limit(n, 0, 3, 0);
+        else if (!strcmp(row, "lepas"))
+            s.key_release = n == 1;
+        else if (!strcmp(row, "bahasa") && strlen(value) < sizeof(s.lang))
+            strcpy(s.lang, value);
+    }
+    free(data);
+    return s;
+}
+
+void store_save(const saved_state *s)
+{
+    if (have_last && !strcmp(last_saved.path, s->path) && last_saved.position_ms == s->position_ms &&
+        last_saved.playing == s->playing && last_saved.on_lyrics == s->on_lyrics && last_saved.volume == s->volume &&
+        last_saved.seek_unit == s->seek_unit && last_saved.key_release == s->key_release && !strcmp(last_saved.lang, s->lang))
+        return;
+    char data[1400], path[600];
+    int n = snprintf(data, sizeof(data), "lagu=%s\nposisi=%d\nputar=%d\nlirik=%d\nvolume=%d\nlompat=%d\nlepas=%d\nbahasa=%s\n", s->path,
+                     (int)s->position_ms, s->playing, s->on_lyrics, s->volume, s->seek_unit, s->key_release, s->lang);
+    if (n > 0 && (size_t)n < sizeof(data) && write_file(store_path("terakhir", path, sizeof(path)), data, (size_t)n)) {
+        last_saved = *s;
+        have_last = true;
+    }
+}
+
+int store_shift(const char *song)
+{
+    uint64_t key = hash_text(song);
+    for (int i = 0; i < shift_count; ++i)
+        if (shifts[i].song == key)
+            return shifts[i].ms;
+    return 0;
+}
+
+void store_set_shift(const char *song, int ms)
+{
+    ms = ms > 10000 ? 10000 : ms < -10000 ? -10000 : ms;
+    uint64_t key = hash_text(song);
+    int i = 0;
+    while (i < shift_count && shifts[i].song != key)
+        ++i;
+    if (i == shift_count) {
+        if (!ms)
+            return;
+        if (shift_count == MAX_SHIFTS) /* forget the oldest */
+            memmove(shifts, shifts + 1, sizeof(shifts[0]) * (size_t)--shift_count), --i;
+        shifts[i].song = key;
+        ++shift_count;
+    }
+    if (shifts[i].ms == ms && ms)
+        return;
+    shifts[i].ms = ms;
+    char *data = NULL, path[600];
+    size_t length = 0;
+    FILE *f = open_memstream(&data, &length);
+    if (!f)
+        return;
+    for (int k = 0; k < shift_count; ++k)
+        if (shifts[k].ms)
+            fprintf(f, "%016llx %d\n", (unsigned long long)shifts[k].song, shifts[k].ms);
+    if (fclose(f) == 0)
+        write_file(store_path("geser", path, sizeof(path)), data, length);
+    free(data);
+}

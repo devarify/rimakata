@@ -1,0 +1,15 @@
+Rimakata memakai karya berikut. Terima kasih kepada para pembuatnya.
+
+LVGL 8.4 dan lv_drivers      MIT                  lvgl.io
+FreeType 2.10.2              FreeType License     freetype.org
+  Portions of this software are copyright (c) 2020 The FreeType Project (www.freetype.org). All rights reserved.
+Mbed TLS 3.6.2               Apache-2.0           github.com/Mbed-TLS/mbedtls
+cJSON 1.7.18                 MIT                  Copyright (c) 2009-2017 Dave Gamble and cJSON contributors
+stb_image                    MIT / domain publik  Copyright (c) 2017 Sean Barrett
+tinyalsa                     BSD                  Copyright (c) The Android Open Source Project
+Red Hat Display              SIL OFL 1.1          Copyright 2021 The Red Hat Project Authors
+Sertifikat akar              MPL 2.0              daftar Mozilla lewat curl.se
+libdisc_hw.so.1              biner dari Snowsky Disc hardware SDK (GoldMinerFangFish)
+
+Lirik diambil dari LRCLIB (lrclib.net) dan tetap milik pemegang haknya.
+"Snowsky" dan "FiiO" adalah merek pemiliknya. Rimakata bukan produk resmi FiiO.

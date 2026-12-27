@@ -1,0 +1,112 @@
+#include "fake_hw.h"
+
+#include <asoundlib.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "disc_hw.h"
+
+fake_hw hw = {.screen = 60, .touch = 1};
+#define RULE(x) do { if (!(x)) { fprintf(stderr, "SDK rule broken: %s (%s)\n", #x, __func__); abort(); } } while (0)
+
+struct disc_hw_audio { unsigned int rate; int powered, muted; };
+struct pcm { struct pcm_config c; unsigned int size; int running, ready; long long written, played; double since; };
+static struct disc_hw_audio dac;
+static struct pcm *the_pcm;
+static int dac_open;
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+
+static double clock_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
+
+void fake_reset(void)
+{
+    int *heard = hw.heard; long long room = hw.heard_room;
+    memset(&hw, 0, sizeof(hw));
+    hw.screen = 60; hw.touch = 1; hw.heard = heard; hw.heard_room = room;
+}
+
+int disc_hw_audio_open(disc_hw_audio **a, unsigned int rate)
+{
+    RULE(!dac_open && !the_pcm);
+    if (hw.dac_open_fails > 0) { --hw.dac_open_fails; return -EIO; }
+    dac = (struct disc_hw_audio){.rate = rate, .powered = 1, .muted = 1};
+    dac_open = 1; hw.dac_opens++; hw.dac_powered = 1; *a = &dac;
+    return 0;
+}
+void disc_hw_audio_close(disc_hw_audio *a) { if (!a) return; RULE(dac_open && !the_pcm); dac_open = 0; hw.dac_powered = 0; }
+int disc_hw_audio_set_rate(disc_hw_audio *a, unsigned int r) { RULE(!the_pcm); if (!a->powered) return -EHOSTDOWN; a->rate = r; return 0; }
+int disc_hw_audio_set_attenuation(disc_hw_audio *a, unsigned int l, unsigned int r)
+{ RULE(l <= 255 && r <= 255); if (!a->powered) return -EHOSTDOWN; hw.percent_left = (int)l; return 0; }
+int disc_hw_audio_set_filter(disc_hw_audio *a, disc_hw_dac_filter f) { (void)a; (void)f; return 0; }
+int disc_hw_audio_set_dre(disc_hw_audio *a, int e) { (void)a; (void)e; return 0; }
+int disc_hw_audio_set_mute(disc_hw_audio *a, int m) { if (!a->powered) return -EHOSTDOWN; a->muted = m; return 0; }
+int disc_hw_audio_set_power(disc_hw_audio *a, int p) { RULE(!the_pcm); if (p && !a->powered) a->muted = 1; a->powered = p; hw.dac_powered = p; return 0; }
+
+int disc_hw_backlight_get(unsigned int *p) { *p = (unsigned int)hw.screen; return 0; }
+int disc_hw_backlight_set(unsigned int p) { RULE(hw.screen > 0); hw.screen = (int)p; hw.screen_changes++; return 0; }
+int disc_hw_screen_set(unsigned int p) { hw.screen = (int)p; hw.screen_changes++; return 0; }
+int disc_hw_touch_set_awake(int a) { hw.touch = a; return 0; }
+int disc_hw_battery_current_raw(int *c) { *c = -120; return 0; }
+int disc_hw_battery_voltage_uv(int *v) { *v = 3900000; return 0; }
+int disc_hw_battery_temperature_decic(int *t) { *t = 301; return 0; }
+
+static int key_pipe[2] = {-1, -1};
+int disc_hw_keys_open(void) { if (pipe(key_pipe)) return -errno; fcntl(key_pipe[0], F_SETFL, O_NONBLOCK); return key_pipe[0]; }
+int disc_hw_keys_read(int fd, unsigned int *code, int *value)
+{ int k[2]; ssize_t n = read(fd, k, sizeof(k)); if (n < 0) return -errno; if (n != sizeof(k)) return -ENODEV; *code = (unsigned int)k[0]; *value = k[1]; return 1; }
+void fake_key(int code, int value) { int k[2] = {code, value}; if (write(key_pipe[1], k, sizeof(k)) < 0) abort(); }
+disc_hw_key disc_hw_key_from_code(unsigned int code)
+{ static const unsigned char t[] = {2, 4, 3, 0, 0, 0, 0, 0, 0, 1, 0, 0, 3, 4, 1, 1, 4, 3, 2, 2}; return code - 250 < 20 ? t[code - 250] : 0; }
+
+static void advance(struct pcm *p)
+{
+    if (!p->running) return;
+    long long due = (long long)((clock_s() - p->since) * p->c.rate);
+    if (due > p->written - p->played) { due = p->written - p->played; if (p->written) { p->running = 0; hw.underruns++; } }
+    if (due > 0) { p->played += due; p->since += (double)due / p->c.rate; hw.frames += due; }
+}
+/* What was heard is stored at write time and trimmed on stop. */
+static long long heard_at;
+struct pcm *pcm_open(unsigned int card, unsigned int dev, unsigned int flags, const struct pcm_config *c)
+{
+    RULE(card == 0 && dev == 3 && flags == PCM_OUT && !the_pcm && dac_open && dac.powered && dac.rate == c->rate);
+    RULE(c->channels == 2 && c->format == PCM_FORMAT_S32_LE);
+    struct pcm *p = calloc(1, sizeof(*p));
+    p->c = *c; p->size = c->period_size * c->period_count; p->ready = 1;
+    if (hw.pcm_open_fails > 0) { --hw.pcm_open_fails; p->ready = 0; }
+    if (hw.max_period && (int)c->period_size > hw.max_period) p->ready = 0;
+    if (hw.only_rate && hw.only_rate != (int)c->rate) p->ready = 0;
+    the_pcm = p; hw.pcm_opens++; heard_at = hw.frames;
+    return p;
+}
+int pcm_close(struct pcm *p) { RULE(p == the_pcm); pthread_mutex_lock(&lock); advance(p); the_pcm = NULL; pthread_mutex_unlock(&lock); free(p); return 0; }
+int pcm_is_ready(const struct pcm *p) { return p->ready; }
+unsigned int pcm_get_buffer_size(const struct pcm *p) { return p->size; }
+const char *pcm_get_error(const struct pcm *p) { (void)p; return "pretend failure"; }
+int pcm_writei(struct pcm *p, const void *data, unsigned int n)
+{
+    RULE(p == the_pcm && p->ready);
+    if (hw.write_fails > 0) { --hw.write_fails; return -EIO; }
+    RULE(!dac.muted);
+    int first = p->written == 0;
+    const int *in = data;
+    for (unsigned int done = 0; done < n;) {
+        advance(p);
+        long long room = p->size - (p->written - p->played);
+        if (room <= 0) { usleep(1000); continue; }
+        unsigned int k = n - done < room ? n - done : (unsigned int)room;
+        for (unsigned int i = 0; i < k; ++i, ++heard_at)
+            if (heard_at < hw.heard_room) hw.heard[heard_at] = in[(done + i) * 2];
+        p->written += k; done += k;
+        if (!p->running && p->written - p->played >= p->c.start_threshold) { p->running = 1; p->since = clock_s(); }
+    }
+    return first ? 0 : (int)n;
+}
+int pcm_stop(struct pcm *p) { RULE(p == the_pcm); advance(p); p->running = 0; p->written = p->played = 0; heard_at = hw.frames; return 0; }
+long pcm_get_delay(struct pcm *p) { advance(p); return (long)(p->written - p->played); }

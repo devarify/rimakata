@@ -1,0 +1,20 @@
+#ifndef FAKE_HW_H
+#define FAKE_HW_H
+#include <stdbool.h>
+/* Knobs and counters of the pretend Disc. Any broken SDK rule aborts the test. */
+typedef struct {
+    int max_period;       /* pcm_open refuses longer periods; 0 = no limit */
+    int pcm_open_fails, dac_open_fails, write_fails; /* how many times to fail */
+    int only_rate;        /* pcm_open refuses other rates; 0 = none */
+    int dac_opens, dac_powered, pcm_opens, underruns;
+    int percent_left;     /* attenuation last set */
+    int screen, touch, screen_changes;
+    int key_code, key_value;
+    long long frames;     /* played so far */
+    int *heard;           /* left channel of everything played */
+    long long heard_room;
+} fake_hw;
+extern fake_hw hw;
+void fake_key(int code, int value);
+void fake_reset(void);
+#endif
