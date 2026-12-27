@@ -4,7 +4,7 @@
 
 Pemutar musik dengan lirik berjalan untuk Snowsky Disc: album, artis, genre, playlist, lagu yang disukai, antrean, dan lirik yang mengikuti lagu. Setelan Wi-Fi, Bluetooth, dan equalizer diambil dari Disc, jadi tidak perlu diatur dua kali. Dipasang dari kartu TF; firmware tidak diubah.
 
-> **Status 1.1.4:** memutar lagu, lirik lewat Wi-Fi, dan headphone Bluetooth sudah terbukti di Disc sungguhan pada versi sebelumnya. **Jangan memakai 1.1.0: pada percobaan pertama, Disc memulai ulang.** Versi 1.1.1 sampai 1.1.3 berjalan 3 sampai 9 menit di Disc sungguhan lalu ditutup dengan normal. Yang baru di 1.1.4, yaitu USB Audio, timer tidur, warna menu, dan status baterai, **baru lulus di simulator dan emulator**. Lihat [Yang perlu dipastikan di Disc](#yang-perlu-dipastikan-di-disc).
+> **Status 1.1.5:** memutar lagu, lirik lewat Wi-Fi, headphone Bluetooth, dan USB Audio ke AkLIAM PD6 sudah terbukti di Disc sungguhan pada versi sebelumnya. **Jangan memakai 1.1.0: pada percobaan pertama, Disc memulai ulang.** Yang baru di 1.1.5, yaitu penjaga telinga dan langkah volume USB, serta timer tidur dan status baterai dari 1.1.4, **baru lulus di simulator dan emulator**. Lihat [Yang perlu dipastikan di Disc](#yang-perlu-dipastikan-di-disc).
 
 ![Beranda, layar putar, dan lirik](docs/gambar/layar.png)
 
@@ -56,7 +56,7 @@ Rimakata hanya membaca setelan itu dan tidak pernah mengubahnya. Hasil bacaannya
 |---|---|
 | **Pure Music** | Pakai mode ini |
 | Storage | Tidak bisa dibuka, karena kartu sedang dipakai komputer |
-| USB Audio | Suara dikirim ke DAC atau DAP di Type-C, lihat [USB Audio](#usb-audio). Baru lulus di simulator, belum terbukti di Disc |
+| USB Audio | Suara dikirim ke DAC atau DAP di Type-C, lihat [USB Audio](#usb-audio). Sudah bersuara di AkLIAM PD6 |
 | USB DAC, AirPlay, penerima Bluetooth | Fungsi itu milik player bawaan dan tidak ada di Rimakata. Kembalikan ke Pure Music dulu. Belum diuji |
 
 ### USB Audio
@@ -65,7 +65,15 @@ Disc bisa menjadi pengirim digital ke DAC atau DAP lain. Rimakata mengikuti mode
 2. Putar satu lagu dari player bawaan sampai terdengar di alat penerima.
 3. Tanpa mencabut kabel, buka Rimakata. Nama DAC muncul di **Pengaturan → USB Audio**.
 
-Volume USB terpisah dan mulai dari 25 supaya tidak mengagetkan. Naikkan ke 100 dan matikan equalizer untuk mengirim suara tanpa diubah; angkanya diingat. ReplayGain tetap diterapkan pada lagu yang punya tag-nya, dan terlihat di Info lagu. Batas volume maksimum di Disc tidak berlaku untuk USB. Kalau kabel dicabut, lagu dijeda. Selama di mode ini Disc tidak mengisi baterai dari Rimakata.
+Volume USB terpisah dan mulai dari 25. Tiap tekan tombol mengubahnya 3 dB. Untuk mengirim suara tanpa diubah, **kecilkan dulu volume DAC sampai hampir nol**, naikkan Rimakata ke 100, matikan equalizer, lalu atur kerasnya dari DAC. ReplayGain tetap diterapkan pada lagu yang punya tag-nya, dan terlihat di Info lagu. Batas volume maksimum di Disc tidak berlaku untuk USB. Kalau kabel dicabut, lagu dijeda. Selama di mode ini Disc tidak mengisi baterai dari Rimakata.
+
+### Jaga telinga
+Rimakata tidak bisa mengukur keras suara di telinga, karena volume DAC dan kepekaan headphone tidak terlihat dari Disc. Yang dijaga:
+- **Volume USB:** di atas 40, Rimakata bertanya dulu apakah volume DAC sudah dikecilkan. Pertanyaan ini muncul lagi setiap kali DAC disambungkan, dan volume ditahan di 40 sampai dijawab.
+- **Awal yang pelan:** saat DAC baru tersambung, suara naik bertahap dari senyap.
+- **Istirahat:** setelah 60 menit mendengarkan muncul pengingat. Jeda 5 menit memulai hitungan dari awal. Kalau layar mati, pengingat muncul saat layar dinyalakan.
+
+Pertanyaan volume dan pengingat bisa dimatikan di **Pengaturan → Jaga telinga**. Untuk colokan headphone dan Bluetooth, batas volume maksimum di Disc tetap berlaku.
 
 ## Lirik
 Rimakata memakai lirik pertama yang tersedia, dengan urutan ini:
@@ -86,7 +94,7 @@ Wi-Fi hanya menyala saat mencari lirik. Yang dikirim ke LRCLIB hanya judul, arti
 ## Info lagu dan Bagikan
 **••• → Info lagu** menampilkan yang biasa dicari audiophile: format dan resolusi (misalnya FLAC 24/96), bitrate, sample rate, bit depth, kanal, rasio kompresi, durasi, dan ukuran file. Untuk lagu yang sedang diputar ada juga sample rate yang dikirim ke DAC, dan apa saja yang diubah Rimakata pada suaranya (equalizer, ReplayGain, atau penggandaan sample rate). Angkanya dibaca dari file lagu.
 
-**••• → Bagikan** membuka layar bersih untuk difoto. Geser ke samping untuk berpindah di antara tiga kartu:
+**••• → Bagikan** membuka layar bersih untuk difoto. Kartu lagu yang sedang diputar ikut berganti saat lagu berikutnya mulai; jeda dulu kalau ingin memotretnya dengan tenang. Geser ke samping untuk berpindah di antara tiga kartu:
 - **Album:** sampul besar, judul, artis, album, dan resolusi lagu.
 - **Info lagu:** tabel bitrate, sample rate, bit depth, dan lainnya.
 - **Lirik:** potongan lirik di atas warna sampul, hanya untuk lagu yang sedang diputar. Geser naik atau turun untuk memilih baris. Lirik yang belum ada dicari dulu lewat Wi-Fi.
@@ -120,7 +128,8 @@ Pada pemakaian pertama, mulai dengan volume rendah dan periksa:
 - [x] lagu terputar, Wi-Fi tersambung, dan lirik muncul (1.0.1)
 - [x] terbuka tanpa memulai ulang Disc (1.1.1 sampai 1.1.3, 3 sampai 9 menit)
 - [x] headphone Bluetooth tersambung dan bersuara (1.1.3)
-- [ ] DAC atau DAP di Type-C muncul dan bersuara di mode USB Audio
+- [x] DAC atau DAP di Type-C muncul dan bersuara di mode USB Audio (AkLIAM PD6)
+- [ ] Pertanyaan volume muncul di atas 40, dan suara USB naik pelan saat DAC tersambung
 - [ ] baterai terisi saat kabel daya dipasang dan Rimakata terbuka
 - [ ] suara tetap ada setelah memajukan lagu dan setelah menggeser waktu lirik
 - [ ] geser kiri dan kanan di layar lirik mengganti lagu

@@ -4,7 +4,7 @@ import sys
 from fontTools import subset
 names = """play_arrow pause skip_next skip_previous shuffle repeat repeat_one favorite favorite_border lyrics queue_music album person sell
 playlist_play playlist_add playlist_remove music_note settings more_horiz expand_more chevron_left add remove check check_circle wifi delete
-folder_open close backspace graphic_eq refresh logout language memory space_bar keyboard_capslock queue_play_next volume_up tune bluetooth headphones info share usb palette bedtime bolt""".split()
+folder_open close backspace graphic_eq refresh logout language memory space_bar keyboard_capslock queue_play_next volume_up tune bluetooth headphones info share usb palette bedtime bolt hearing""".split()
 font, codes = sys.argv[1:3]
 table = dict(l.split() for l in open(codes))
 subset.main([font, "--unicodes=" + ",".join(table[n] for n in names), "--no-layout-closure", "--layout-features=", "--output-file=assets/fonts/ikon.otf", "--desubroutinize", "--no-hinting"])

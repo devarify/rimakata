@@ -344,9 +344,9 @@ static void test_store(const char *root)
     snprintf(dir, sizeof(dir), "%s/simpan", root);
     store_init(dir);
     saved_state s = store_load();
-    CHECK(!s.path[0] && s.volume == 40 && s.far_volume == 50 && s.usb_volume == 25 && s.color == 0 && s.eq == -1 && !s.playing);
+    CHECK(!s.path[0] && s.volume == 40 && s.far_volume == 50 && s.usb_volume == 25 && s.ears == 3 && s.color == 0 && s.eq == -1 && !s.playing);
     strcpy(s.path, "/m/a = b.flac");
-    s.position_ms = 61000, s.playing = true, s.on_lyrics = true, s.volume = 0, s.far_volume = 35, s.usb_volume = 100, s.color = 5, s.eq = 7;
+    s.position_ms = 61000, s.playing = true, s.on_lyrics = true, s.volume = 0, s.far_volume = 35, s.usb_volume = 100, s.ears = 1, s.color = 5, s.eq = 7;
     strcpy(s.lang, "zh-Hans"), strcpy(s.bluetooth, "AA:BB:CC:DD:EE:FF"), strcpy(s.source_name, "Nama = aneh"), s.shuffle = true, s.repeat = 2, s.source = 3;
     store_save(&s);
     store_set_shift("/m/a = b.flac", -1500);
@@ -354,7 +354,7 @@ static void test_store(const char *root)
     store_set_shift("/m/d", 0);
     store_init(dir);
     saved_state t = store_load();
-    CHECK(!strcmp(t.path, s.path) && t.position_ms == 61000 && t.playing && t.on_lyrics && t.volume == 0 && t.far_volume == 35 && t.usb_volume == 100 && t.color == 5 && t.eq == 7 && !strcmp(t.lang, "zh-Hans") && !strcmp(t.bluetooth, s.bluetooth) && !strcmp(t.source_name, s.source_name) && t.shuffle && t.repeat == 2 && t.source == 3);
+    CHECK(!strcmp(t.path, s.path) && t.position_ms == 61000 && t.playing && t.on_lyrics && t.volume == 0 && t.far_volume == 35 && t.usb_volume == 100 && t.ears == 1 && t.color == 5 && t.eq == 7 && !strcmp(t.lang, "zh-Hans") && !strcmp(t.bluetooth, s.bluetooth) && !strcmp(t.source_name, s.source_name) && t.shuffle && t.repeat == 2 && t.source == 3);
     CHECK(store_shift("/m/a = b.flac") == -1500 && store_shift("/m/c") == 10000 && store_shift("/m/d") == 0);
     store_set_shift("/m/c", 0);
     store_init(dir);

@@ -35,7 +35,7 @@
 #include "util.h"
 
 typedef enum { S_HOME, S_ALBUMS, S_ARTISTS, S_GENRES, S_LISTS, S_TRACKS, S_PLAYER, S_LYRICS, S_QUEUE, S_MENU, S_INFO, S_SHARE, S_ADD, S_FILES, S_BAD_LRC,
-               S_DELETE, S_SETTINGS, S_BLUETOOTH, S_USB, S_DISC, S_EQ, S_LANGUAGE, S_COLOR, S_NAP, S_WIFI, S_KEYS, S_CHECK } screen_id;
+               S_DELETE, S_SETTINGS, S_BLUETOOTH, S_USB, S_DISC, S_EQ, S_LANGUAGE, S_COLOR, S_NAP, S_WIFI, S_KEYS, S_CHECK, S_EARS, S_LOUD } screen_id;
 typedef enum { FINE, BAD_SONG, NO_CARD, NO_SOUND } trouble_id;
 typedef enum { FROM_ALL, FROM_ALBUM, FROM_ARTIST, FROM_GENRE, FROM_LIST, FROM_LIKES } source_kind;
 
@@ -85,6 +85,20 @@ static int depth;
 static bool dirty;
 static int volumes[3]; /* sockets, Bluetooth headphones, USB DAC */
 static int color_choice; /* of theme_colors */
+static int ears; /* EARS_REST, EARS_USB */
+
+/* Nobody can tell from here how loud a DAC on the cable plays. So a volume above EAR_LINE has to be agreed to once for each
+ * connection, after turning the DAC down, and long listening is answered with a reminder. */
+#define EAR_LINE 40
+#define EAR_LONG_MS (60 * 60000)
+#define EAR_REST_MS (5 * 60000)
+static struct {
+    bool sure;       /* agreed to, until the DAC is gone */
+    bool ask;        /* as soon as somebody can see it */
+    int wanted;      /* the volume that waits for the answer */
+    bool remembered; /* it is the one of the last visit */
+    uint64_t seen, heard, rested, told;
+} ear;
 static int eq_choice = -1; /* as on the Disc, 0 off, or a preset */
 static int chosen_lang = -1, system_lang = -1;
 static char settings_seen[2000];
@@ -265,7 +279,7 @@ static const char *album_of(const char *s) { return *s ? s : text(T_NO_ALBUM); }
 
 static void save(void)
 {
-    saved_state s = {.position_ms = position(), .playing = playing, .on_lyrics = screen == S_LYRICS, .volume = volumes[0], .far_volume = volumes[1], .usb_volume = volumes[2], .color = color_choice, .eq = eq_choice,
+    saved_state s = {.position_ms = position(), .playing = playing, .on_lyrics = screen == S_LYRICS, .volume = volumes[0], .far_volume = volumes[1], .usb_volume = ear.remembered ? ear.wanted : volumes[2], .color = color_choice, .ears = ears, .eq = eq_choice,
                      .shuffle = queue_shuffle(), .repeat = (int)queue_repeat(), .source = (int)playing_from.kind};
     snprintf(s.path, sizeof(s.path), "%s", song.path);
     snprintf(s.source_name, sizeof(s.source_name), "%s", playing_from.name);
@@ -522,10 +536,90 @@ static void set_volume(int value)
 {
     int most = way() == 2 ? 100 : disc.loudest; /* the limit is for headphones; a DAC gets every bit at 100 */
     value = value < 0 ? 0 : value > most ? most : value;
+    if (way() == 2 && value > EAR_LINE && (ears & EARS_USB) && !ear.sure) {
+        if (!ear.remembered)
+            ear.wanted = value;
+        ear.ask = screen != S_LOUD;
+        value = EAR_LINE;
+    } else if (way() == 2) {
+        ear.wanted = 0;
+        ear.remembered = false;
+    }
     volumes[way()] = value;
     loudness(value);
     if (!power_screen_off())
         volume_show();
+}
+
+/* ---- care for the ears ---- */
+
+static void ear_forget(void)
+{
+    if (ear.remembered) /* never answered: ask again the next time */
+        volumes[2] = ear.wanted;
+    ear.sure = ear.ask = ear.remembered = false;
+    ear.wanted = 0;
+}
+
+/* The sound goes to a DAC from now on, maybe another one or one whose volume was changed. */
+static void ear_new(void)
+{
+    ear_forget();
+    if ((ears & EARS_USB) && volumes[2] > EAR_LINE) {
+        ear.wanted = volumes[2];
+        ear.remembered = ear.ask = true;
+        volumes[2] = EAR_LINE;
+    }
+    ao_set_usb_volume(volumes[2]);
+}
+
+static void ear_gone(void)
+{
+    ear_forget();
+    if (screen == S_LOUD)
+        go_back(0);
+}
+
+static void ear_yes(int unused)
+{
+    (void)unused;
+    int value = ear.wanted;
+    ear.sure = true;
+    go_back(0);
+    if (value && way() == 2)
+        set_volume(value);
+    save();
+}
+
+static void ear_no(int unused)
+{
+    (void)unused;
+    go_back(0);
+    save();
+}
+
+static void watch_ears(void)
+{
+    uint64_t now = now_ms(), gone = ear.seen ? now - ear.seen : 0;
+    bool seen = !power_screen_off() && screen != S_SHARE;
+    ear.seen = now;
+    if (playing && !trouble) {
+        ear.heard += gone;
+        ear.rested = 0;
+    } else if ((ear.rested += gone) >= EAR_REST_MS)
+        ear.heard = ear.told = 0;
+    if ((ears & EARS_REST) && playing && seen && ear.heard - ear.told >= EAR_LONG_MS) {
+        ear.told = ear.heard;
+        toast(text(T_EARS_NOW));
+        note_pill.until = now + 5000;
+    }
+    if (ear.ask && seen && screen != S_KEYS && !hand.down) {
+        ear.ask = false;
+        if (way() == 2) {
+            toast_hide();
+            go(S_LOUD);
+        }
+    }
 }
 
 static report_facts facts(void)
@@ -541,6 +635,8 @@ static void fail(trouble_id what)
         /* the headphones or the DAC are gone: wait for the listener instead of playing out loud */
         int32_t at = player_get().position_ms;
         bool cable = way() == 2;
+        if (cable)
+            ear_gone();
         routed[0] = '\0';
         ao_route("");
         if (!cable)
@@ -681,6 +777,10 @@ static void leave(screen_id s)
         lyrics_rest();
     if (s == S_SHARE)
         share_forget();
+    if (s == S_LOUD && !ear.sure) { /* going back means no */
+        ear.wanted = 0;
+        ear.remembered = false;
+    }
 }
 
 static void go_back(int unused)
@@ -1183,6 +1283,8 @@ static struct {
     char *text, **rows;
     int count, at; /* at: the first line on the card */
     enum { CARD_ALBUM, CARD_FACTS, CARD_WORDS } card;
+    bool follows; /* opened for the song that plays: the next one takes its place */
+    bool told;    /* how to move the words */
 } share;
 
 static void share_forget(void);
@@ -1196,6 +1298,7 @@ static void menu_share(int unused)
     (void)unused;
     bool words = depth && trail[depth - 1].id == S_LYRICS && !strcmp(song.path, menu_path);
     share_forget();
+    share.follows = current >= 0 && !strcmp(song.path, menu_path);
     go(S_SHARE);
     if (words) {
         share.card = CARD_FACTS;
@@ -1309,7 +1412,7 @@ static const char *channels_text(int n)
 }
 
 /* Three cards made to be photographed, with nothing on them to press: the album, what the song is made of, and its words.
- * The words are copied, so the card stays as it is when the next song begins. */
+ * Cards of the song that plays go on with the next one; those of any other song stay. */
 static uint32_t *photo;
 static void share_forget(void)
 {
@@ -1320,7 +1423,7 @@ static void share_forget(void)
 
 static int line_now(void);
 
-/* A copy of the words, from the line that is sung now on: the card stays as it is when the next song begins. */
+/* A copy of the words, from the line that is sung now on. */
 static bool share_fill(void)
 {
     if (!lines || strcmp(song.path, menu_path))
@@ -1357,6 +1460,13 @@ static void share_step(int by)
     dirty = true;
 }
 
+static void share_hint(void)
+{
+    if (!share.told) /* once is enough, and later it would only be in the photo */
+        toast(text(T_SHARE_ROWS));
+    share.told = true;
+}
+
 /* There are words only for the song that plays. */
 static void share_turn(int by)
 {
@@ -1366,7 +1476,7 @@ static void share_turn(int by)
     share.card = to;
     dirty = true;
     if (to == CARD_WORDS && (share.count || share_fill()))
-        toast(text(T_SHARE_ROWS));
+        share_hint();
 }
 
 /* The card for the words is open but there are none yet. */
@@ -1377,13 +1487,24 @@ static bool share_waits(void)
 
 static void share_watch(void)
 {
+    if (screen == S_SHARE && share.follows && current >= 0 && strcmp(song.path, menu_path)) {
+        int card = share.card;
+        bool told = share.told;
+        share_forget();
+        share.card = card;
+        share.told = told;
+        share.follows = true;
+        snprintf(menu_path, sizeof(menu_path), "%s", song.path);
+        menu_place = -1; /* that was the place of the other song */
+        dirty = true;
+    }
     if (!share_waits())
         return;
     if (strcmp(song.path, menu_path)) /* the next song began meanwhile */
         share_turn(-1);
     else if (lines && share_fill()) {
         dirty = true;
-        toast(text(T_SHARE_ROWS));
+        share_hint();
     }
 }
 
@@ -2259,6 +2380,7 @@ static void usb_first(void)
     usb.found = port_dac(usb.name, sizeof(usb.name)) >= 0;
     if (usb.found) {
         snprintf(routed, sizeof(routed), AO_USB);
+        ear_new();
         ao_route(AO_USB);
     }
     guard_step("usb: %s", usb.found ? usb.name : "no DAC yet");
@@ -2274,16 +2396,20 @@ static void watch_usb(void)
     bool found = port_dac(name, sizeof(name)) >= 0, news = found != usb.found;
     if (news) {
         usb.found = found;
+        usb.told = true; /* one that was there and left is told about in another way */
         snprintf(usb.name, sizeof(usb.name), "%s", name);
         guard_soon("usb: %s", found ? name : "the DAC is gone");
         if (screen == S_USB || screen == S_SETTINGS)
             dirty = true;
     }
     if (found && !way()) {
+        ear_new();
         move_sound(AO_USB);
-        toast(name);
+        if (!ear.ask) /* the question comes first */
+            toast(name);
     } else if (!found && way() == 2) {
         int32_t at = position();
+        ear_gone();
         routed[0] = '\0';
         ao_route("");
         if (current >= 0 && !trouble)
@@ -2417,6 +2543,7 @@ static void show_settings(void)
     option(IC_GRAPHIC_EQ, text(T_EQ), eq_name(), false, open_page, S_EQ);
     option(IC_WIFI, "Wi-Fi", "", false, pick_wifi, 0);
     option(IC_TUNE, text(T_FROM_DISC), "", false, open_page, S_DISC);
+    option(IC_HEARING, text(T_EARS), "", false, open_page, S_EARS);
     option(IC_PALETTE, text(T_COLOR), text(T_COLORS + color_choice), false, open_page, S_COLOR);
     option(IC_LANGUAGE, text(T_LANGUAGE), chosen_lang < 0 ? text(T_FOLLOW) : lang_names[chosen_lang], false, open_page, S_LANGUAGE);
     option(IC_MEMORY, text(T_CHECK), "", false, open_page, S_CHECK);
@@ -2438,6 +2565,25 @@ static void show_language(void)
     for (int i = 0; i < LANG_COUNT; ++i)
         option(IC_LANGUAGE, lang_names[i], "", chosen_lang == i, use_lang, i);
     show_options(text(T_LANGUAGE), NULL);
+}
+
+static void use_ears(int which)
+{
+    ears ^= which;
+    if (volumes[2] > EAR_LINE) /* it plays like that already; the next DAC is asked about */
+        ear.sure = true;
+    ear.told = ear.heard;
+    save();
+    dirty = true;
+}
+
+static void show_ears(void)
+{
+    char s[60];
+    snprintf(s, sizeof(s), text(T_EARS_TIME), (int)(ear.heard / 60000));
+    option(IC_VOLUME_UP, text(T_EARS_USB), text(ears & EARS_USB ? T_ON : T_OFF), ears & EARS_USB, use_ears, EARS_USB);
+    option(IC_HEARING, text(T_EARS_REST), text(ears & EARS_REST ? T_ON : T_OFF), ears & EARS_REST, use_ears, EARS_REST);
+    show_options(text(T_EARS), s);
 }
 
 /* ---- the page of the sleep timer ---- */
@@ -2702,6 +2848,8 @@ static void build(void)
     case S_WIFI: show_wifi(); break;
     case S_KEYS: show_keys(); break;
     case S_CHECK: show_check(); break;
+    case S_EARS: show_ears(); break;
+    case S_LOUD: message(M_LOUD, NULL, ear_yes, 0, ear_no, 0, 56, 262); break;
     }
     if (screen <= S_TRACKS)
         mini_player();
@@ -2938,6 +3086,7 @@ int ui_step(void)
     watch_bluetooth();
     watch_usb();
     watch_battery();
+    watch_ears();
     if (hand.swiped && !hand.down) {
         hand.swiped = false;
         if (!power_screen_off())
@@ -3044,6 +3193,7 @@ void ui_start(const ui_options *options)
     memset(&hand, 0, sizeof(hand));
     memset(&bt, 0, sizeof(bt));
     memset(&nap, 0, sizeof(nap));
+    memset(&ear, 0, sizeof(ear));
     srand((unsigned int)now_ms());
 
     char path[700];
@@ -3065,6 +3215,7 @@ void ui_start(const ui_options *options)
     volumes[2] = s.usb_volume;
     eq_choice = s.eq;
     color_choice = s.color;
+    ears = s.ears;
     draw_theme(theme_colors[color_choice]);
     use_eq();
     ao_route("");

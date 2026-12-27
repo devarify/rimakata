@@ -5,6 +5,8 @@
 #include <stdint.h>
 
 #define THEME_COUNT 8
+#define EARS_REST 1 /* remind of a break */
+#define EARS_USB 2  /* ask before a DAC gets loud */
 
 typedef struct {
     char path[1024];
@@ -13,6 +15,7 @@ typedef struct {
     int volume, far_volume, usb_volume; /* sockets, Bluetooth, USB */
     int eq;                 /* -1 as on the Disc, 0 off, or a preset */
     int color;              /* of the menus, 0 to THEME_COUNT - 1 */
+    int ears;               /* EARS_REST and EARS_USB, both on at first */
     char bluetooth[18]; /* the headphones in use, or empty */
     char lang[12]; /* empty: follow the system */
     bool shuffle;

@@ -18,7 +18,7 @@ void ao_close(void);
 /* 0 to 100, for the sockets, for Bluetooth headphones and for a USB DAC. Safe from any thread. */
 void ao_set_volume(int percent);
 void ao_set_far_volume(int percent);
-void ao_set_usb_volume(int percent); /* 100 leaves every bit as it is */
+void ao_set_usb_volume(int percent); /* 0.6 dB a point; 100 leaves every bit as it is. Louder comes gently, softer at once */
 
 /* What the Disc's Settings say about the sound. Call before the first ao_open. */
 typedef struct {

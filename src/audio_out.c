@@ -92,6 +92,11 @@ void ao_set_usb_volume(int percent)
     usb_volume = percent;
 }
 
+/* What the DAC makes of the numbers is unknown, so every rise is slow enough to react to, and a new cable starts in silence. */
+#define USB_RISE_DB 15 /* a second */
+static atomic_bool usb_fresh = true;
+static float usb_now;
+
 static atomic_bool tuned; /* the DAC knows the filter and DRE */
 
 void ao_tune(const ao_tuning *t)
@@ -104,7 +109,10 @@ void ao_tune(const ao_tuning *t)
 void ao_route(const char *address)
 {
     pthread_mutex_lock(&route_lock);
-    route_changed |= strcmp(route, address) != 0;
+    if (strcmp(route, address)) {
+        route_changed = true;
+        usb_fresh = true;
+    }
     snprintf(route, sizeof(route), "%s", address);
     pthread_mutex_unlock(&route_lock);
 }
@@ -360,16 +368,18 @@ static int64_t waiting(void)
 
 /* The Disc's DAC takes no part in Bluetooth and USB, so the volume is worked into the sound. Not with the steps of the DAC: those are made
  * for its strong output and left next to nothing here. Half the number is half as loud (10 dB), as BlueALSA counts it. */
-static void work_volume(const int32_t *frames, int32_t *quiet, unsigned int count, int percent)
+/* The loudness goes evenly from one factor to the other. */
+static void work_volume(const int32_t *frames, int32_t *quiet, unsigned int count, float from, float to)
 {
-    float left = percent <= 0 ? 0 : percent >= 100 ? 1 : powf((float)percent / 100, 1.661f), right = left;
+    float left = 1, right = 1;
     if (tuning.balance > 0)
         left *= powf(10, -(float)tuning.balance / 40);
     else
         right *= powf(10, (float)tuning.balance / 40);
     for (unsigned int i = 0; i < count; ++i) {
-        quiet[i * 2] = (int32_t)((double)frames[i * 2] * left);
-        quiet[i * 2 + 1] = (int32_t)((double)frames[i * 2 + 1] * right);
+        double level = from == to ? to : from + (double)(to - from) * i / count;
+        quiet[i * 2] = (int32_t)(frames[i * 2] * level * left);
+        quiet[i * 2 + 1] = (int32_t)(frames[i * 2 + 1] * level * right);
     }
 }
 
@@ -379,7 +389,13 @@ static int write_usb(const int32_t *frames, unsigned int count)
     int size = usb_bytes;
     if (count > 1024)
         count = 1024;
-    work_volume(frames, quiet, count, usb_volume);
+    int percent = usb_volume;
+    float want = percent <= 0 ? 0 : percent >= 100 ? 1 : powf(10, (float)(percent - 100) * 0.03f);
+    if (atomic_exchange(&usb_fresh, false))
+        usb_now = 0;
+    float from = usb_now, risen = fmaxf(from, 0.001f) * powf(10, USB_RISE_DB / 20.0f * (float)count / (float)pcm_rate);
+    usb_now = risen < want ? risen : want;
+    work_volume(frames, quiet, count, from, usb_now);
     /* Fewer bits are the upper ones. Packed in place: what is written never overtakes what is read. */
     uint8_t *out = (uint8_t *)quiet;
     for (unsigned int i = 0; size < 4 && i < count * 2; ++i) {
@@ -388,8 +404,10 @@ static int write_usb(const int32_t *frames, unsigned int count)
             *out++ = (uint8_t)(v >> k * 8);
     }
     int n = pcm_writei(pcm, quiet, count);
-    if (n < 0)
+    if (n < 0) {
+        usb_fresh = true;
         guard_soon("sound: USB stopped: %s", pcm_get_error(pcm));
+    }
     return n == 0 ? (int)count : n;
 }
 
@@ -398,7 +416,9 @@ static long write_remote(const int32_t *frames, unsigned int count)
     static int32_t quiet[1024 * 2];
     if (count > 1024)
         count = 1024;
-    work_volume(frames, quiet, count, far_volume);
+    int percent = far_volume;
+    float level = percent <= 0 ? 0 : percent >= 100 ? 1 : powf((float)percent / 100, 1.661f);
+    work_volume(frames, quiet, count, level, level);
     for (unsigned int i = 0; i < count; ++i) {
         if (!far_told && fabs((double)quiet[i * 2]) > far_peak)
             far_peak = fabs((double)quiet[i * 2]);

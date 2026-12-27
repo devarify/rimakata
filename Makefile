@@ -6,7 +6,7 @@ DEPS ?= $(HOME)/rimakata-dev
 SDK ?= $(DEPS)/sdk
 MBEDTLS ?= $(DEPS)/mbedtls
 BUILD ?= $(DEPS)/build/make
-VERSION := 1.1.4
+VERSION := 1.1.5
 
 T := $(SDK)/third_party
 CROSS ?= $(SDK)/toolchain/bin/mips-linux-gnu-

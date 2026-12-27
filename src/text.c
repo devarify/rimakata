@@ -120,6 +120,11 @@ static const char *const table[T_COUNT][LANG_COUNT] = {
     [T_NAP_SET] = {"Berhenti dalam %d mnt", "Stops in %d min", "%d 分钟后停止", "%d 分鐘後停止"},
     [T_NAP_AFTER] = {"Berhenti setelah lagu ini", "Stops after this song", "播完本曲后停止", "播完本曲後停止"},
     [T_NAP_OFF] = {"Timer tidur mati", "Sleep timer off", "已关闭睡眠定时", "已關閉睡眠定時"},
+    [T_EARS] = {"Jaga telinga", "Hearing care", "听力保护", "聽力保護"},
+    [T_EARS_REST] = {"Ingatkan istirahat", "Break reminder", "休息提醒", "休息提醒"},
+    [T_EARS_USB] = {"Jaga volume USB", "USB volume guard", "USB 音量保护", "USB 音量保護"},
+    [T_EARS_TIME] = {"Mendengarkan %d mnt", "Listening for %d min", "已聆听 %d 分钟", "已聆聽 %d 分鐘"},
+    [T_EARS_NOW] = {"Istirahatkan telinga dulu", "Give your ears a break", "让耳朵休息一下", "讓耳朵休息一下"},
     [T_NAP_DONE] = {"Timer tidur selesai", "Sleep timer ended", "睡眠定时结束", "睡眠定時結束"},
     [T_LIKE_DISC] = {"Ikuti Disc", "Same as the Disc", "跟随 Disc", "跟隨 Disc"},
     [T_ALIKE] = {"Mirip", "Similar", "近似", "近似"},
@@ -198,8 +203,12 @@ static const char *const table[T_COUNT][LANG_COUNT] = {
             L("Pilih mode USB DAC di alatnya. Kalau tetap kosong, sambungkan dulu di player Disc.", "Set the device to USB DAC mode. If that doesn't help, connect it in the Disc's own player first.",
               "请将设备设为 USB DAC 模式。若仍无效，请先在 Disc 播放器中连接。", "請將裝置設為 USB DAC 模式。若仍無效，請先在 Disc 播放器中連接。"), NONE, NONE),
     MESSAGE(M_USB_ON, L("DAC USB tersambung", "USB DAC connected", "USB DAC 已连接", "USB DAC 已連接"),
-            L("%s\nVolume 100 tanpa equalizer: suara dikirim utuh.", "%s\nAt volume 100 without equalizer, every bit arrives unchanged.",
-              "%s\n音量 100 且关闭均衡器时，声音原样输出。", "%s\n音量 100 且關閉等化器時，聲音原樣輸出。"), NONE, NONE),
+            L("%s\nUntuk suara utuh, kecilkan dulu volume DAC, lalu pakai volume 100 tanpa equalizer.", "%s\nFor unchanged sound, turn the DAC down first, then use volume 100 without equalizer.",
+              "%s\n若要原样输出，请先调低 DAC 音量，再将音量设为 100 并关闭均衡器。", "%s\n若要原樣輸出，請先調低 DAC 音量，再將音量設為 100 並關閉等化器。"), NONE, NONE),
+    MESSAGE(M_LOUD, L("Kecilkan dulu volume DAC", "Turn the DAC down first", "请先调低 DAC 音量", "請先調低 DAC 音量"),
+            L("Rimakata tidak tahu volume DAC. Di atas 40, suaranya bisa terlalu keras untuk telinga.", "Rimakata can't see the DAC's volume. Above 40 it may be too loud for your ears.",
+              "Rimakata 无法得知 DAC 的音量。超过 40 时，声音可能过大而伤耳。", "Rimakata 無法得知 DAC 的音量。超過 40 時，聲音可能過大而傷耳。"),
+            L("Sudah, lanjut", "Done, go on", "已调低，继续", "已調低，繼續"), L("Tetap di 40", "Stay at 40", "保持 40", "保持 40")),
 };
 
 void text_set(language lang)

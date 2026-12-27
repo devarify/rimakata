@@ -131,6 +131,22 @@ Yang baru: menu Equalizer (perubahan terdengar tanpa menghentikan lagu, dengan p
 
 **Pengujian:** 3.798 pemeriksaan di PC lulus pada jalan penuh terakhir dengan satu kegagalan, yaitu batas waktu tes penyambungan ulang Bluetooth saat komputer sibuk; tes itu lulus 12 dari 12 kali saat diulang, lalu dibuat menunggu keadaan. Sebagai kode MIPS, satu dari 18 jalan tes jeda melaporkan satu sampel hilang saat emulator penuh; 16 ulangan berikutnya lulus, sama dengan kode 1.1.3.
 
+### 1.1.5
+**Hasil 1.1.4 di Disc:** USB Audio bersuara di AkLIAM PD6. Menurut `jejak.txt`, 1.1.4 dibuka 20 menit (1.228 detik) lalu ditutup dengan normal. PD6 menerima 32-bit pada 48 dan 96 kHz, dan memori tersedia 75 sampai 84 MB. Saat PD6 dilepas, pesan "terputus" langsung tertimpa "belum terbaca"; diperbaiki di 1.1.5. Dengan PD6 di volume 100%, volume Rimakata 5 sudah kencang.
+
+**Sebab:** dua volume berurutan, dan kurva lama (pangkat 1,661) melompat di bawah: 1 ke 2 naik 10 dB, 5 ke 10 juga 10 dB.
+
+| Keputusan | Alasan |
+|---|---|
+| Volume USB lurus dalam desibel, 0,6 dB per angka | Tiap tekan tombol terasa sama, 3 dB. Di setiap angka lebih pelan daripada kurva lama, jadi pembaruan tidak pernah mengagetkan |
+| Di atas 40 harus disetujui, sekali tiap sambungan | Volume DAC tidak bisa dibaca, dan bisa berubah selama kabel dilepas |
+| Kenaikan paling cepat 15 dB per detik, mulai dari senyap saat tersambung | Memberi waktu melepas headphone |
+| Tidak menampilkan perkiraan desibel di telinga | Tanpa volume DAC dan kepekaan headphone, angkanya akan menyesatkan |
+
+**Kartu Bagikan** kini mengikuti lagu yang diputar. Sebelumnya sengaja dikunci ke lagu saat dibuka, dan pengguna melaporkannya sebagai kesalahan.
+
+**Pengujian:** 3.904 pemeriksaan di PC lulus pada jalan penuh terakhir; satu yang gagal karena langkah tesnya sendiri sudah dibetulkan dan lulus saat bagian itu diulang, dan inti serta layar yang berubah juga diuji sebagai kode MIPS. Belum dicoba di Disc.
+
 ## 3. Yang dipelajari tentang Disc
 
 **Pasti** berarti terlihat langsung di Disc atau tertulis di SDK. **Kuat** berarti beberapa petunjuk sejalan, tetapi belum dibuktikan langsung.
@@ -203,7 +219,7 @@ Membuka aplikasi menghentikan player bawaan, Wi-Fi, dan Bluetooth, apa pun moden
 |---|---|
 | Pure Music | Mode yang dianjurkan |
 | Storage | Aplikasi tidak bisa dibuka; dipakai untuk menyalin file |
-| USB AUDIO | Disc menjadi pengirim digital ke DAC lewat Type-C. Sejak 1.1.4 Rimakata mengirim suaranya ke DAC itu; lihat 1.1.4 |
+| USB AUDIO | Disc menjadi pengirim digital ke DAC lewat Type-C. Sejak 1.1.4 Rimakata mengirim suaranya ke DAC itu; sudah bersuara di AkLIAM PD6 |
 | USB DAC, AirPlay, terima Bluetooth | Fungsinya milik player bawaan. Membuka Rimakata di mode ini belum dicoba. |
 
 Kalau suara gagal dan `WORK_MODE` bukan 0, Rimakata menyarankan pindah ke Pure Music.
@@ -294,7 +310,7 @@ File ini ada di `apps/rimakata/` pada kartu TF. Rimakata menulisnya sendiri saat
 - **Membaca basis data Disc**: `sysconfig.db` sudah terbaca; favorit, playlist, dan kurva equalizer belum dipastikan. Bentuk tabelnya diketahui dari catatan komunitas saja.
 - **Equalizer.** Belum dibandingkan dengan suara player bawaan, dan belum diketahui preset bawaan mana yang punya kurva.
 - **Wi-Fi bersama** dengan file jaringan milik Disc.
-- **USB Audio**: apakah DAC tetap tersambung saat aplikasi terbuka, format suaranya, dan pencabutan kabel.
+- **USB Audio**: penjaga volumenya, sample rate di atas 96 kHz, dan DAC selain PD6. Suaranya sudah terbukti di 1.1.4.
 - **Pengisian baterai** oleh `port`, dan angka baterai dari `cw221X-bat`.
 - **Bluetooth**: ketepatan liriknya. Suaranya sudah terbukti di 1.1.3.
 
@@ -306,4 +322,4 @@ File ini ada di `apps/rimakata/` pada kartu TF. Rimakata menulisnya sendiri saat
 - Perilaku di mode selain Pure Music.
 - Pemakaian baterai dibanding player bawaan. Belum pernah diukur.
 
-**Langkah berikutnya:** pasang 1.1.4 dan ketuk `app.json` lagi, buka, lalu lihat `jejak.txt`. Kalau berjalan baik, coba setiap butir di atas, lalu simpan laporan dari **Pengaturan → Cek perangkat**. Laporan itu memuat susunan tabel, preset equalizer yang terbaca, dan program Bluetooth yang tersedia. Setiap perbedaan dengan tiruan dijadikan aturan baru di pengujian.
+**Langkah berikutnya:** pasang 1.1.5, buka, lalu lihat `jejak.txt`. Kalau berjalan baik, coba setiap butir di atas, lalu simpan laporan dari **Pengaturan → Cek perangkat**. Laporan itu memuat susunan tabel, preset equalizer yang terbaca, dan program Bluetooth yang tersedia. Setiap perbedaan dengan tiruan dijadikan aturan baru di pengujian.

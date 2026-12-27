@@ -1,6 +1,6 @@
 # Rimakata: rancangan
 
-Pemutar musik lengkap dengan lirik berjalan untuk Snowsky Disc (dual CS43131), dipasang dari kartu TF. Dokumen ini menjelaskan versi 1.1.4. Alasan dan riwayatnya ada di [catatan pengembangan](catatan-pengembangan.md).
+Pemutar musik lengkap dengan lirik berjalan untuk Snowsky Disc (dual CS43131), dipasang dari kartu TF. Dokumen ini menjelaskan versi 1.1.5. Alasan dan riwayatnya ada di [catatan pengembangan](catatan-pengembangan.md).
 
 **Tujuan:** dari "ingin dengar" ke "sudah terputar" secepat mungkin, dengan lirik yang pas.
 **Bukan tujuan:** streaming, DSD, dan mengubah setelan Disc.
@@ -23,10 +23,10 @@ Pemutar musik lengkap dengan lirik berjalan untuk Snowsky Disc (dual CS43131), d
 | Lirik | Baris yang dinyanyikan berwarna putih dan berada di tengah. Ketuk sebuah baris untuk pindah ke sana. |
 | Antrean | Urutan lagu berikutnya |
 | Info lagu | Judulnya resolusi (FLAC 24/96), lalu bitrate, sample rate, bit depth, kanal, kompresi, durasi, ukuran, keluaran, dan apa yang diubah pada suara |
-| Bagikan | Satu menu, tiga kartu tanpa tombol untuk difoto: album, info lagu, dan lirik. Geser ke samping untuk berpindah; dari layar lirik, kartu lirik tampil dulu. Kartu lirik mencari liriknya sendiri bila belum ada. Layar terang 3 menit; ketuk untuk kembali. |
+| Bagikan | Satu menu, tiga kartu tanpa tombol untuk difoto: album, info lagu, dan lirik. Geser ke samping untuk berpindah; dari layar lirik, kartu lirik tampil dulu. Kartu lirik mencari liriknya sendiri bila belum ada. Bila dibuka untuk lagu yang sedang diputar, kartunya ikut berganti dengan lagu; kartu lagu lain tetap. Layar terang 3 menit; ketuk untuk kembali. |
 | Timer tidur | 15, 30, 45, 60, 90 menit, atau akhir lagu |
 | Warna menu | Delapan warna melingkar mengikuti layar bulat, dengan contoh di tengah |
-| Pengaturan | Bluetooth, USB Audio, equalizer, Wi-Fi, Setelan dari Disc, warna menu, bahasa, cek perangkat, keluar |
+| Pengaturan | Bluetooth, USB Audio, equalizer, Wi-Fi, Setelan dari Disc, jaga telinga, warna menu, bahasa, cek perangkat, keluar |
 
 Bilah kecil di bawah layar koleksi menunjukkan lagu yang sedang diputar. Baris daftar menyempit mengikuti tepi bulat, sehingga tidak ada teks yang terpotong. Di baris yang sempit, judul didahulukan dan keterangan kanan disembunyikan.
 
@@ -56,6 +56,7 @@ Koleksi memakai dasar hitam, huruf putih, dan satu aksen pilihan pengguna: Koral
 - **Bluetooth putus atau kabel DAC dicabut:** lagu dijeda, tidak dilanjutkan lewat colokan.
 - **USB Audio** (`src/port.c`): Rimakata tidak pernah menyalakan daya 5 V ke luar dan tidak mengubah arah port. Bila Disc sudah di mode USB Audio, portnya dibiarkan, lalu kartu suara `USB-Audio` dipakai begitu muncul. Volume awal 25; di 100 tanpa equalizer dan ReplayGain, setiap bit sama dengan isi file.
 - **Mengisi baterai:** `power_manage: "n"` membuat aplikasi bertanggung jawab atas pengisian. Di mode selain USB Audio, Rimakata mengirim perintah yang sama dengan pengawas firmware, termasuk batas 80%. Kalau Disc masih memakai pendaftaran lama (`"y"`), Rimakata tidak menyentuhnya.
+- **Jaga telinga:** volume DAC tidak terlihat dari Disc, jadi volume USB di atas 40 (−36 dB) harus disetujui sekali tiap sambungan. Sebelum dijawab, volume ditahan di 40; mundur berarti tidak, dan layar mati menunda pertanyaannya. Volume USB berjarak 0,6 dB per angka, naik paling cepat 15 dB per detik, turun seketika. Pengingat istirahat setelah 60 menit; jeda 5 menit mengulang hitungan.
 - **Timer tidur:** dihitung dengan jam, suara mengecil dalam 12 detik terakhir, lalu jeda. Volume kembali begitu lagu berhenti. Tidak terbawa ke pembukaan berikutnya.
 - **Baterai:** dibaca tiap 5 detik hanya saat layar menyala. Kalau sistem tidak memberi angka, tidak ada yang ditampilkan.
 - **Memori:** Disc yang kehabisan memori berhenti menanggapi, lalu watchdog-nya memulai ulang seluruh perangkat. Karena itu JPEG dibaca sepotong-sepotong langsung ke ukuran kecil (`src/jpeg.c`, paling banyak sekitar 5 MB). Gambar lain hanya dibuka bila butuh paling banyak 28 MB dan 30 MB masih tersisa untuk sistem. Tidak ada file gambar yang dimuat utuh.

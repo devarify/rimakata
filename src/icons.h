@@ -50,4 +50,5 @@
 #define IC_PALETTE "\xEE\x90\x8A"
 #define IC_BEDTIME "\xEE\xBD\x84"
 #define IC_BOLT "\xEE\xA8\x8B"
+#define IC_HEARING "\xEE\x80\xA3"
 #endif
