@@ -190,6 +190,58 @@ void text_clean(char *out, size_t size, const char *in)
     out[used] = '\0';
 }
 
+static uint32_t next_char(const unsigned char **p)
+{
+    const unsigned char *s = *p;
+    uint32_t c = *s++;
+    int more = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+    if (more)
+        c &= 0x3Fu >> more;
+    while (more-- && (*s & 0xC0) == 0x80)
+        c = c << 6 | (*s++ & 0x3F);
+    *p = s;
+    return c;
+}
+
+/* Base letters for U+00C0..U+024F and for U+1E00..U+1EFF, among them all of Vietnamese; '*' stays as it is. */
+static const char base[] =
+    "aaaaaaaceeeeiiiidnooooo*ouuuuytsaaaaaaaceeeeiiiidnooooo*ouuuuyty"
+    "aaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiiiiijjkkklllllll"
+    "lllnnnnnnnnnoooooooorrrrrrssssssssttttttuuuuuuuuuuuuwwyyyzzzzzzs"
+    "********************************oo*************uu*******************dddlllnnnaaiioouuuuuuuuuu*aaaa****gg"
+    "kkoooo**jdddgg**nnaa****aaaaeeeeiiiioooorrrruuuusstt**hh******aaeeooooooooyy****************************";
+static const char base_more[] =
+    "aabbbbbbccddddddddddeeeeeeeeeeffgghhhhhhhhhhiiiikkkkkkllllllllmmmmmmnnnnnnnnoooooooopppprrrrrrrrssssssss"
+    "ssttttttttuuuuuuuuuuvvvvwwwwwwwwwwxxxxyyzzzzzzhtwyas****aaaaaaaaaaaaaaaaaaaaaaaaeeeeeeeeeeeeeeeeiiiioooo"
+    "oooooooooooooooooooouuuuuuuuuuuuuuyyyyyyyy******";
+
+void text_plain(char *out, size_t size, const char *in)
+{
+    size_t n = 0;
+    const unsigned char *p = (const unsigned char *)in;
+    while (*p && n + 5 < size) {
+        const unsigned char *from = p;
+        uint32_t c = next_char(&p);
+        if (c < 0x80)
+            out[n++] = (char)(c >= 'A' && c <= 'Z' ? c + 32 : c);
+        else if (c >= 0xC0 && c < 0x250 && base[c - 0xC0] != '*')
+            out[n++] = base[c - 0xC0];
+        else if (c >= 0x1E00 && c < 0x1F00 && base_more[c - 0x1E00] != '*')
+            out[n++] = base_more[c - 0x1E00];
+        else if (c >= 0x300 && c < 0x370)
+            ; /* an accent of its own, after the letter it belongs to */
+        else if (c == 0xD7 || c == 0xF7 || (c >= 0x2000 && c < 0x2070))
+            out[n++] = c == 0x2013 || c == 0x2014 ? '-' : c == 0x2018 || c == 0x2019 ? '\'' : ' ';
+        else if (c == 0xFF08 || c == 0xFF09)
+            out[n++] = c == 0xFF08 ? '(' : ')';
+        else {
+            memcpy(out + n, from, (size_t)(p - from));
+            n += (size_t)(p - from);
+        }
+    }
+    out[n] = '\0';
+}
+
 const char *path_name(const char *path)
 {
     const char *slash = strrchr(path, '/');

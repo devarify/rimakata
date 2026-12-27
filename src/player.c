@@ -14,6 +14,7 @@
 #include "audio_out.h"
 #include "decoder.h"
 #include "eq.h"
+#include "guard.h"
 #include "util.h"
 
 #define BLOCK 2048
@@ -34,6 +35,8 @@ static struct {
     int32_t position_ms;
     unsigned int serial;
 } ask;
+static char next_path[1024];
+static bool next_told; /* since the decoder left the last song */
 
 /* What the UI sees. The position is stamped so it can be carried forward between updates. */
 static player_status seen;
@@ -50,6 +53,11 @@ static struct {
     int32_t *recent; /* what is still in the output buffer, to play again after a pause */
     unsigned int recent_size, recent_at, replay;
     bool done;
+    /* The next song is being sent while the end of the one before is still waiting to be heard. */
+    bool crossing;
+    int32_t old_ms; /* where the one before ends */
+    char old_path[1024];
+    player_status fresh; /* what to say about the new one from its first sound on */
 } song;
 
 static void publish(player_state state, bool with_position)
@@ -63,10 +71,23 @@ static void publish(player_state state, bool with_position)
     seen.state = state;
     if (with_position && song.out_rate && !ask.seek) {
         int64_t end = song.base + song.written, heard = end - ao_delay() - song.replay;
-        if (heard < 0)
-            heard = 0;
-        seen.position_ms = (int32_t)(heard * 1000 / song.out_rate);
-        seen_limit_ms = (int32_t)(end * 1000 / song.out_rate);
+        if (song.crossing && heard < 0) {
+            int32_t at = song.old_ms + (int32_t)(heard * 1000 / song.out_rate);
+            seen.position_ms = at > 0 ? at : 0;
+            seen_limit_ms = song.old_ms;
+        } else {
+            if (song.crossing) {
+                song.crossing = false;
+                seen.duration_ms = song.fresh.duration_ms;
+                seen.raised = song.fresh.raised;
+                seen.gain_db = song.fresh.gain_db;
+                seen.song = song.fresh.song;
+                ++seen.turns;
+                changed = true;
+            }
+            seen.position_ms = heard < 0 ? 0 : (int32_t)(heard * 1000 / song.out_rate);
+            seen_limit_ms = (int32_t)(end * 1000 / song.out_rate);
+        }
         seen_at = now_ms();
     }
     pthread_mutex_unlock(&lock);
@@ -78,6 +99,7 @@ static void close_song(void)
 {
     decoder_close();
     song.open = false;
+    song.crossing = false;
     song.replay = 0;
 }
 
@@ -143,6 +165,63 @@ static bool remember(unsigned int frames)
     return true;
 }
 
+/* out_rate is known already. */
+static void use_info(const decoder_info *info)
+{
+    song.rate = (unsigned int)info->rate;
+    song.step = song.out_rate / song.rate;
+    song.gain = info->gain_db != 0 ? powf(10, info->gain_db / 20) : 1;
+    /* Never push a loud song into clipping. */
+    if (song.gain > 1 && song.gain * (info->peak > 0 ? info->peak : 1) > 1)
+        song.gain = info->peak > 0 && info->peak < 1 ? 1 / info->peak : 1;
+    song.fresh.duration_ms = info->duration_ms;
+    song.fresh.raised = (int)song.step;
+    song.fresh.gain_db = song.gain == 1 ? 0 : 20 * log10f(song.gain);
+}
+
+/* The song is read to its end, but about half a second of it is still to be heard: time enough to open the next one and
+ * keep the sound flowing. The decoder takes only one song at a time, so there is no way back from here. */
+static bool go_on(char *path, size_t size)
+{
+    char next[1024];
+    decoder_info info;
+    pthread_mutex_lock(&lock);
+    bool any = next_path[0] && !ask.play && !ask.seek && !song.crossing && song.base + song.written > 0;
+    snprintf(next, sizeof(next), "%s", any ? next_path : "");
+    if (any) {
+        next_path[0] = '\0';
+        next_told = false;
+    }
+    pthread_mutex_unlock(&lock);
+    if (!any)
+        return false;
+    uint64_t from = now_ms();
+    decoder_close();
+    song.open = false;
+    if (!decoder_open(next, &info))
+        return false;
+    if (output_rate((unsigned int)info.rate) != song.out_rate) {
+        decoder_close();
+        return false;
+    }
+    song.open = true;
+    use_info(&info);
+    song.fresh.song = hash_text(next);
+    song.old_ms = (int32_t)((song.base + song.written) * 1000 / song.out_rate);
+    song.base = song.written = 0;
+    snprintf(song.old_path, sizeof(song.old_path), "%s", path);
+    snprintf(path, size, "%s", next);
+    song.crossing = true;
+    guard_soon("player: on to the next song without a break, opened in %d ms", (int)(now_ms() - from));
+    if (!ao_delay()) { /* it took so long that the sound ran dry: a fresh start, like any first song. If that fails, so does the next write */
+        guard_soon("player: that was too long, the sound starts again");
+        ao_stop();
+        if (ao_open(song.out_rate))
+            remember(ao_buffer());
+    }
+    return true;
+}
+
 static player_state open_song(const char *path, int32_t position_ms)
 {
     close_song();
@@ -155,22 +234,18 @@ static player_state open_song(const char *path, int32_t position_ms)
         note("song failed: %s | no output for %d Hz", path_name(path), info.rate);
         return PLAYER_BAD_FILE;
     }
-    song.rate = (unsigned int)info.rate;
     song.out_rate = out;
-    song.step = out / song.rate;
+    use_info(&info);
     eq_rate(out);
-    song.gain = info.gain_db != 0 ? powf(10, info.gain_db / 20) : 1;
-    /* Never push a loud song into clipping. */
-    if (song.gain > 1 && song.gain * (info.peak > 0 ? info.peak : 1) > 1)
-        song.gain = info.peak > 0 && info.peak < 1 ? 1 / info.peak : 1;
     if (info.duration_ms > 0 && position_ms >= info.duration_ms)
         position_ms = 0;
     pthread_mutex_lock(&lock);
     if (!ask.play)
         seen.duration_ms = info.duration_ms;
     seen.out_rate = (int)out;
-    seen.raised = (int)song.step;
-    seen.gain_db = song.gain == 1 ? 0 : 20 * log10f(song.gain);
+    seen.raised = song.fresh.raised;
+    seen.gain_db = song.fresh.gain_db;
+    seen.song = hash_text(path);
     pthread_mutex_unlock(&lock);
     if (!ao_open(out) || !remember(ao_buffer()))
         return PLAYER_BAD_AUDIO;
@@ -213,6 +288,14 @@ static bool replay(void)
     return ok;
 }
 
+/* For the trace: why the music starts, stops, or falters. Times are those of the song. */
+static int32_t place(void)
+{
+    return song.out_rate ? (int32_t)((song.base + song.written) * 1000 / song.out_rate) : 0;
+}
+
+/* A block takes a moment to read. When it takes long, what is still waiting to be played runs out. */
+#define SLOW_MS 250
 static void *run(void *unused)
 {
     (void)unused;
@@ -246,6 +329,17 @@ static void *run(void *unused)
             snprintf(path, sizeof(path), "%s", ask.path);
         if (set || play)
             paused = ask.paused;
+        if (seek && !play && (song.crossing || !song.open) && (state == PLAYER_PLAYING || state == PLAYER_PAUSED || state == PLAYER_ENDED)) {
+            /* The jump is meant for the song that is heard, and the decoder has left that already. */
+            if (song.crossing) {
+                if (!next_told)
+                    snprintf(next_path, sizeof(next_path), "%s", path);
+                snprintf(path, sizeof(path), "%s", song.old_path);
+            }
+            if (seen.duration_ms > 0 && position >= seen.duration_ms) /* its end, not its beginning */
+                position = seen.duration_ms - 1;
+            play = true;
+        }
         ask.play = ask.seek = ask.pause_set = false;
         pthread_mutex_unlock(&lock);
         if (quit)
@@ -253,7 +347,9 @@ static void *run(void *unused)
 
         if (play) {
             ao_stop();
+            uint64_t from = now_ms();
             state = open_song(path, position);
+            guard_soon("player: a song from %d ms%s, opened in %d ms", position, paused ? ", paused" : "", (int)(now_ms() - from));
             sleeping = false;
             empty = 0;
             if (state == PLAYER_PLAYING && paused)
@@ -267,6 +363,7 @@ static void *run(void *unused)
             if (ended && !decoder_open(path, &again)) /* what is left after the end can't be trusted to jump */
                 state = PLAYER_BAD_FILE;
             else {
+                guard_soon("player: jumps from %d to %d ms", place(), position);
                 go_to(position, ended);
                 empty = 0;
                 state = paused ? PLAYER_PAUSED : PLAYER_PLAYING;
@@ -281,9 +378,11 @@ static void *run(void *unused)
         } else if (set && paused && state == PLAYER_PLAYING) {
             hold();
             state = PLAYER_PAUSED;
+            guard_soon("player: paused at %d ms", place());
             quiet_since = now_ms();
             publish(state, true);
         } else if (set && !paused && state == PLAYER_PAUSED) {
+            guard_soon("player: goes on at %d ms", place());
             state = ao_open(song.out_rate) && remember(ao_buffer()) && replay() ? PLAYER_PLAYING : PLAYER_BAD_AUDIO;
             sleeping = false;
             publish(state, state == PLAYER_PLAYING);
@@ -297,7 +396,10 @@ static void *run(void *unused)
             continue;
         }
 
-        int n = song.done ? -1 : next_block(block);
+        uint64_t asked = now_ms();
+        int n = song.done ? -1 : next_block(block), took = (int)(now_ms() - asked);
+        if (took >= SLOW_MS || (n > 0 && empty * 5 >= SLOW_MS))
+            guard_soon("player: waited %d ms for the song at %d ms", took + empty * 5, place());
         if (n > 0) {
             empty = 0;
             if (!send(block, (unsigned int)n)) {
@@ -317,6 +419,12 @@ static void *run(void *unused)
             nanosleep(&nap, NULL);
         } else {
             /* Let the last bit be heard, still listening for requests. */
+            if (!song.done)
+                guard_soon("player: over at %d of %d ms", place(), (int)seen.duration_ms);
+            if (!song.done && go_on(path, sizeof(path))) {
+                empty = 0;
+                continue;
+            }
             song.done = true;
             unsigned int left = ao_delay();
             publish(state, true);
@@ -348,6 +456,7 @@ bool player_start(void (*changed)(void))
     notify = changed;
     memset(&ask, 0, sizeof(ask));
     memset(&seen, 0, sizeof(seen));
+    next_path[0] = '\0';
     running = pthread_create(&thread, NULL, run, NULL) == 0;
     return running;
 }
@@ -372,6 +481,7 @@ unsigned int player_play(const char *path, int32_t position_ms, bool paused)
     ask.play = true;
     ask.seek = false;
     ask.pause_set = false;
+    next_path[0] = '\0';
     ask.paused = paused;
     seen.state = PLAYER_OPENING;
     seen.position_ms = ask.position_ms;
@@ -381,6 +491,14 @@ unsigned int player_play(const char *path, int32_t position_ms, bool paused)
     pthread_cond_signal(&wake);
     pthread_mutex_unlock(&lock);
     return serial;
+}
+
+void player_next(const char *path)
+{
+    pthread_mutex_lock(&lock);
+    snprintf(next_path, sizeof(next_path), "%s", path);
+    next_told = true;
+    pthread_mutex_unlock(&lock);
 }
 
 void player_pause(bool paused)

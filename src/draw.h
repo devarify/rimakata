@@ -6,7 +6,7 @@
 #include "cover.h"
 #include "icons.h"
 
-typedef enum { F16, F18, F18B, F21X, F22X, F25X, F30X, F40X, I20, I26, I34, I44, F_COUNT } font_id;
+typedef enum { F16, F18, F18B, F21X, F22X, F25X, F30X, F40X, I16, I20, I26, I34, I44, F_COUNT } font_id;
 
 /* cjk: the firmware's font for letters that Red Hat Display lacks. */
 void draw_init(const char *cjk);
@@ -30,7 +30,7 @@ void fold(char *out, size_t size, const char *in, const lv_font_t *f, int width)
 int fold_lines(const char *in, const lv_font_t *f, int width);
 /* Centred text. rows > 0: at most that many lines, then "...". */
 lv_obj_t *words(lv_obj_t *parent, int x, int y, int w, int rows, font_id f, uint32_t color, const char *s);
-/* I20 to I44 with the signs of icons.h */
+/* I16 to I44 with the signs of icons.h */
 lv_obj_t *icon(lv_obj_t *parent, const char *symbol, font_id size, uint32_t color);
 /* Only touches the label when the text is new, so nothing is redrawn for free. */
 void set_words(lv_obj_t *label, const char *s);

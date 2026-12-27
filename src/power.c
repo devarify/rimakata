@@ -57,7 +57,7 @@ static void screen_off(void)
 
 int power_update(screen_use use)
 {
-    static const uint64_t limits[][2] = {{8000, 15000}, {15000, 25000}, {20000, 300000}, {180000, 300000}};
+    static const uint64_t limits[][2] = {{8000, 15000}, {15000, 25000}, {30000, 60000}, {20000, 300000}, {180000, 300000}};
     uint64_t now = now_ms(), idle = now - touched;
     if (light == LIGHT_OFF) {
         /* For a minute a touch still wakes the screen; after that the touch chip rests and the power key does. */
@@ -108,6 +108,11 @@ void power_toggle(void)
 bool power_screen_off(void)
 {
     return light == LIGHT_OFF;
+}
+
+bool power_screen_dim(void)
+{
+    return light == LIGHT_DIM;
 }
 
 void power_restore(void)

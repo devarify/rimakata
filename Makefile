@@ -6,14 +6,14 @@ DEPS ?= $(HOME)/rimakata-dev
 SDK ?= $(DEPS)/sdk
 MBEDTLS ?= $(DEPS)/mbedtls
 BUILD ?= $(DEPS)/build/make
-VERSION := 1.1.5
+VERSION := 1.2.1
 
 T := $(SDK)/third_party
 CROSS ?= $(SDK)/toolchain/bin/mips-linux-gnu-
 # libisl yang dibutuhkan kompiler SDK, bila sistem tidak punya
 export LD_LIBRARY_PATH := $(DEPS)/hostlibs/root/usr/lib/x86_64-linux-gnu:$(LD_LIBRARY_PATH)
 
-NAMES := util guard eq bt lrc tags decoder library store player audio_out http roots wifi lyrics jpeg cover text power draw roll queue lists stock port report ui
+NAMES := util guard eq bt lrc tags decoder library store player audio_out http roots wifi lyrics jpeg cover text power draw roll queue search lists stock port report ui
 INCLUDES := -Isrc -Ithird_party -I$(MBEDTLS)/include -I$(SDK)/include -I$(T)/fiio_decoder/include \
     -I$(T)/tinyalsa/include/tinyalsa -I$(T)/lvgl/include -I$(T)/lvgl/include/lvgl/src -I$(T)/freetype/include/freetype2
 # 64 bit: tanpa ini, map di kartu tertentu terbaca kosong dan file di atas 2 GB terlewat.

@@ -19,6 +19,7 @@ typedef struct {
     char bluetooth[18]; /* the headphones in use, or empty */
     char lang[12]; /* empty: follow the system */
     bool shuffle;
+    bool carry_on;    /* songs like the last one follow when the queue is over; on at first */
     int repeat;       /* 0 off, 1 all, 2 one */
     int source;       /* what the queue was made from, and its name */
     char source_name[1024];

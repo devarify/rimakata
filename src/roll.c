@@ -10,6 +10,7 @@
 
 #define ROWS 8 /* one more than can be seen at once */
 #define FOOT 104
+#define MOST_RIGHT(lead) ((lead) ? 120 : 160) /* what stands on the right may take this much from the name */
 
 static struct {
     lv_obj_t *obj, *symbol, *title, *sub, *right;
@@ -73,6 +74,8 @@ static void fill(int slot, int i)
     set_words(rows[slot].right, right);
     lv_point_t size;
     lv_txt_get_size(&size, right, font(sign ? I26 : F16), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    size.x = size.x > MOST_RIGHT(lead) ? MOST_RIGHT(lead) : size.x;
+    lv_obj_set_size(rows[slot].right, (lv_coord_t)(size.x + 1), lv_font_get_line_height(font(sign ? I26 : F16)));
     int x = lead ? 68 : 14;
     rows[slot].text_x = x;
     rows[slot].right_w = *right ? size.x + 22 : 12;
@@ -198,6 +201,7 @@ lv_obj_t *roll_create(lv_obj_t *page, const roll_spec *what, int scroll)
         lv_obj_set_style_text_align(rows[k].title, LV_TEXT_ALIGN_LEFT, 0);
         lv_obj_set_style_text_align(rows[k].sub, LV_TEXT_ALIGN_LEFT, 0);
         rows[k].right = icon(o, "", I26, colors.dim);
+        lv_label_set_long_mode(rows[k].right, LV_LABEL_LONG_DOT);
         lv_obj_align(rows[k].right, LV_ALIGN_RIGHT_MID, -12, 0);
     }
     if (spec.name && spec.count > 24) {

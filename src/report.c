@@ -105,6 +105,7 @@ bool report_save(const report_facts *f)
     char dac[60] = "none";
     port_dac(dac, sizeof(dac));
     fprintf(out, "\n[port]\nlooked after by %s, %s, DAC: %s\n", port_ours() ? "Rimakata" : "the Disc", port_feeds() ? "feeds" : "charges", dac);
+    copy_command(out, "battery", "cd /sys/class/power_supply/cw221X-bat 2>/dev/null && for f in capacity status current_now voltage_now temp; do echo $f: $(cat $f 2>/dev/null); done");
     copy_command(out, "Bluetooth sound", "bluealsa-cli -v list-pcms 2>/dev/null | sed 's/dev_[0-9A-Fa-f_]*/dev/g'");
     /* Which mode the Disc runs in shows in what it started. */
     copy_command(out, "programs", "ps w 2>/dev/null | grep -v ' \\[' | cut -c1-110 | head -60 | sed -E 's/([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}/(address)/g'");

@@ -12,6 +12,7 @@
 #include "lists.h"
 #include "lrc.h"
 #include "queue.h"
+#include "search.h"
 #include "stock.h"
 #include "store.h"
 #include "tags.h"
@@ -104,6 +105,26 @@ static void test_language(void)
     text_set(LANG_ID);
 }
 
+/* Rimakata's own presets: each does something, and none is ever louder than the song. */
+static void test_presets(int from, int to)
+{
+    eq_curve c;
+    static int32_t out[48000 * 2];
+    static const unsigned int rates[] = {44100, 48000, 96000, 192000};
+    for (int p = from; p <= to; ++p) for (int k = 0; k < 4; ++k) {
+        double low = 9, high = 0;
+        CHECK(eq_preset(p, &c)); eq_set(&c); eq_rate(rates[k]);
+        for (double hz = 25; hz < 19000; hz *= 1.19) { /* a tone of each height, after it settled */
+            double most = 0; int n = (int)rates[k] / 5; n = n > 48000 ? 48000 : n;
+            for (int i = 0; i < n; ++i) out[i * 2] = out[i * 2 + 1] = (int32_t)(sin(2 * M_PI * hz * i / rates[k]) * 1e9);
+            eq_reset(); eq_run(out, (unsigned int)n); for (int i = n / 2; i < n; ++i) most = fmax(most, fabs((double)out[i * 2]) / 1e9);
+            low = fmin(low, most); high = fmax(high, most);
+        }
+        CHECK(high < 1.012 && high > 0.7 && low < 0.8, "preset %d, %u Hz: %.3f sampai %.3f", p, rates[k], low, high);
+    }
+    eq_set(NULL);
+}
+
 static void test_equalizer(void)
 {
     eq_curve c = {.preamp = -3, .count = 3, .bands = {{1000, 6, 0.7}, {100, 0, 0.7}, {40000, 6, 0.7}}};
@@ -126,20 +147,7 @@ static void test_equalizer(void)
     CHECK(!memcmp(in, out, sizeof(in)));
     c = (eq_curve){.count = 2, .bands = {{100, 0, 1}, {0, 5, 0}}}; eq_set(&c); eq_rate(44100); eq_run(out, 48000);
     CHECK(!memcmp(in, out, sizeof(in))); /* flat or senseless: untouched */
-    /* Rimakata's own presets: each does something, and none is ever louder than the song. */
     CHECK(!eq_preset(0, &c) && !eq_preset(11, &c) && !eq_preset(-1, &c));
-    static const unsigned int rates[] = {44100, 48000, 96000, 192000};
-    for (int p = 1; p <= 10; ++p) for (int k = 0; k < 4; ++k) {
-        double low = 9, high = 0;
-        CHECK(eq_preset(p, &c)); eq_set(&c); eq_rate(rates[k]);
-        for (double hz = 25; hz < 19000; hz *= 1.19) { /* a tone of each height, after it settled */
-            double most = 0; int n = (int)rates[k] / 5; n = n > 48000 ? 48000 : n;
-            for (int i = 0; i < n; ++i) out[i * 2] = out[i * 2 + 1] = (int32_t)(sin(2 * M_PI * hz * i / rates[k]) * 1e9);
-            eq_reset(); eq_run(out, (unsigned int)n); for (int i = n / 2; i < n; ++i) most = fmax(most, fabs((double)out[i * 2]) / 1e9);
-            low = fmin(low, most); high = fmax(high, most);
-        }
-        CHECK(high < 1.012 && high > 0.7 && low < 0.8, "preset %d, %u Hz: %.3f sampai %.3f", p, rates[k], low, high);
-    }
     /* Another curve in the middle of a song: no jump between two samples that the song doesn't have itself. */
     eq_set(NULL); eq_rate(48000); double step = 0, own = 2 * M_PI * 200 / 48000 * 1e9;
     for (int i = 0; i < 48000; ++i) out[i * 2] = out[i * 2 + 1] = (int32_t)(sin(2 * M_PI * 200 * i / 48000) * 1e9);
@@ -219,12 +227,53 @@ static void test_queue(void)
         queue_set_shuffle(false);
         CHECK(queue_current() == now && queue_at() == now - 10 && queue_track(0) == 10 && queue_track(5) == 15);
     }
+    /* What comes next is told without going there. */
+    queue_set(t, 6, 4); CHECK(queue_next() == 15 && queue_current() == 14); queue_step(1, true); CHECK(queue_next() == -1); queue_set_repeat(REPEAT_ALL); CHECK(queue_next() == 10); queue_set_repeat(REPEAT_ONE); CHECK(queue_next() == 15); queue_set_repeat(REPEAT_OFF);
+    CHECK(queue_append(77) && queue_next() == 77 && queue_count() == 7 && queue_step(1, true) == 77 && queue_next() == -1);
+    queue_set_shuffle(true); CHECK(queue_append(78)); queue_set_shuffle(false); CHECK(queue_track(6) == 77 && queue_track(7) == 78 && queue_current() == 77);
+    queue_clear(); CHECK(queue_next() == -1 && queue_append(5) && queue_current() == 5 && queue_next() == -1); queue_clear();
     int fresh[16]; for (int i = 0; i < 16; ++i) fresh[i] = i % 2 ? -1 : i / 2; /* half of the songs left the card */
     queue_set(t, 6, 2); CHECK(queue_renumber(fresh, 16) == 6 && queue_count() == 3 && queue_current() == 6);
     queue_set(t, 6, 5); CHECK(queue_renumber(fresh, 16) == -1);
     if (queue_count()) CHECK(queue_at() < queue_count() && queue_current() >= 0);
     queue_set(t, 6, 0); CHECK(queue_renumber(fresh, 0) == -1 && queue_count() == 0 && queue_current() == -1);
+    /* Two of them left the card, then others were added: each has a place of its own. Only the added ones that didn't play yet can be dropped. */
+    int some[200]; for (int i = 0; i < 200; ++i) some[i] = i < 10 ? -1 : i == 10 ? 0 : i < 13 ? -1 : i < 16 ? i - 12 : i;
+    queue_set(t, 6, 5); CHECK(queue_renumber(some, 200) == 3 && queue_count() == 4 && queue_append(100) && queue_append(101) && queue_append(102) && !queue_added());
+    queue_set_shuffle(true); queue_set_shuffle(false); CHECK(queue_current() == 3 && queue_at() == 3 && queue_track(0) == 0 && queue_track(4) == 100 && queue_track(6) == 102, "%d di %d", queue_current(), queue_at());
+    CHECK(queue_step(1, true) == 100 && queue_added()); for (int i = 0; i < 200; ++i) some[i] = i; CHECK(queue_renumber(some, 200) == 100 && queue_added()); CHECK(queue_insert(50)); queue_drop_added(); CHECK(queue_count() == 6 && queue_current() == 100 && queue_next() == 50 && queue_step(1, true) == 50 && !queue_added() && queue_next() == -1);
+    queue_drop_added(); CHECK(queue_count() == 6 && queue_at() == 5); queue_clear(); queue_drop_added(); CHECK(queue_count() == 0 && !queue_added() && queue_current() == -1);
     queue_clear();
+}
+
+static track named(char *title, char *artist, char *album) { return (track){.path = "", .title = title, .artist = artist, .album = album, .album_artist = "", .genre = ""}; }
+/* The songs found, as their numbers in a row; "-" for none. */
+static const char *found(const library *lib, const char *what)
+{
+    static char s[4][200]; static int k; k = (k + 1) % 4; int n, *t = search_songs(lib, what, &n); strcpy(s[k], n ? "" : "-");
+    CHECK((n > 0) == (t != NULL)); for (int i = 0; i < n && i < 40; ++i) sprintf(s[k] + strlen(s[k]), "%s%d", i ? " " : "", t[i]); free(t); return s[k];
+}
+#define FOUND(what, want) do { const char *f = found(&lib, what); CHECK(!strcmp(f, want), "%s: %s, seharusnya %s", what, f, want); } while (0)
+static void test_search(void)
+{
+    track t[] = {named("Dan", "Sheila On 7", "Kisah Klasik"), named("Sephia", "Sheila On 7", "Kisah Klasik"), named("Halo", "Beyonc\u00e9", "I Am... Sasha Fierce"), named("Don\u2019t Stop Me Now", "Queen", "Jazz"),
+                 named("T.N.T.", "AC/DC", "High Voltage"), named("Klasik", "Kahitna", "Cerita"), named("???", "Tanpa", ""), named("", "", ""), named("\u5468\u6770\u4f26", "\u5468", "\u53f6"), named("Cerita Cinta (feat. Raisa)", "Kahitna & Teman", "Cerita"),
+                 named("Ho\u0302m Nay", "S\u01a1n Tu\u0300ng", "Ti\u1ebfng Vi\u1ec7t"), named("Hopp\u00edpolla", "Sigur Ro\u0301s", "")}; /* accents as one letter, or as a sign after it */
+    library lib = {.track_count = (int)ARRAY_LEN(t), .tracks = t};
+    FOUND("sheila", "0 1"); FOUND("sheilaon7", "0 1"); FOUND("SHEILA on 7", "0 1"); FOUND("on sheila", "0 1"); FOUND("dan", "0"); FOUND("dan 7", "0"); FOUND("beyonce", "2"); FOUND("dont stop", "3"); FOUND("don't", "3");
+    FOUND("acdc", "4"); FOUND("ac dc", "4"); FOUND("tnt", "4"); FOUND("raisa", "9"); FOUND("kahitna and", "9"); FOUND("kahitna &", "9"); FOUND("iam", "2");
+    FOUND("klasik", "5 0 1"); /* a title before an album */ FOUND("cerita", "9 5"); FOUND("erita", "9 5"); /* also in the middle of a word */ FOUND("\u5468", "8"); FOUND("???", "6");
+    FOUND("", "-"); FOUND("   ", "-"); FOUND("zzz", "-"); FOUND("sheila zzz", "-"); FOUND("ros", "11"); FOUND("r\u00f3s", "11"); FOUND("hoppi", "11"); FOUND("hom nay", "10"); FOUND("son tung", "10"); FOUND("tieng viet", "10");
+    char flat[60]; text_plain(flat, sizeof(flat), "Ti\u1ebfng Vi\u1ec7t \u01a0n \u0218i \u00d8l A\u0301e\u0302 \u30ac"); CHECK(!strcmp(flat, "tieng viet on si ol ae \u30ac"), "%s", flat); FOUND("dan dan dan dan dan dan dan dan dan dan dan dan dan", "0"); FOUND("\xff\xfe\xc3", "-");
+    char much[3000]; memset(much, 'a', sizeof(much) - 1); much[sizeof(much) - 1] = '\0'; FOUND(much, "-");
+    search_forget(); FOUND("sephia", "1"); library none = {0}; int n = 5; search_forget(); CHECK(!search_songs(&none, "a", &n) && !n); n = 5; CHECK(!search_songs(NULL, "a", &n) && !n); search_forget(); search_forget();
+    /* Any bytes can be typed, or stand in a tag. */
+    srand(11); for (int round = 0; round < 300; ++round) { char s[6][3][50], q[50]; track odd[6]; for (int i = 0; i < 18; ++i) { int k = 0, to = rand() % 49; for (; k < to; ++k) s[i / 3][i % 3][k] = (char)(1 + rand() % 255); s[i / 3][i % 3][k] = 0; }
+        for (int i = 0; i < 6; ++i) odd[i] = named(s[i][0], s[i][1], s[i][2]);
+        library l = {.track_count = 6, .tracks = odd}; for (int i = 0; i < 6; ++i) { int k = 0, to = rand() % 9, at = rand() % 20; for (; k < to; ++k) q[k] = rand() % 2 && s[i][0][0] ? s[i][0][(size_t)(at + k) % strlen(s[i][0])] : (char)(1 + rand() % 255); q[k] = 0; int *f = search_songs(&l, q, &n); CHECK(n >= 0 && n <= 6 && (f || !n)); for (int k2 = 0; k2 < n; ++k2) CHECK(f[k2] >= 0 && f[k2] < 6); free(f); } search_forget(); }
+    /* Twenty thousand songs, and each letter is answered at once. */
+    enum { MANY = 20000 }; track *all = calloc(MANY, sizeof(*all)); static char titles[MANY][30]; for (int i = 0; i < MANY; ++i) { snprintf(titles[i], 30, "Lagu nomor %d", i); all[i] = named(titles[i], "Seorang Penyanyi", "Album Panjang"); }
+    library big = {.track_count = MANY, .tracks = all}; free(search_songs(&big, "l", &n)); CHECK(n == MANY); uint64_t from = now_ms(); free(search_songs(&big, "nomor 19999", &n)); CHECK(n == 1 && now_ms() - from < 400, "%d, %d ms", n, (int)(now_ms() - from)); search_forget(); free(all);
 }
 
 static int group_size(const groups *g, const char *name)
@@ -446,6 +495,13 @@ int main(int argc, char **argv)
     char root[] = "/tmp/rimakata-uji-XXXXXX";
     if (!mkdtemp(root))
         return 2;
+    const char *part = argc > 2 ? argv[2] : ""; /* the presets take long as emulated MIPS code, so they can run by themselves */
+    int from = 1, to = 10;
+    if (sscanf(part, "%d-%d", &from, &to) == 2) {
+        test_presets(from, to);
+        rmdir(root);
+        return CHECK_DONE("preset");
+    }
     test_lrc();
     test_text();
     test_language();
@@ -453,8 +509,11 @@ int main(int argc, char **argv)
     test_store(root);
     test_library(root);
     test_equalizer();
+    if (!*part)
+        test_presets(from, to);
     test_stock(root);
     test_queue();
+    test_search();
     test_lists(root);
     char cmd[100];
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", root);

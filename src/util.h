@@ -21,6 +21,8 @@ bool make_dirs(const char *path);
 char *text_dup(const char *text);
 /* Copies valid UTF-8 only: control characters become spaces, broken bytes become '?'. */
 void text_clean(char *out, size_t size, const char *in);
+/* Lower case without accents, other letters as they are. */
+void text_plain(char *out, size_t size, const char *in);
 const char *path_name(const char *path);
 void path_dir(char *out, size_t size, const char *path);
 /* Path without its extension. */

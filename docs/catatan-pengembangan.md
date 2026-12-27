@@ -5,11 +5,9 @@ Untuk siapa pun yang melanjutkan Rimakata. Isinya: alasan di balik keputusan, ap
 Dokumen lain: [rancangan](rancangan.md) (aturan perilaku dan susunan kode), [panduan pasang](panduan-pasang.md) (untuk pengguna), [README](../README.md) (cara membangun).
 
 **Keadaan saat ditulis (27 Desember 2026):**
-- **1.0.1** sudah dicoba di Disc: lagu diputar dan lirik terunduh lewat Wi-Fi. Suara yang hilang juga dilaporkan dari sana.
-- **1.1.0** dicoba di Disc: **perangkat memulai ulang pada pembukaan pertama.** Versi ini tidak boleh dipakai.
-- **1.1.1 dan 1.1.2** berjalan 5 dan 9 menit di Disc tanpa memulai ulang.
-- **1.1.3** memperbaiki suara Bluetooth dan kartu lirik, dan menambah menu Equalizer. Lulus semua pengujian di PC dan emulator, tetapi **belum pernah dijalankan di Disc**. Yang baru diuji dengan tiruan tercantum di [bagian 6](#6-yang-belum-diketahui-dan-langkah-berikutnya).
-- GitHub masih berisi 1.0.0; perubahan sesudahnya belum di-commit.
+- **1.1.0** membuat Disc memulai ulang pada pembukaan pertama. Versi ini tidak boleh dipakai.
+- **Sudah terbukti di Disc:** memasang dan membuka, memutar lagu, Wi-Fi dan lirik (1.0.1), headphone Bluetooth (1.1.3), USB Audio ke AkLIAM PD6 (sejak 1.1.4), halaman volume (1.1.7), serta pengisian baterai, **Isi baterai**, dan pencarian (1.2.0).
+- **1.2.1** memperbaiki ikon baterai yang tidak berubah saat pengisi daya dipasang. Versi ini **belum pernah dijalankan di Disc**. Yang baru diuji dengan tiruan tercantum di [bagian 6](#6-yang-belum-diketahui-dan-langkah-berikutnya).
 
 ## 1. Tujuan, batas, dan keputusan
 
@@ -22,7 +20,7 @@ Tujuannya pemutar musik dengan lirik berjalan untuk Snowsky Disc (layar bulat 36
 | Tag dibaca sendiri (`src/tags.c`) | Fungsi info ringkas milik firmware tidak memberi data yang bisa dipakai (lihat 1.0.0). Decoder juga jadi khusus untuk pemutar. |
 | Rimakata tidak berjalan bersama player bawaan | Firmware menghentikan `mq_player` saat aplikasi pihak ketiga dibuka dan memulihkannya saat ditutup. SDK baru mengusulkan mode layanan untuk player bawaan; mode itu belum ada. Karena itu Rimakata harus menjadi player lengkap. |
 | Lirik dari LRCLIB | Permintaan awal pengguna adalah sumber seperti Musixmatch. Pengguna lalu menyetujui LRCLIB. |
-| Pencocokan ketat: judul, artis, dan durasi (selisih maks. 2 detik) | Lirik yang salah lebih mengganggu daripada tidak ada lirik. Kalau ragu, tidak ditampilkan. |
+| Pencocokan ketat: judul, artis, dan durasi (selisih kurang dari 3 detik) | Lirik yang salah lebih mengganggu daripada tidak ada lirik. Kalau ragu, tidak ditampilkan. |
 | Wi-Fi jalur utama, `.lrc` jalur cadangan | Permintaan pengguna. Hasil unduhan disimpan sebagai `.lrc` di samping lagu, jadi Wi-Fi hanya perlu sekali. File yang sudah ada tidak pernah ditimpa. |
 | Wi-Fi dikelola sendiri (`src/wifi.sh`) | Firmware mematikan `wpa_supplicant` dan `udhcpc` saat aplikasi dibuka. Skrip ini hanya mengurus proses miliknya sendiri. |
 | Fungsi tombol volume mengikuti Settings di Disc | Pengguna tidak perlu mengatur dua kali. Bila tombol dipakai mengganti lagu, Vol+ = sebelumnya dan Vol− = berikutnya, seperti di manual Disc. Di kode Disc Albums arahnya terbalik, jadi **arah ini belum dipastikan di alat.** |
@@ -129,7 +127,7 @@ Yang baru: menu Equalizer (perubahan terdengar tanpa menghentikan lagu, dengan p
 
 **Yang baru, atas permintaan pengguna:** satu menu Bagikan dengan tiga kartu, kontrol player yang lebih lapang, warna menu, timer tidur, dan status baterai. Alamat Bluetooth disamarkan di `laporan.txt`.
 
-**Pengujian:** 3.798 pemeriksaan di PC lulus pada jalan penuh terakhir dengan satu kegagalan, yaitu batas waktu tes penyambungan ulang Bluetooth saat komputer sibuk; tes itu lulus 12 dari 12 kali saat diulang, lalu dibuat menunggu keadaan. Sebagai kode MIPS, satu dari 18 jalan tes jeda melaporkan satu sampel hilang saat emulator penuh; 16 ulangan berikutnya lulus, sama dengan kode 1.1.3.
+**Pengujian:** 3.798 pemeriksaan di PC lulus pada jalan penuh terakhir dengan satu kegagalan, yaitu batas waktu tes penyambungan ulang Bluetooth saat komputer sibuk; tes itu lulus 12 dari 12 kali saat diulang, lalu dibuat menunggu keadaan. Sebagai kode MIPS, satu dari 18 jalan tes jeda melaporkan satu sampel hilang saat emulator penuh; 16 ulangan berikutnya lulus, sama dengan kode 1.1.3. Penyebabnya baru ditemukan di 1.2.0: hitungan ujinya yang salah.
 
 ### 1.1.5
 **Hasil 1.1.4 di Disc:** USB Audio bersuara di AkLIAM PD6. Menurut `jejak.txt`, 1.1.4 dibuka 20 menit (1.228 detik) lalu ditutup dengan normal. PD6 menerima 32-bit pada 48 dan 96 kHz, dan memori tersedia 75 sampai 84 MB. Saat PD6 dilepas, pesan "terputus" langsung tertimpa "belum terbaca"; diperbaiki di 1.1.5. Dengan PD6 di volume 100%, volume Rimakata 5 sudah kencang.
@@ -146,6 +144,88 @@ Yang baru: menu Equalizer (perubahan terdengar tanpa menghentikan lagu, dengan p
 **Kartu Bagikan** kini mengikuti lagu yang diputar. Sebelumnya sengaja dikunci ke lagu saat dibuka, dan pengguna melaporkannya sebagai kesalahan.
 
 **Pengujian:** 3.904 pemeriksaan di PC lulus pada jalan penuh terakhir; satu yang gagal karena langkah tesnya sendiri sudah dibetulkan dan lulus saat bagian itu diulang, dan inti serta layar yang berubah juga diuji sebagai kode MIPS. Belum dicoba di Disc.
+
+### 1.1.6 dan 1.1.7
+**Laporan 1.1.5 di Disc:** lewat PD6, musik berhenti-berhenti setelah volume dinaikkan melewati 40. Menurut `jejak.txt`, suara dimulai ulang empat kali pada detik 73 sampai 89 dengan volume 75, tanpa tombol, galat, atau sambungan yang putus. Dengan 1.1.6, yang hanya menambah catatan, pengguna melaporkan masalahnya tidak muncul lagi.
+
+**Sebabnya belum terbukti.** Dugaan: ampli atau pasokan daya PD6 kewalahan saat volumenya tinggi. Catatan 1.1.6 (7 menit, normal) menunjukkan volume 85 lewat PD6 tanpa macet atau kehabisan data, jadi sinyal kuat dari Rimakata saja bukan penyebabnya. Bluetooth selalu diam sekitar 1,9 detik di awal, lalu lancar. Sejak 1.1.6, `jejak.txt` mencatat:
+
+| Baris | Arti |
+|---|---|
+| `player: a song from`, `paused at`, `goes on at`, `jumps from`, `over at` | Kenapa suara mulai atau berhenti |
+| `player: waited … ms for the song` | Data dari kartu terlambat |
+| `sound: the DAC was stuck`, `sound: ran dry` | Aliran suara macet, atau cadangannya habis |
+| `sound: USB took 4 s, loudest … dB` | Seberapa kuat sinyal yang dikirim |
+
+**1.1.7** menambah halaman volume dengan penggeser, atas permintaan pengguna. Penggesernya sengaja tidak ada di papan kecil, supaya tidak terpencet. Setelah pertanyaan volume disetujui, volume hanya naik ke 45, sejauh apa pun jari sudah bergeser.
+
+### 1.2.0
+**Laporan 1.1.7 di Disc:** baterai tidak terisi selama Rimakata terbuka. `jejak.txt` di mode Pure Music berisi `port: device, looked after by Rimakata`, lalu `the charger didn't answer, trying again`.
+
+**Sebabnya:** pembacaan satu byte dari `/dev/aw35615` mengisi byte-nya tetapi mengembalikan 0, bukan 1. Rimakata menganggap 0 sebagai kegagalan, jadi pengisian tidak pernah dinyalakan sejak 1.1.4. Layar pengisian firmware malah mensyaratkan nilai 0 itu. Tiruannya mengembalikan 1, sehingga semua pengujian lulus. Sekarang yang diperiksa hanya apakah ada galat dan apakah byte-nya terisi, dan tiruannya meniru driver yang asli.
+
+**Sebab kedua:** di mode USB Audio port memberi daya ke DAC, jadi memang tidak ada yang diisi. Menu **Isi baterai** membaliknya atas permintaan pengguna.
+
+| Keputusan | Alasan |
+|---|---|
+| Port tidak dibalik otomatis saat DAC dicabut | Perintah untuk mengembalikannya tidak diketahui, dan DAC bisa saja disambungkan lagi |
+| Tanpa jeda dengan satu decoder, memakai sisa isi penyangga | Decoder firmware hanya menerima satu lagu. Membuka lagu di Disc perlu 17 sampai 91 ms, sedangkan penyangganya 500 ms |
+| Lanjut otomatis aktif sejak awal | Musik yang berhenti sendiri lebih sering mengganggu, dan bisa dimatikan dengan satu ketukan |
+
+**Tinjauan ulang sebelum dirilis** (pemutar, pengisian, kenyamanan, dokumentasi) menemukan hal-hal berikut, dan semuanya sudah diperbaiki:
+
+| Temuan | Perbaikan |
+|---|---|
+| Satu lagu yang diulang hanya tersambung tanpa jeda setiap kali kedua | Pemutar diberi tahu lagu berikutnya setiap kali lagu berganti |
+| Melompat ke ujung lagu yang lebih panjang dari tag-nya memutarnya dari awal | Lompatan dibatasi sampai akhir lagu |
+| Musik berjam-jam tanpa jeda: jam sistem dan jam chip suara pelan-pelan menjauh, lirik ikut bergeser | Dicocokkan tiap 10 detik dengan `pcm_get_delay` |
+| Petir hanya berarti perintah diterima, tetapi mematikan peringatan baterai | Peringatan tetap muncul kalau persennya turun selagi petir tampil |
+| Pengisian tidak melihat suhu, padahal layar pengisian firmware membatasinya 0 sampai 55 °C | Batas yang sama; setelah terlalu panas, menunggu sampai 52 °C |
+| Batas 80% dari Disc terlihat seperti pengisian yang gagal | Muncul "Pengisian dibatasi 80%" |
+| Sentuhan pertama pada layar redup bisa melompatkan lagu | Garis waktu dan baris lirik mengabaikan sentuhan itu |
+| Geser kembali dari tepi kiri di halaman volume mengeraskan suara | Sentuhan dari tepi kiri tidak pernah mengubah volume |
+| Usapan ke samping yang melewati garis waktu memindahkan posisi lagu | Usapan cepat mengganti lagu; hanya geseran pelan yang mencari posisi |
+| Mengetuk lagu yang sedang berjalan di daftar lain mengulangnya dari awal | Lagu diteruskan, dan daftar itu menjadi antrean |
+| "Sebelumnya" di lagu pertama melompat ke lagu terakhir | Lagu pertama kembali ke awalnya |
+| **Isi baterai** langsung memutus jalur DAC | Bertanya dulu |
+| Layar redup 8 detik setelah jeda, juga saat mengetik sandi | 30 detik di halaman yang perlu dibaca atau diisi |
+| Pemberitahuan DAC atau Bluetooth terputus hilang kalau layar mati | Ditampilkan begitu layar menyala |
+
+**Tes jeda** di emulator yang sibuk kembali melaporkan "satu sampel hilang", seperti pada 1.1.4. Ternyata tes itu juga menghitung pengulangan lebih dari 10 sampel sebagai kehilangan. Setelah keduanya dipisahkan, 14 jalan serentak dengan 140 jeda tidak kehilangan satu sampel pun, dan mengulang paling banyak 40 sampel (0,8 ms).
+
+| Baris baru di `jejak.txt` | Arti |
+|---|---|
+| `port: charging; plug 1 (0), meter 900 (4), battery 50 %, limit 80 %` | Keadaan pengisian, tiap kali berubah: `nothing on the plug`, `the plug brings no power`, `held at 80 %`, `too cold or hot to charge`, atau `charging`. Angka dalam kurung adalah nilai yang dikembalikan driver |
+| `port: before charging: current …, … uV, temp …, … %` | Isi pengukur baterai sebelum pengisian dinyalakan. Baris `while charging` muncul setelah sekitar 3 detik (sejak 1.2.1), 15 detik, dan 10 menit. Kalau arusnya tidak berubah, perintahnya diterima tetapi baterai tidak terisi |
+| `port: no charging, … (…, error …); … trying again` | Langkah pengisian yang gagal, nilai yang dikembalikan driver, dan nomor galatnya |
+| `port: takes power instead of feeding a DAC` | **Isi baterai** dipilih |
+| `player: on to the next song without a break, opened in … ms` | Lagu tersambung tanpa jeda. Lebih lama dari penyangganya berarti ada jeda: 500 ms, Bluetooth 200 ms, USB pada sample rate tinggi bisa 80 ms |
+| `queue: … songs like the last one follow` | Lanjut otomatis menambah lagu |
+
+### 1.2.1
+**Laporan 1.2.0 di Disc:** baterai terisi, tetapi ikon baterai di Rimakata tidak berubah. Dari `jejak.txt`, di mode USB Audio lewat **Isi baterai**:
+
+```
+61.6 port: before charging: current -136000, 4059000 uV, temp 365, 79 %
+61.6 port: charging; plug 1 (0), meter 1771 (4), battery 79 %, limit 80 %
+62.6 port: the plug brings no power; plug 1 (0), meter 47 (4), battery 79 %, limit 80 %
+65.6 port: before charging: current 800, 4081000 uV, temp 365, 79 %
+65.6 port: charging; plug 1 (0), meter 1662 (4), battery 79 %, limit 80 %
+72.7 port: held at 80 %; plug 1 (0), meter 1553 (4), battery 80 %, limit 80 %
+80.7 port: the plug brings no power; plug 1 (0), meter 49 (4), battery 80 %, limit 80 %
+```
+
+| Sebab | Perbaikan |
+|---|---|
+| Batas 80% aktif dan sudah tercapai, jadi pengisian ditahan. Ikonnya lalu sama persis dengan ikon tanpa pengisi daya | Petir tampil selama pengisi daya terpasang; isinya hijau bila mengisi, putih bila ditahan |
+| Keadaan pengisi daya baru dibaca bersama persennya, jadi terlambat sampai 10 detik. Pengisian di atas hanya berlangsung 7 detik, dan sebagian besar terjadi saat halaman lain terbuka | Utas pengisian membangunkan layar begitu keadaannya berubah |
+| Tepat setelah port dibalik masih ada sisa 5 V dari Disc sendiri, dan selama sedetik itu dikira pengisi daya | Colokan baru diperiksa sedetik setelah dibuka |
+
+| Keputusan | Alasan |
+|---|---|
+| Petir putih kecil di atas gambar baterai | Dipilih pengguna dari enam bentuk; persennya tetap terlihat dari gambar yang sama |
+| Celah di sekeliling petir memakai warna rata-rata sampul di belakangnya | Celah hitam terlihat seperti garis tebal di atas sampul |
+| "Pengisian ditunda: suhu" muncul seperti "Pengisian dibatasi 80%" | Tanpa itu, baterai yang terlalu panas atau dingin terlihat seperti pengisian yang gagal |
 
 ## 3. Yang dipelajari tentang Disc
 
@@ -195,6 +275,14 @@ Driver sendiri yang membedakan ketiga gerakan. Karena itu `ui_key` hanya memakai
 | Watchdog diberi makan setiap detik oleh skrip `fiio_init.sh`. Bila skrip itu tertahan sekitar 10 detik, seluruh Disc dimulai ulang. | Catatan komunitas (eudj1n, discfw, diskOS) | Kuat |
 | Tahan tombol daya sekitar 3 detik kembali ke tampilan bawaan. Butuh `long_press_exit: "y"`. | SDK | Pasti |
 | Kartu TF ada di `/tmp/sdcard`; data aplikasi di `/usr/data/rimakata`. | `src/main.c` | Pasti |
+| Aplikasi pihak ketiga yang berhenti mendadak membuat sebuah skrip me-reset dan memulai ulang Disc ke sistem bawaan. Jadi perangkat yang memulai ulang tidak selalu berarti memori habis atau watchdog. | [Panduan resmi FiiO](https://view.officeapps.live.com/op/view.aspx?src=https%3A%2F%2Ffiio-firmware.fiio.net%2FDISC%2FDISC%2520Third-Party%2520App%2520Development%2520and%2520Installation%2520Guide.docx) | Pasti |
+| Saat aplikasi pihak ketiga dibuka, yang tetap berjalan dari sistem bawaan hanya pengelola baterai. Itu dengan `power_manage: "y"`; Rimakata memakai `"n"`, lihat 1.1.4. | Panduan resmi FiiO | Pasti |
+| ADB dinyalakan di Settings → System settings → About device: geser ke kiri, lalu ketuk baris terakhir. | Panduan resmi FiiO | Pasti |
+| Membaca satu byte colokan dari `/dev/aw35615` mengisi byte-nya tetapi mengembalikan 0. Pengukur tegangannya mengembalikan 4. | `jejak.txt` 1.2.0 | Pasti |
+| Pengukur itu memberi 1553 sampai 1771 bila ada daya di kabel, dan 47 sampai 49 bila tidak. Rimakata memakai batas 500. | `jejak.txt` 1.2.0 | Pasti |
+| Sesaat setelah port dibalik menjadi penerima, sisa 5 V dari Disc sendiri masih terbaca (1771); sedetik kemudian hilang (47). | `jejak.txt` 1.2.0 | Pasti |
+| `current_now` dalam µA dan negatif saat baterai dipakai: −136000 dengan layar menyala, sekitar 800 dengan pengisi daya terpasang tetapi pengisian belum dinyalakan. | `jejak.txt` 1.2.0 | Kuat |
+| `CHARGE_PROTECT` di tabel `SYSCONFIG`: 1 berarti pengisian berhenti di 80%. | Catatan komunitas; 1 terlihat di Disc | Kuat |
 | Disc Albums meminta firmware V2.73 ke atas. | Disc Albums | Belum diketahui apakah berlaku untuk Rimakata |
 
 ### Data player bawaan
@@ -247,7 +335,7 @@ bash tests/mips.sh ~/rimakata-dev/sdk dist/apps/rimakata/rimakata \
 
 Basis data Disc dibuat oleh `tests/make_stock.py`; `tests/alat/sqlite3` menggantikan perintah `sqlite3` firmware.
 
-**Hasil 1.1.3:** sekitar 3.530 pemeriksaan di PC dalam 32 bagian yang berjalan bersamaan (jumlahnya sedikit berubah karena bagian ketukan acak), dan 2.797 untuk intinya sebagai kode MIPS. Semuanya lulus.
+**Hasil 1.2.1:** sekitar 7.100 pemeriksaan di PC dalam 47 bagian yang berjalan bersamaan (jumlahnya sedikit berubah karena bagian ketukan acak), dan sekitar 6.200 sebagai kode MIPS: inti, pemutar, sampul, dan tujuh bagian layar. Semuanya lulus.
 
 Pengujian PC memakai AddressSanitizer dan UBSan. Tangkapan layar simulator disimpan bila `SHOTS=<folder>` diisi.
 
@@ -305,13 +393,14 @@ File ini ada di `apps/rimakata/` pada kartu TF. Rimakata menulisnya sendiri saat
 ## 6. Yang belum diketahui dan langkah berikutnya
 
 **Baru diuji dengan tiruan, belum pernah di Disc:**
-- **Bahwa perangkat tidak memulai ulang pada pemakaian lama.** 1.1.1 berjalan 5 menit tanpa masalah, baru satu kali.
+- **Bahwa perangkat tidak memulai ulang pada pemakaian lama.** 1.1.1 sampai 1.1.6 berjalan 3 sampai 20 menit tanpa memulai ulang; pemakaian berjam-jam belum dicoba.
 - **Tampilan baru**, termasuk kelancaran menggulir dan apakah tepi bulatnya pas.
 - **Membaca basis data Disc**: `sysconfig.db` sudah terbaca; favorit, playlist, dan kurva equalizer belum dipastikan. Bentuk tabelnya diketahui dari catatan komunitas saja.
 - **Equalizer.** Belum dibandingkan dengan suara player bawaan, dan belum diketahui preset bawaan mana yang punya kurva.
 - **Wi-Fi bersama** dengan file jaringan milik Disc.
 - **USB Audio**: penjaga volumenya, sample rate di atas 96 kHz, dan DAC selain PD6. Suaranya sudah terbukti di 1.1.4.
-- **Pengisian baterai** oleh `port`, dan angka baterai dari `cw221X-bat`.
+- **Lagu tanpa jeda, lanjut otomatis, dan timer tidur.**
+- **Pengisian baterai**: ikon 1.2.1, pengisian yang lama (yang tercatat baru 7 detik, dari 79 ke 80%), pengisian di mode selain USB Audio, penundaan karena suhu, dan apakah DAC kembali terbaca setelah **Isi baterai**.
 - **Bluetooth**: ketepatan liriknya. Suaranya sudah terbukti di 1.1.3.
 
 **Harus dibuktikan di Disc:**
@@ -322,4 +411,4 @@ File ini ada di `apps/rimakata/` pada kartu TF. Rimakata menulisnya sendiri saat
 - Perilaku di mode selain Pure Music.
 - Pemakaian baterai dibanding player bawaan. Belum pernah diukur.
 
-**Langkah berikutnya:** pasang 1.1.5, buka, lalu lihat `jejak.txt`. Kalau berjalan baik, coba setiap butir di atas, lalu simpan laporan dari **Pengaturan → Cek perangkat**. Laporan itu memuat susunan tabel, preset equalizer yang terbaca, dan program Bluetooth yang tersedia. Setiap perbedaan dengan tiruan dijadikan aturan baru di pengujian.
+**Langkah berikutnya:** pasang 1.2.1, buka beranda, lalu colok dan cabut pengisi daya untuk melihat apakah petirnya muncul dan hilang seketika. Setelah itu biarkan mengisi 15 menit dengan baterai jauh di bawah 80%, dan lihat baris `while charging` di `jejak.txt`: `current` yang positif dan besar berarti arus benar-benar masuk ke baterai. Kalau pengisian berjalan baik, coba setiap butir di atas, lalu simpan laporan dari **Pengaturan → Cek perangkat**. Laporan itu memuat susunan tabel, preset equalizer yang terbaca, dan program Bluetooth yang tersedia. Setiap perbedaan dengan tiruan dijadikan aturan baru di pengujian.

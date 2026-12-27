@@ -52,7 +52,7 @@ void store_init(const char *dir)
 
 saved_state store_load(void)
 {
-    saved_state s = {.volume = 40, .far_volume = 50, .usb_volume = 25, .eq = -1, .ears = EARS_REST | EARS_USB};
+    saved_state s = {.volume = 40, .far_volume = 50, .usb_volume = 25, .eq = -1, .ears = EARS_REST | EARS_USB, .carry_on = true};
     char path[600];
     char *data = read_file(store_path("terakhir", path, sizeof(path)), 8192, NULL);
     char *next = NULL;
@@ -88,6 +88,8 @@ saved_state store_load(void)
             strcpy(s.lang, value);
         else if (!strcmp(row, "acak"))
             s.shuffle = n == 1;
+        else if (!strcmp(row, "lanjut"))
+            s.carry_on = n != 0;
         else if (!strcmp(row, "ulang"))
             s.repeat = limit(n, 0, 2, 0);
         else if (!strcmp(row, "sumber"))
@@ -103,12 +105,12 @@ void store_save(const saved_state *s)
 {
     if (have_last && !strcmp(last_saved.path, s->path) && last_saved.position_ms == s->position_ms &&
         last_saved.playing == s->playing && last_saved.on_lyrics == s->on_lyrics && last_saved.volume == s->volume && last_saved.far_volume == s->far_volume && last_saved.usb_volume == s->usb_volume && last_saved.eq == s->eq && last_saved.color == s->color && last_saved.ears == s->ears &&
-        !strcmp(last_saved.bluetooth, s->bluetooth) && !strcmp(last_saved.lang, s->lang) && last_saved.shuffle == s->shuffle && last_saved.repeat == s->repeat &&
+        !strcmp(last_saved.bluetooth, s->bluetooth) && !strcmp(last_saved.lang, s->lang) && last_saved.shuffle == s->shuffle && last_saved.carry_on == s->carry_on && last_saved.repeat == s->repeat &&
         last_saved.source == s->source && !strcmp(last_saved.source_name, s->source_name))
         return;
     char data[2600], path[600];
-    int n = snprintf(data, sizeof(data), "lagu=%s\nposisi=%d\nputar=%d\nlirik=%d\nvolume=%d\nvolume-bt=%d\nvolume-usb=%d\nwarna=%d\ntelinga=%d\neq=%d\nbluetooth=%s\nbahasa=%s\nacak=%d\nulang=%d\nsumber=%d\nnama=%s\n", s->path,
-                     (int)s->position_ms, s->playing, s->on_lyrics, s->volume, s->far_volume, s->usb_volume, s->color, s->ears, s->eq, s->bluetooth, s->lang, s->shuffle, s->repeat, s->source,
+    int n = snprintf(data, sizeof(data), "lagu=%s\nposisi=%d\nputar=%d\nlirik=%d\nvolume=%d\nvolume-bt=%d\nvolume-usb=%d\nwarna=%d\ntelinga=%d\neq=%d\nbluetooth=%s\nbahasa=%s\nacak=%d\nlanjut=%d\nulang=%d\nsumber=%d\nnama=%s\n", s->path,
+                     (int)s->position_ms, s->playing, s->on_lyrics, s->volume, s->far_volume, s->usb_volume, s->color, s->ears, s->eq, s->bluetooth, s->lang, s->shuffle, s->carry_on, s->repeat, s->source,
                      s->source_name);
     if (n > 0 && (size_t)n < sizeof(data) && write_file(store_path("terakhir", path, sizeof(path)), data, (size_t)n)) {
         last_saved = *s;

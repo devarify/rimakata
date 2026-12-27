@@ -6,7 +6,7 @@
 #include <time.h>
 #include <unistd.h>
 
-int fake_alsa_gone, fake_alsa_late, fake_alsa_open;
+int fake_alsa_gone, fake_alsa_late, fake_alsa_open, fake_alsa_opens;
 long long fake_alsa_frames;
 int fake_alsa_peak;
 char fake_alsa_name[100];
@@ -21,7 +21,7 @@ int snd_pcm_open(void **pcm, const char *name, int stream, int mode)
     if (stream || mode || fake_alsa_open) abort();
     if (fake_alsa_gone) return -ENODEV;
     if (fake_alsa_late > 0) { --fake_alsa_late; return -EBUSY; }
-    strncpy(fake_alsa_name, name, 99); fake_alsa_open = 1; *pcm = &sent; return 0;
+    strncpy(fake_alsa_name, name, 99); fake_alsa_open = 1; ++fake_alsa_opens; *pcm = &sent; return 0;
 }
 int snd_pcm_set_params(void *pcm, int format, int access, unsigned int channels, unsigned int r, int resample, unsigned int us)
 {

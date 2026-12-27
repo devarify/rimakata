@@ -19,8 +19,16 @@ bool queue_jump(int place);
 int queue_step(int by, bool ended);
 /* The track `ahead` places further as queue_step would go, or -1. */
 int queue_peek(int ahead);
+/* The track queue_step(1, true) would go to, or -1. */
+int queue_next(void);
 /* Right after the current song. */
 bool queue_insert(int track);
+/* After all the others, without being asked for. */
+bool queue_append(int track);
+/* Is the current song one of those? */
+bool queue_added(void);
+/* Takes those out that didn't have their turn yet. */
+void queue_drop_added(void);
 
 void queue_set_shuffle(bool on);
 bool queue_shuffle(void);

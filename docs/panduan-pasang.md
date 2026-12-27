@@ -4,7 +4,7 @@ Rimakata adalah pemutar musik dengan lirik berjalan. Aplikasinya disimpan di kar
 
 ![Beranda, layar putar, dan lirik](gambar/layar.png)
 
-> **Versi 1.1.5.** Jangan memakai 1.1.0, karena Disc bisa memulai ulang. Memutar lagu, lirik lewat Wi-Fi, headphone Bluetooth, dan USB Audio sudah berjalan di Disc sungguhan. Penjaga telinga, timer tidur, dan status baterai baru lulus di simulator. Cadangkan isi kartu TF dulu, dan mulai mendengarkan dengan volume rendah. Aplikasi pihak ketiga di Disc berjalan dengan akses penuh ke sistem, jadi pasang hanya dari sumber yang kamu percaya.
+> **Versi 1.2.1.** Jangan memakai 1.1.0, karena Disc bisa memulai ulang. Memutar lagu, lirik lewat Wi-Fi, headphone Bluetooth, USB Audio, pengisian baterai, dan pencarian sudah berjalan di Disc sungguhan. Tanda petir yang baru, kembalinya DAC setelah **Isi baterai**, lagu tanpa jeda, lanjut otomatis, dan timer tidur baru lulus di simulator, belum dicoba di Disc. Cadangkan isi kartu TF dulu, dan mulai mendengarkan dengan volume rendah. Aplikasi pihak ketiga di Disc berjalan dengan akses penuh ke sistem, jadi pasang hanya dari sumber yang kamu percaya.
 
 ## Siapkan
 - Snowsky Disc dengan firmware terbaru. Pastikan ada menu **Settings → App management**. Kalau belum ada, [perbarui firmware](https://www.fiio.com/newsinfo/1111807.html) dulu. Aplikasi sejenis, Disc Albums, meminta V2.73 ke atas.
@@ -35,17 +35,33 @@ Kartu TF
 
 ## 2. Pasang di Disc
 1. Masukkan kartu TF, lalu nyalakan Disc. Kalau kartunya diisi lewat kabel USB, keluar dulu dari mode Storage.
-2. Di layar utama, buka **File browser**.
+2. Di layar utama, buka **Browse files**.
 3. Masuk ke `apps`, lalu `rimakata`.
-4. Ketuk `app.json`, lalu setujui pemasangan.
-5. Kembali ke layar utama, geser sampai terlihat **Rimakata**, lalu ketuk.
+4. Ketuk `app.json`. Saat muncul "Install this app?", pilih **OK**.
+5. Setelah muncul "App installed", ketuk **OK**. Kembali ke layar utama, geser sampai terlihat **Rimakata**, lalu ketuk.
 
 Pemasangan cukup sekali. Kartu TF harus tetap terpasang karena aplikasinya ada di sana. Saat pertama dibuka, Rimakata membaca semua lagu di kartu, jadi tunggu sampai koleksinya muncul.
 
+**Ganti ke bahasa Indonesia.** Disc tidak punya pilihan bahasa Indonesia, jadi Rimakata terbuka dalam bahasa Inggris, atau Mandarin kalau Disc memakai Mandarin. Di beranda, ketuk ikon roda gigi, pilih **Language**, lalu **Indonesia**. Nama menu di halaman ini memakai bahasa Indonesia.
+
+### Panduan resmi dari FiiO
+FiiO menerbitkan **DISC Third-party Application Development and Installation Guide**, dalam bahasa Inggris dan bergambar: [buka di browser](https://view.officeapps.live.com/op/view.aspx?src=https%3A%2F%2Ffiio-firmware.fiio.net%2FDISC%2FDISC%2520Third-Party%2520App%2520Development%2520and%2520Installation%2520Guide.docx) atau [unduh file Word-nya](https://fiio-firmware.fiio.net/DISC/DISC%20Third-Party%20App%20Development%20and%20Installation%20Guide.docx). Langkah di halaman ini mengikuti panduan itu:
+
+| Panduan resmi | Untuk Rimakata |
+|---|---|
+| *Copy all application files to the TF card. Compressed packages must be extracted first.* | Ekstrak `rimakata.zip` dulu, lalu salin folder `apps`. File zip-nya sendiri tidak bisa dipasang. |
+| *Open Browse files, locate the application and tap Install.* | **Browse files → apps → rimakata**, lalu ketuk `app.json`. |
+| *Return to the home screen, find the application and tap it to open.* | Geser layar utama sampai terlihat **Rimakata**, lalu ketuk. |
+| *How to Uninstall a Third-Party Application: Settings → App management.* | Lihat [Menghapus](#menghapus). |
+
+Menurut panduan yang sama, tampilan dan aplikasi bawaan ditutup selama aplikasi pihak ketiga terbuka, dan Disc memulai ulang ke sistem bawaan kalau aplikasinya berhenti mendadak. Panduan itu juga menyebut pengelola baterai bawaan tetap berjalan; untuk Rimakata itu tidak berlaku, karena Rimakata mengatur pengisian sendiri. Panduan itu berlaku untuk semua aplikasi pihak ketiga; FiiO tidak membuat atau memeriksa Rimakata.
+
 ## 3. Wi-Fi untuk lirik
 Jaringan yang sudah tersimpan di Settings milik Disc langsung dipakai, jadi biasanya tidak ada yang perlu diatur. Untuk jaringan lain:
-1. Putar lagu, lalu geser ke atas untuk membuka lirik.
-2. Ketuk **Sambungkan Wi-Fi**, pilih jaringan, ketik sandinya, lalu ketuk **Sambung**.
+1. Di beranda, ketuk ikon roda gigi, lalu **Wi-Fi**.
+2. Pilih jaringan, ketik sandinya, lalu ketuk **Sambung**.
+
+Kalau belum ada jaringan yang tersimpan, tombol **Sambungkan Wi-Fi** di halaman lirik membuka daftar yang sama.
 
 ![Tidak ada Wi-Fi, pilih Wi-Fi, dan ketik sandi](gambar/wifi.png)
 
@@ -69,14 +85,14 @@ Headphone terakhir disambungkan lagi sendiri saat Rimakata dibuka berikutnya. Ka
 | Setelan di Disc | Di Rimakata |
 |---|---|
 | Wi-Fi | Jaringan yang tersimpan di Disc langsung dipakai, tanpa mengetik sandi lagi |
-| Bluetooth | Headphone yang sudah dipasangkan di Disc langsung muncul di **Pengaturan → Bluetooth** |
+| Bluetooth | Headphone yang sudah dipasangkan di Disc muncul di **Pengaturan → Bluetooth** begitu Bluetooth dinyalakan di sana |
 | Equalizer | Kurva EQ yang aktif diterapkan juga. Bisa diganti khusus di Rimakata lewat **••• → Equalizer**, tanpa mengubah Disc. Preset bertanda **Mirip** memakai kurva buatan Rimakata |
 | Balance, filter DAC, DRE, volume maksimum | Diikuti |
 | Fungsi tombol volume | Diikuti |
 | Bahasa | Diikuti; bahasa yang belum ada memakai Inggris |
 | Favorit dan playlist | Favorit masuk ke **Disukai**, playlist muncul bertanda **Disc** |
 
-Rimakata hanya membaca setelan itu dan tidak pernah mengubahnya. Hasil bacaannya terlihat di **Pengaturan → Setelan dari Disc**. Ubah setelan di Settings milik Disc, lalu buka lagi Rimakata.
+Rimakata hanya membaca setelan itu dan tidak pernah mengubahnya. Sebagian besar hasil bacaannya terlihat di **Pengaturan → Setelan dari Disc**. Ubah setelan di Settings milik Disc, lalu buka lagi Rimakata. Satu pengecualian: headphone baru yang dipasangkan lewat Rimakata bisa ikut tersimpan di Disc.
 
 ## Mode Disc
 Disc punya beberapa mode kerja di **Settings → Working Mode**.
@@ -89,12 +105,12 @@ Disc punya beberapa mode kerja di **Settings → Working Mode**.
 | USB DAC, AirPlay, penerima Bluetooth | Fungsi itu milik player bawaan dan tidak ada di Rimakata. Kembalikan ke Pure Music dulu. Belum diuji |
 
 ### USB Audio
-Disc bisa menjadi pengirim digital ke DAC atau DAP lain. Rimakata mengikuti mode yang dipilih di Disc:
+Disc bisa mengirim suara digital lewat Type-C ke alat lain: DAC (pengubah suara digital, biasanya dengan colokan headphone) atau DAP (pemutar musik). Rimakata mengikuti mode yang dipilih di Disc:
 1. Di Disc, pilih mode **USB Audio**. Di alat penerima, pilih mode USB DAC, lalu sambungkan kabelnya.
 2. Putar satu lagu dari player bawaan sampai terdengar di alat penerima.
 3. Tanpa mencabut kabel, buka Rimakata. Nama DAC muncul di **Pengaturan → USB Audio**.
 
-Volume USB terpisah dan mulai dari 25. Tiap tekan tombol mengubahnya 3 dB. Untuk mengirim suara tanpa diubah, **kecilkan dulu volume DAC sampai hampir nol**, naikkan Rimakata ke 100, matikan equalizer, lalu atur kerasnya dari DAC. ReplayGain tetap diterapkan pada lagu yang punya tag-nya, dan terlihat di Info lagu. Batas volume maksimum di Disc tidak berlaku untuk USB. Kalau kabel dicabut, lagu dijeda. Selama di mode ini Disc tidak mengisi baterai dari Rimakata.
+Volume USB terpisah dan mulai dari 25. Tiap tekan tombol mengubahnya 3 dB. Untuk mengirim suara tanpa diubah, **kecilkan dulu volume DAC sampai hampir nol**, naikkan volume Rimakata ke 100, matikan equalizer, pastikan **Balance** di Disc berada di tengah, lalu atur kerasnya dari DAC. ReplayGain tetap diterapkan pada lagu yang punya tag-nya, dan terlihat di Info lagu. Batas volume maksimum di Disc tidak berlaku untuk USB. Kalau kabel dicabut, lagu dijeda. Selama DAC terpasang, baterai Disc tidak terisi, karena kabelnya dipakai untuk memberi daya ke DAC. Untuk mengisi, cabut DAC, lalu pilih **Pengaturan → Isi baterai** (baru di 1.2.0, belum dicoba di Disc).
 
 ### Jaga telinga
 Rimakata tidak bisa mengukur keras suara di telinga, karena volume DAC dan kepekaan headphone tidak terlihat dari Disc. Yang dijaga:
@@ -113,7 +129,9 @@ Pertanyaan volume dan pengingat bisa dimatikan di **Pengaturan → Jaga telinga*
 | Geser ke bawah di layar putar | Kembali ke daftar |
 | Geser kanan di daftar | Kembali |
 | Geser kiri di daftar | Buka layar putar |
-| Ketuk `•••`, atau tahan sebuah lagu | Menu lagu: suka, tambah ke playlist, putar setelah ini, buka album atau artis, info lagu, bagikan. Dari layar putar ada juga timer tidur dan equalizer |
+| Ketuk `•••`, atau tahan sebuah lagu | Menu lagu: suka, tambah ke playlist, buka album atau artis, info lagu, bagikan. Dari daftar ada juga putar setelah ini; dari layar putar atau lirik ada timer tidur, volume, equalizer, dan pilih file lirik |
+| Ketuk kaca pembesar di beranda | Cari lagu dari judul, artis, atau album. Cukup sebagian kata, spasi boleh dilewat. Tahan tombol hapus untuk mengosongkan |
+| Ketuk papan volume yang muncul, atau `•••` → Volume di layar putar atau lirik | Buka halaman volume: geser untuk mengubahnya, atau ketuk − dan + untuk satu angka |
 | Tekan tombol volume sekali, dua kali, atau tahan | Volume atau ganti lagu, sesuai pilihanmu di Settings milik Disc |
 | Tombol putar | Putar atau jeda, juga saat layar mati |
 | Tombol daya | Matikan atau nyalakan layar, musik tetap berjalan |
@@ -130,8 +148,8 @@ Kamu juga bisa keluar lewat **Pengaturan → Keluar ke player Disc**.
 Lirik, playlist, dan pengaturanmu tetap ada. Setelah pembaruan, koleksi bisa dibaca ulang sekali, jadi pembukaan pertama lebih lama.
 
 ## Menghapus
-1. Di Disc, buka **Settings → App management**, ketuk **Rimakata**, lalu setujui.
-2. Di komputer, hapus folder `apps/rimakata` dari kartu TF.
+1. Di Disc, buka **Settings → App management**, ketuk **Rimakata**, lalu pilih **OK** pada "Uninstall this app?".
+2. File di kartu TF tidak ikut terhapus. Hapus folder `apps/rimakata` di komputer kalau memang tidak dipakai lagi; lirik unduhan di samping lagu tetap ada.
 
 ## Kalau ada masalah
 | Masalah | Yang bisa dicoba |
@@ -145,30 +163,33 @@ Lirik, playlist, dan pengaturanmu tetap ada. Setelah pembaruan, koleksi bisa dib
 | "Belum ada lagu" | Simpan lagu di luar folder `apps`. Format yang didukung: FLAC, MP3, WAV, M4A, AAC, OGG, Opus, APE, WMA, AIFF. |
 | "Lagu ini tidak bisa diputar" | Kalau terjadi pada banyak lagu, pastikan versinya 1.0.1 atau lebih baru (**Pengaturan → Cek perangkat**). Kalau masih terjadi, kirim laporannya seperti di bawah. |
 | Ikon di layar utama terpotong atau masih yang lama | Perbarui ke versi terbaru, lalu ketuk lagi `app.json` dan setujui. |
-| "Wi-Fi gagal tersambung" | Periksa sandi dan dekati router. Jaringan khusus WPA3 dan Wi-Fi kantor yang meminta nama pengguna belum didukung. |
-| "Lirik tidak ditemukan" | Periksa judul, artis, dan album di tag lagu. Kalau memang belum ada di LRCLIB, pakai file `.lrc`. |
+| "Wi-Fi gagal tersambung" | Dekati router, lalu ketuk **Coba lagi**. Kalau sandinya salah, ketuk **Pilih Wi-Fi** dan ketik lagi. Jaringan khusus WPA3 dan Wi-Fi kantor yang meminta nama pengguna belum didukung. |
+| "Lirik tidak ditemukan" | Periksa judul, artis, dan album di tag lagu, lalu ketuk **Cari lagi**. Tanpa itu, Rimakata baru mencari lagi setelah 14 hari. Kalau memang belum ada di LRCLIB, pakai file `.lrc`. |
 | Lirik terlalu cepat atau lambat | Ketuk ikon pengatur di kiri bawah layar lirik, lalu − atau +. |
 | Suara hilang setelah menggeser waktu lirik atau memajukan lagu | Kemungkinan besar kesalahan versi 1.0.1. Perbarui ke versi terbaru; kalau masih terjadi, kirim laporannya. |
-| "Suara belum siap" | Pastikan Disc di mode Pure Music, lalu ketuk **Coba lagi**. |
-| Tertulis "Pasang ulang untuk USB" | Disc masih memakai pendaftaran lama. Keluar, ketuk `app.json` sekali lagi di File browser, lalu setujui. |
+| "Suara belum siap" | Ketuk **Coba lagi**. Kalau muncul lagi, keluar dari Rimakata, pilih **Settings → Working Mode → Pure Music** di Disc, lalu buka lagi. |
+| Tertulis "Instal ulang untuk USB" | Disc masih memakai pendaftaran lama. Keluar, ketuk `app.json` sekali lagi di Browse files, lalu pilih OK. |
 | "DAC USB belum terbaca" | Pastikan alat penerima di mode USB DAC. Sambungkan dulu dari player bawaan sampai bersuara, lalu buka Rimakata tanpa mencabut kabel. Kalau tetap kosong, kirim `jejak.txt` dan laporannya. |
 | Suara USB pelan | Naikkan volume di Rimakata. Sejak 1.1.5, angka yang sama lebih pelan daripada di 1.1.4. |
+| Musik lewat USB berhenti-berhenti | Kecilkan volume di DAC-nya. Kalau tetap berhenti, tutup Rimakata dan kirim `jejak.txt` dari `apps/rimakata`. |
 | Suara USB terlalu kencang di angka kecil | Volume DAC terlalu tinggi. Kecilkan di DAC-nya, lalu atur dari sana. |
 | Bluetooth tersambung tetapi tidak bersuara | Pastikan versinya 1.1.3 atau lebih baru, lalu naikkan volume; Bluetooth punya volume sendiri. Kalau tetap senyap, kirim `jejak.txt` dari `apps/rimakata`. |
-| Equalizer tertulis "Tidak terbaca" | Disc tidak menyimpan kurva preset itu di tempat yang bisa dibaca, jadi lagu diputar tanpa EQ. Buat ulang kurvanya sebagai preset User di Disc. |
-| "Bluetooth tidak menyala" | Tutup dan buka lagi Rimakata, lalu coba sekali lagi. Kalau tetap gagal, kirim laporannya. |
+| Equalizer tertulis "Tidak terbaca" | Preset **User** yang aktif di Disc kosong atau tidak bisa dibaca, jadi lagu diputar tanpa EQ. Simpan ulang preset itu di Disc, atau pilih preset lain di **••• → Equalizer**. |
+| "Bluetooth gagal menyala" | Tutup dan buka lagi Rimakata, lalu coba sekali lagi. Kalau tetap gagal, kirim laporannya. |
+| Baterai tidak terisi | Pastikan versinya 1.2.0 atau lebih baru; di 1.1.4 sampai 1.1.7 pengisian tidak pernah berjalan. Lalu lihat ikon baterai di puncak beranda. **Petir dengan isi putih:** pengisian ditahan, karena batas 80% di Settings milik Disc sudah tercapai atau suhu baterai tidak cocok. **Tanpa petir:** tidak ada daya dari kabel; coba kabel atau pengisi daya lain. Di mode **USB Audio**, kabel dipakai untuk memberi daya ke DAC: cabut DAC, buka **Pengaturan → Isi baterai**, lalu colokkan pengisi daya. Kalau tetap tidak terisi, biarkan pengisi daya terpasang 15 menit dengan Rimakata terbuka, simpan laporan seperti di bawah, lalu kirim `laporan.txt` dan `jejak.txt`. Sementara itu, isi baterai dengan Rimakata tertutup. |
+| Musik terus berjalan setelah albumnya habis | Itu **Lanjut otomatis**. Matikan di **Pengaturan → Lanjut otomatis**. |
 | Layar tidak menanggapi sentuhan setelah mati | Tekan tombol daya. Layar sentuh ikut tidur untuk menghemat baterai. |
 | Aplikasi macet | Tahan tombol daya 3 detik untuk keluar. |
 
 ### Melaporkan masalah
 1. Buka **Pengaturan → Cek perangkat**.
-2. Tekan dan tahan tiap tombol Disc satu per satu.
+2. Tekan dan tahan tombol putar dan kedua tombol volume satu per satu. Jangan menahan tombol daya, karena itu menutup Rimakata.
 3. Ketuk **Simpan laporan**.
 4. Buat [issue di GitHub](https://github.com/devarify/rimakata/issues), ceritakan masalahnya dan versi firmware-mu, lalu lampirkan `apps/rimakata/laporan.txt` dari kartu TF.
 
-Kalau Disc memulai ulang, lampirkan `jejak.txt` dan `jejak-restart.txt` dari folder yang sama. Isinya hanya langkah aplikasi dan sisa memori, tanpa nama lagu.
+Kalau Disc memulai ulang, lampirkan `jejak.txt` dan `jejak-restart.txt` dari folder yang sama. Isinya langkah aplikasi, sisa memori, dan nama DAC USB, tanpa nama lagu.
 
-Kalau lagu atau suara gagal, laporan tersimpan sendiri, jadi langkah 1 sampai 3 boleh dilewati. Laporan bisa memuat nama file lagu yang gagal, tetapi tidak nama Wi-Fi atau sandi.
+Kalau lagu atau suara gagal, laporan tersimpan sendiri, jadi langkah 1 sampai 3 boleh dilewati. Laporan memuat nama file lagu yang terakhir diputar, tetapi tidak nama Wi-Fi atau sandi.
 
 ![Pengaturan dan Cek perangkat](gambar/cek.png)
 

@@ -43,25 +43,6 @@ static uint64_t retry_at;
 
 /* ---- names ---- */
 
-static uint32_t next_char(const unsigned char **p)
-{
-    const unsigned char *s = *p;
-    uint32_t c = *s++;
-    int more = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
-    if (more)
-        c &= 0x3Fu >> more;
-    while (more-- && (*s & 0xC0) == 0x80)
-        c = c << 6 | (*s++ & 0x3F);
-    *p = s;
-    return c;
-}
-
-/* Base letters for U+00C0..U+017F; '*' stays as it is. */
-static const char base[] =
-    "aaaaaaaceeeeiiiidnooooo*ouuuuytsaaaaaaaceeeeiiiidnooooo*ouuuuyty"
-    "aaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiiiiijjkkklllllll"
-    "lllnnnnnnnnnoooooooorrrrrrssssssssttttttuuuuuuuuuuuuwwyyyzzzzzzs";
-
 static bool skip_part(const char *words)
 {
     static const char *const noise[] = {"feat", "ft", "featuring", "with", "remaster", "remastered", "prod"};
@@ -82,25 +63,7 @@ static bool skip_part(const char *words)
 static void simplify(char *out, size_t size, const char *in)
 {
     char flat[600];
-    size_t n = 0;
-    const unsigned char *p = (const unsigned char *)in;
-    while (*p && n + 5 < sizeof(flat)) {
-        const unsigned char *from = p;
-        uint32_t c = next_char(&p);
-        if (c < 0x80)
-            flat[n++] = (char)(c >= 'A' && c <= 'Z' ? c + 32 : c);
-        else if (c >= 0xC0 && c < 0x180 && base[c - 0xC0] != '*')
-            flat[n++] = base[c - 0xC0];
-        else if (c == 0xD7 || c == 0xF7 || (c >= 0x2000 && c < 0x2070))
-            flat[n++] = c == 0x2013 || c == 0x2014 ? '-' : c == 0x2018 || c == 0x2019 ? '\'' : ' ';
-        else if (c == 0xFF08 || c == 0xFF09)
-            flat[n++] = c == 0xFF08 ? '(' : ')';
-        else {
-            memcpy(flat + n, from, (size_t)(p - from));
-            n += (size_t)(p - from);
-        }
-    }
-    flat[n] = '\0';
+    text_plain(flat, sizeof(flat), in);
     for (char *open = flat; (open = strpbrk(open, "([")); ++open) {
         char *close = strchr(open, *open == '(' ? ')' : ']');
         if (!close)

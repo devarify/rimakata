@@ -1,0 +1,22 @@
+"""Gambar di docs/gambar, disusun dari layar yang disimpan pengujian. Pakai: SHOTS=<folder> make test, lalu buat_gambar.py <folder>"""
+import sys
+from PIL import Image, ImageDraw
+
+LISTS = {
+    "layar": ("67-baterai", "68-baterai-player", "05-lirik"),
+    "daftar": ("02-album", "03-isi-album", "18-isi-playlist"),
+    "bagikan": ("80-bagikan-lirik", "76-bagikan-info", "78-bagikan-sampul"),
+    "warna": ("61-warna", "62-beranda-Langit", "66-player-timer-nanti"),
+    "cari": ("A5-cari-senja", "A6-hasil-senja", "B0-lanjut"),
+    "disc": ("25-bluetooth", "23-setelan-disc", "09-geser-waktu"),
+    "wifi": ("30-tanpa-wifi", "33-wifi", "34-papan-ketik"),
+    "cek": ("22-pengaturan", "28-cek"),
+}
+mask = Image.new("L", (1440, 1440), 0)
+ImageDraw.Draw(mask).ellipse((0, 0, 1439, 1439), fill=255)
+mask = mask.resize((360, 360), Image.LANCZOS)
+for name, shots in LISTS.items():
+    sheet = Image.new("RGBA", (384 * len(shots) - 24, 360), (0, 0, 0, 0))
+    for i, shot in enumerate(shots):
+        sheet.paste(Image.open(f"{sys.argv[1]}/{shot}.png").convert("RGB"), (i * 384, 0), mask)
+    sheet.save(f"docs/gambar/{name}.png", optimize=True)

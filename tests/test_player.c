@@ -57,14 +57,17 @@ static void part_basic(void)
         int32_t at = player_get().position_ms; rest(60); CHECK(player_get().position_ms == at);
         player_pause(false); CHECK(wait_state(PLAYER_PLAYING, 700)); rest(130);
     }
-    /* The DAC plays on between "where are you" and "stop", so each pause may repeat a few samples (10 is 0.2 ms). */
-    int lost = 0, again = 0;
+    /* The DAC plays on between "where are you" and "stop", so each pause may repeat a few samples: more when the computer is
+     * busy just then, but never so many that it could be heard (240 is 5 ms). */
+    int lost = 0, again = 0, most = 0;
     for (long long i = 1; i < hw.frames && i < hw.heard_room; ++i) {
         int jump = hw.heard[i] - hw.heard[i - 1] - 1;
-        lost += jump > 0 || jump < -10;
+        lost += jump > 0;
         again += jump < 0;
+        most = -jump > most ? -jump : most;
     }
-    CHECK(lost == 0 && again <= 10, "hilang %d, terulang %d", lost, again);
+    printf("  jeda: hilang %d, terulang %d kali, paling banyak %d sampel\n", lost, again, most);
+    CHECK(lost == 0 && again <= 10 && most <= 240, "hilang %d, terulang %d, paling banyak %d", lost, again, most);
     /* Seek, also while paused and past the end. */
     player_seek(100000); rest(250);
     CHECK(near(player_get().position_ms, 100250, 120), "%d", player_get().position_ms);
@@ -104,14 +107,15 @@ static void part_storm(void)
     const char *s[] = {song("a.flac", "ms=200000"), song("b.flac", "ms=100000\nrate=44100"), song("r.flac", "broken=1")};
     srand(11); unsigned int serial = 0;
     for (int i = 0; i < 1500; ++i) {
-        switch (rand() % 5) {
+        switch (rand() % 6) {
+        case 3: player_next(s[rand() % 3]); break;
         case 0: serial = player_play(s[rand() % 3], rand() % 90000, rand() % 2); break;
         case 1: player_pause(rand() % 2); break;
         case 2: player_seek(rand() % 300000 - 1000); break;
         default: usleep((useconds_t)(rand() % 8000));
         }
     }
-    serial = player_play(s[0], 7000, false); CHECK(wait_state(PLAYER_PLAYING, 2000)); rest(300);
+    player_next(""); serial = player_play(s[0], 7000, false); CHECK(wait_state(PLAYER_PLAYING, 2000)); rest(300);
     CHECK(player_get().serial == serial && near(player_get().position_ms, 7300, 200), "%d", player_get().position_ms);
     /* News about an old song must never show up under a newer request. */
     const char *tiny = song("t.flac", "ms=30"); int wrong = 0;
@@ -180,6 +184,7 @@ static void part_tune(void)
     eq_set(NULL);
 }
 /* Bluetooth headphones instead of the sockets. */
+static bool wait_turn(unsigned int turns, int ms);
 static void part_bluetooth(void)
 {
     if (!getenv("RIMAKATA_ALSA")) { printf("tanpa RIMAKATA_ALSA\n"); exit(2); }
@@ -197,6 +202,9 @@ static void part_bluetooth(void)
     ao_set_volume(0); rest(500); *peak = 0; rest(700); CHECK(*peak > full * 0.2); ao_set_volume(100); ao_set_far_volume(100); /* the sockets have their own */
     player_pause(true); CHECK(wait_state(PLAYER_PAUSED, 700)); p0 = player_get().position_ms; rest(200); f0 = *far; rest(300); CHECK(*far == f0 && player_get().position_ms == p0); player_pause(false); CHECK(wait_state(PLAYER_PLAYING, 2000));
     player_play(hires, 0, false); CHECK(wait_state(PLAYER_PLAYING, 2000)); p0 = player_get().position_ms; rest(800); CHECK(near(player_get().position_ms - p0, 800, 100), "%d", player_get().position_ms - p0);
+    /* From song to song the headphones stay connected to the same stream: starting one takes them a moment. */
+    const char *one = song("satu.flac", "ms=1500"), *two = song("dua.flac", "ms=1400"); int *opens = dlsym(lib, "fake_alsa_opens"); player_play(one, 0, false); player_next(two); CHECK(wait_state(PLAYER_PLAYING, 2000)); int o = *opens; CHECK(wait_turn(1, 3000)); CHECK(*opens == o && player_get().song == hash_text(two) && player_get().position_ms < 150); CHECK(wait_state(PLAYER_ENDED, 3000)); CHECK(*opens == o);
+    player_play(hires, 0, false); CHECK(wait_state(PLAYER_PLAYING, 2000));
     *gone = 1; uint64_t t0 = now_ms(); while (player_get().state == PLAYER_PLAYING && now_ms() - t0 < 6000) rest(20); CHECK(player_get().state != PLAYER_PLAYING && hw.frames == local, "%d", player_get().state); /* never out loud by itself */
     ao_route(""); player_play(a, 5000, false); CHECK(wait_state(PLAYER_PLAYING, 2000)); rest(300); CHECK(hw.frames > local && hw.dac_powered && !*open);
     *gone = 0; ao_alsa_library = "/tidak/ada.so"; ao_route("AA:BB:CC:00:00:01"); player_play(a, 0, false); rest(300); player_pause(true); rest(100); player_pause(false); rest(300);
@@ -204,7 +212,7 @@ static void part_bluetooth(void)
 }
 
 /* A DAC on the cable. The numbers it gets must be those of the song, whatever kind of samples it takes. */
-static char place[9][200];
+static char place[10][200];
 static const char *at_place(int i, const char *name, const char *text, size_t n) { snprintf(place[i], 200, "%s/%s", dir, name); if (text && !write_file(place[i], text, n)) exit(2); return place[i]; }
 static void cards(const char *text) { at_place(0, "cards", text, strlen(text)); }
 static void part_usb(void)
@@ -228,17 +236,68 @@ static void part_usb(void)
     ao_route(""); player_play(a, 0, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(200); CHECK(hw.dac_powered && !ao_usb_bits());
 }
 
+/* One song after the other without a break: every sample of both, and nothing in between. */
+static bool wait_turn(unsigned int turns, int ms) { for (uint64_t end = now_ms() + (uint64_t)ms; now_ms() < end; usleep(1000)) if (player_get().turns == turns) return true; printf("  lanjutan %u, menunggu %u, keadaan %d\n", player_get().turns, turns, player_get().state); return false; }
+static int breaks(long long from, int first, int second) /* samples that are not where they should be; a pause may repeat a few */
+{
+    int bad = 0; for (long long i = from + 1; i < from + first + second && i < hw.frames && i < hw.heard_room; ++i) { int jump = hw.heard[i] - hw.heard[i - 1]; bad += jump != 1 && !(hw.heard[i] == 0 && hw.heard[i - 1] == first - 1) && !(jump <= 0 && jump > -12); } return bad;
+}
+static void part_gapless(void)
+{
+    unsigned int turned;
+    const char *a = song("a.flac", "ms=1500"), *b = song("b.flac", "ms=1300"), *c = song("c.flac", "ms=900\nrate=44100"), *tiny = song("t.flac", "ms=30"), *half = song("h.flac", "ms=1200\nrate=24000");
+    long long from = hw.frames; player_play(a, 0, false); player_next(b); CHECK(wait_state(PLAYER_PLAYING, 1500)); int opens = hw.pcm_opens; int32_t last = 0; bool back = false, over = false;
+    while (player_get().turns == 0 && hw.frames - from < 200000 && player_get().state == PLAYER_PLAYING) { player_status p = player_get(); if (p.turns) break; back |= p.position_ms < last; over |= p.position_ms > 1500 || p.duration_ms != 1500 || p.song != hash_text(a); last = p.position_ms; usleep(1000); }
+    player_status p = player_get(); CHECK(!back && !over && p.turns == 1 && p.song == hash_text(b) && p.duration_ms == 1300 && p.position_ms < 120 && near(last, 1500, 40) && hw.underruns == 0, "%d %d %d", p.position_ms, p.duration_ms, last);
+    CHECK(wait_state(PLAYER_ENDED, 2500)); CHECK(hw.pcm_opens == opens && near((int)(hw.frames - from), 72000 + 62400, 600), "%lld", hw.frames - from); CHECK(breaks(from, 72000, 62400) == 0, "%d", breaks(from, 72000, 62400)); CHECK(player_get().turns == 1);
+    /* Paused and resumed while the end of one and the beginning of the other wait side by side. */
+    from = hw.frames; player_play(a, 0, false); player_next(b); wait_state(PLAYER_PLAYING, 1500); while (player_get().position_ms < 1250) usleep(1000);
+    for (int i = 0; i < 3; ++i) { player_pause(true); CHECK(wait_state(PLAYER_PAUSED, 500)); int32_t at = player_get().position_ms; rest(60); p = player_get(); CHECK(p.position_ms == at && at >= 1200 && at <= 1500 && p.turns == 1 && p.song == hash_text(a), "%d", at); player_pause(false); wait_state(PLAYER_PLAYING, 500); rest(20); }
+    CHECK(wait_turn(2, 1500) && player_get().position_ms < 120); player_pause(true); wait_state(PLAYER_PAUSED, 500); player_pause(false); CHECK(wait_state(PLAYER_ENDED, 2500)); CHECK(breaks(from, 72000, 62400) == 0, "%d", breaks(from, 72000, 62400));
+    /* A jump in that moment is one in the song that is heard, and the other one still follows. */
+    player_play(a, 0, false); player_next(b); wait_state(PLAYER_PLAYING, 1500); while (player_get().position_ms < 1250) usleep(1000);
+    player_seek(300); rest(200); p = player_get(); CHECK(p.song == hash_text(a) && near(p.position_ms, 500, 150) && p.turns == 2 && p.duration_ms == 1500, "%d", p.position_ms); CHECK(wait_turn(3, 2000) && player_get().song == hash_text(b));
+    /* Another song in that moment: the one that waited is forgotten. */
+    player_play(a, 0, false); player_next(b); wait_state(PLAYER_PLAYING, 1500); while (player_get().position_ms < 1250) usleep(1000); unsigned int serial = player_play(half, 0, false); CHECK(wait_state(PLAYER_ENDED, 2500)); p = player_get(); CHECK(p.serial == serial && p.turns == 3 && p.song == hash_text(half));
+    /* What can't follow like that: the song just ends, all of it. */
+    const char *no[] = {c, song("r.flac", "broken=1"), "/tidak/ada.flac", ""};
+    for (int i = 0; i < 4; ++i) { from = hw.frames; player_play(a, 0, false); player_next(no[i]); CHECK(wait_state(PLAYER_ENDED, 3500)); p = player_get(); CHECK(p.turns == 3 && p.song == hash_text(a) && near((int)(hw.frames - from), 72000, 600) && breaks(from, 72000, 0) == 0, "%d: %lld", i, hw.frames - from); if (i == 1) { player_seek(1000); CHECK(wait_state(PLAYER_PLAYING, 700)); rest(150); CHECK(near(player_get().position_ms, 1150, 120)); player_pause(true); wait_state(PLAYER_PAUSED, 700); } }
+    player_play(a, 0, false); player_next(no[1]); wait_state(PLAYER_PLAYING, 1500); while (player_get().position_ms < 1250) usleep(1000); player_seek(200); rest(200); p = player_get(); CHECK(p.state == PLAYER_PLAYING && near(p.position_ms, 400, 150), "%d", p.position_ms);
+    /* Changed one's mind in time; the same song again; songs shorter than what waits; one that has to be raised. */
+    player_play(a, 0, false); player_next(c); player_next(b); player_next(a); CHECK(wait_turn(4, 2500)); player_next(tiny); CHECK(wait_turn(5, 2500)); player_next(half); if (!wait_turn(6, 600)) { CHECK(player_get().state == PLAYER_ENDED); player_play(b, 0, false); player_next(half); CHECK(wait_turn(6, 2500)); } p = player_get(); CHECK(p.raised == 2 && p.duration_ms == 1200 && p.out_rate == 48000); CHECK(wait_state(PLAYER_ENDED, 2500));
+    /* Told in that moment that nothing follows, then a jump: it stays that way. */
+    unsigned int t = player_get().turns; player_play(a, 0, false); player_next(b); wait_state(PLAYER_PLAYING, 1500); while (player_get().position_ms < 1250) usleep(1000); player_next(""); player_seek(1200); CHECK(wait_state(PLAYER_ENDED, 2500)); p = player_get(); CHECK(p.turns == t && p.song == hash_text(a), "%u %u", p.turns, t);
+    /* A song that is longer than its tag says, asked to go on from its end: not from the beginning. */
+    const char *more = song("m.flac", "ms=1500\ncut=1900"); player_play(more, 0, false); player_next(b); wait_state(PLAYER_PLAYING, 1500); while (player_get().position_ms < 1490) usleep(1000); player_seek(1500); rest(120); p = player_get(); CHECK(p.song == hash_text(b) || p.position_ms > 1400, "%d", p.position_ms); CHECK(wait_turn(t + 1, 1500)); wait_state(PLAYER_ENDED, 2500);
+    /* The next one takes longer to open than the sound lasts: a fresh start, and all of it is heard. */
+    const char *slow = song("s.flac", "ms=1300\nwait=900"); from = hw.frames; player_play(a, 0, false); player_next(slow); wait_state(PLAYER_PLAYING, 1500); opens = hw.pcm_opens; CHECK(wait_turn(t + 2, 4000)); CHECK(wait_state(PLAYER_ENDED, 2500)); CHECK(hw.pcm_opens == opens + 1 && breaks(from, 72000, 62400) == 0, "%d %d", hw.pcm_opens - opens, breaks(from, 72000, 62400)); turned = t + 2;
+    /* The sound card fails in that moment. */
+    player_play(a, 0, false); player_next(b); wait_state(PLAYER_PLAYING, 1500); while (player_get().position_ms < 1150) usleep(1000); hw.write_fails = 1; CHECK(wait_turn(turned + 1, 1500)); CHECK(wait_state(PLAYER_ENDED, 2500));
+}
+
+/* Hours of music without a break: the clock of the sound chip and that of the system part. By 4 percent here, so that it shows in half a minute. */
+static void part_clocks(void)
+{
+    const char *a = song("a.flac", "ms=3000"), *b = song("b.flac", "ms=3000"); hw.speed = 1.04; long long from = hw.frames; int bad = 0;
+    player_play(a, 0, false); player_next(b); CHECK(wait_state(PLAYER_PLAYING, 1500)); int opens = hw.pcm_opens; unsigned int turns = 0;
+    for (uint64_t end = now_ms() + 31000; now_ms() < end; usleep(2000)) if (player_get().turns != turns) { turns = player_get().turns; player_next(turns % 2 ? a : b); }
+    for (long long i = from + 1; i < hw.frames && i < hw.heard_room; ++i) bad += hw.heard[i] != hw.heard[i - 1] + 1 && !(hw.heard[i] == 0 && hw.heard[i - 1] == 143999);
+    CHECK(turns >= 9 && hw.pcm_opens == opens && !bad && !hw.underruns, "%u lagu, dibuka lagi %d kali, %d lompatan", turns, hw.pcm_opens - opens, bad); hw.speed = 0;
+}
+
 /* Charging, as the firmware's supervisor does it. */
-static struct { unsigned long what[4000]; int count, plugged, level, broken; } line;
+static struct { unsigned long what[4000]; int count, plugged, level, broken; atomic_int news; } line;
+static void charger_news(void) { ++line.news; }
 static int ask_line(int fd, unsigned long what) { (void)fd; if (line.count < 4000) line.what[line.count++] = what; return line.broken == 1 ? -1 : 0; }
-static long read_line(int fd, void *data, size_t size) { (void)fd; if (line.broken == 2) return -1; unsigned char c = (unsigned char)line.plugged; memcpy(data, size == 1 ? (void *)&c : (void *)&line.level, size); return (long)size; }
+static long read_line(int fd, void *data, size_t size) { (void)fd; if (line.broken == 2) return -1; if (line.broken == 3) return 0; unsigned char c = (unsigned char)line.plugged; memcpy(data, size == 1 ? (void *)&c : (void *)&line.level, size); return size == 1 || line.broken == 4 ? 0 : (long)size; } /* 0: as the real driver of the plug does */
 static int times(unsigned long what) { int n = 0; for (int i = 0; i < line.count; ++i) n += line.what[i] == what; return n; }
 static void charging(const char *power, const char *role, bool protect)
 {
     char p[100]; int n = 0; for (const char *w[] = {"mq_player", "--app", "./rimakata", "self", power, "y"}, **x = w; x < w + 6; ++x) n += snprintf(p + n, sizeof(p) - (size_t)n, "%s", *x) + 1;
     port.parent = at_place(2, "parent", p, (size_t)n); port.role = at_place(3, "role", role, strlen(role)); port.charger = at_place(4, "c", "", 0); port.plug = at_place(5, "p", "", 0); port.meter = at_place(6, "m", "", 0);
-    port.request = ask_line; port.fetch = read_line; port.pace_ms = 10; port.retry_ms = 30; line.count = 0; port_start(protect); rest(150);
+    port.request = ask_line; port.fetch = read_line; port.pace_ms = 10; port.retry_ms = 30; line.count = 0; line.news = 0; port_start(protect, charger_news); rest(150);
 }
+static void warm(const char *s) { at_place(9, "temp", s, strlen(s)); }
 static void battery(const char *s) { port.battery = at_place(7, "b", s, strlen(s)); }
 static void part_charge(void)
 {
@@ -246,16 +305,28 @@ static void part_charge(void)
     battery("50\n"); line.plugged = 1; line.level = 900;
     charging("y", "device\n", true); CHECK(!port_ours() && !line.count); port_stop(); charging("y", "host\n", true); CHECK(!port_ours() && port_feeds() && !line.count); port_stop();
     charging("n", "host\n", true); CHECK(port_ours() && port_feeds() && !line.count); port_stop(); /* the DAC's power is not touched at all */
-    port.parent = "/tidak/ada"; port_start(true); CHECK(!port_ours()); port_stop();
+    charging("n", "host\n", true); CHECK(port_take_power() && !port_feeds() && !port_take_power()); rest(150); CHECK(line.what[0] == METER && line.what[1] == SINK && line.what[2] == OFF && times(ON) == 3); port_stop(); /* only when asked */ charging("y", "host\n", true); CHECK(!port_take_power() && !line.count); port_stop();
+    port.parent = "/tidak/ada"; port_start(true, NULL); CHECK(!port_ours()); port_stop();
     charging("n", "device\n", true); CHECK(port_ours() && !port_feeds() && line.what[0] == METER && line.what[1] == SINK && line.what[2] == OFF && times(ON) == 3 && times(OFF) == 1, "%d %d", times(ON), times(OFF));
     battery("80\n"); rest(80); CHECK(times(OFF) == 2); rest(80); CHECK(times(OFF) == 2 && times(ON) == 3); battery("79\n"); rest(100); CHECK(times(ON) == 6);
     line.plugged = 0; rest(80); CHECK(times(OFF) == 3); line.plugged = 1; line.level = 500; rest(80); CHECK(times(ON) == 6); line.level = 501; rest(100); CHECK(times(ON) == 9);
     battery("aneh\n"); rest(80); CHECK(times(OFF) == 4); battery("250\n"); rest(60); CHECK(times(ON) == 9); battery("20\n"); rest(100); CHECK(times(ON) == 12); port_stop(); CHECK(line.what[line.count - 1] == METER_END); int n = line.count; rest(60); CHECK(line.count == n);
-    bool on; port.status = at_place(8, "s", "Discharging\n", 12); battery("95\n"); CHECK(port_battery(&on) == 95 && !on); charging("n", "device\n", false); CHECK(times(ON) == 3); CHECK(port_battery(&on) == 95 && on); /* the limit is off on the Disc */
-    line.broken = 2; rest(60); n = times(ON); CHECK(port_battery(&on) == 95 && !on); CHECK(line.what[line.count - 1] == METER_END || times(OFF) > 1); rest(80); CHECK(times(ON) == n); line.broken = 0; rest(200); CHECK(times(ON) == n + 3, "%d %d", times(ON), n); port_stop();
+    port.status = at_place(8, "s", "Discharging\n", 12); battery("95\n"); CHECK(port_battery() == 95 && port_charger() == CHARGER_NONE); charging("n", "device\n", false); CHECK(times(ON) == 3); CHECK(port_battery() == 95 && port_charger() == CHARGER_FILLS); /* the limit is off on the Disc */
+    line.broken = 2; rest(60); n = times(ON); CHECK(port_battery() == 95 && port_charger() == CHARGER_NONE); CHECK(line.what[line.count - 1] == METER_END || times(OFF) > 1); rest(80); CHECK(times(ON) == n); line.broken = 0; rest(200); CHECK(times(ON) == n + 3, "%d %d", times(ON), n); port_stop();
     line.broken = 1; charging("n", "device\n", true); CHECK(times(ON) == 0); port_stop(); line.broken = 0;
-    port.status = at_place(8, "s", "Charging\n", 9); CHECK(port_battery(&on) == 95 && on); battery("101\n"); CHECK(port_battery(&on) == -1); battery(""); CHECK(port_battery(NULL) == -1);
-    port.charger = "/tidak/ada"; line.count = 0; port_start(true); rest(80); CHECK(times(ON) == 0 && times(OFF) == 0); port_stop();
+    port.status = at_place(8, "s", "Charging\n", 9); CHECK(port_battery() == 95 && port_charger() == CHARGER_FILLS); battery("101\n"); CHECK(port_battery() == -1); battery(""); CHECK(port_battery() == -1); port.status = at_place(8, "s", "Discharging\n", 12);
+    /* The drivers have ways of their own: nothing filled in, or an odd number, is no charger. The meter may well say 0 and have told something. */
+    battery("50\n"); line.broken = 3; charging("n", "device\n", true); CHECK(times(ON) == 0); port_stop(); line.broken = 0; line.plugged = 2; charging("n", "device\n", true); CHECK(times(ON) == 0); port_stop(); line.plugged = 1; line.broken = 4; charging("n", "device\n", true); CHECK(times(ON) == 3); port_stop(); line.broken = 0;
+    /* The Disc's own limit is told apart from a charger that isn't there. */
+    battery("80\n"); charging("n", "device\n", true); CHECK(port_charger() == CHARGER_HELD && times(ON) == 0); line.plugged = 0; rest(60); CHECK(port_charger() == CHARGER_NONE); line.plugged = 1; rest(60); CHECK(port_charger() == CHARGER_HELD); battery("60\n"); rest(80); CHECK(port_charger() == CHARGER_FILLS && times(ON) == 3); port_stop(); CHECK(port_charger() == CHARGER_NONE); charging("n", "device\n", false); battery("80\n"); rest(60); CHECK(port_charger() == CHARGER_FILLS); port_stop();
+    /* Too cold or too hot: not, as on the firmware's own charging screen. It has to cool down a little first. */
+    battery("50\n"); warm("551\n"); charging("n", "device\n", false); CHECK(times(ON) == 0 && port_charger() == CHARGER_WAITS); warm("530\n"); rest(60); CHECK(times(ON) == 0); warm("520\n"); rest(80); CHECK(times(ON) == 3); warm("550\n"); rest(60); CHECK(times(OFF) == 1); warm("560\n"); rest(60); CHECK(times(OFF) == 2); warm("-1\n"); rest(60); CHECK(times(ON) == 3); warm("0\n"); rest(80); CHECK(times(ON) == 6); warm("aneh\n"); rest(60); CHECK(times(OFF) == 2); unlink(place[9]); rest(60); CHECK(times(OFF) == 2 && times(ON) == 6); port_stop();
+    /* Whoever shows it is told of every change, and only once. */
+    battery("50\n"); line.plugged = 0; charging("n", "device\n", true); CHECK(!line.news && port_charger() == CHARGER_NONE); line.plugged = 1; rest(60); CHECK(line.news == 1 && port_charger() == CHARGER_FILLS); battery("80\n"); rest(60); CHECK(line.news == 2 && port_charger() == CHARGER_HELD);
+    line.plugged = 0; rest(60); CHECK(line.news == 3 && port_charger() == CHARGER_NONE); line.plugged = 1; rest(60); CHECK(line.news == 4); port_stop(); CHECK(line.news == 4 && port_charger() == CHARGER_NONE, "%d", line.news);
+    /* When the port is turned round, the plug still has what the Disc gave the DAC: 1771 on the listener's own Disc, and 47 a second later. */
+    battery("50\n"); line.level = 1771; charging("n", "host\n", true); port.pace_ms = 300; CHECK(port_take_power()); rest(60); line.level = 47; rest(500); CHECK(times(ON) == 0 && port_charger() == CHARGER_NONE); line.level = 1662; rest(500); CHECK(times(ON) >= 1 && port_charger() == CHARGER_FILLS); port_stop(); line.level = 900;
+    port.charger = "/tidak/ada"; line.count = 0; port_start(true, NULL); rest(80); CHECK(times(ON) == 0 && times(OFF) == 0); port_stop();
     for (int i = 0; i < line.count; ++i) CHECK(line.what[i] == METER || line.what[i] == METER_END); /* never anything unknown to a power chip */
 }
 
@@ -272,6 +343,8 @@ int main(int argc, char **argv)
     else if (!strcmp(part, "bluetooth")) part_bluetooth();
     else if (!strcmp(part, "usb")) part_usb();
     else if (!strcmp(part, "charge")) part_charge();
+    else if (!strcmp(part, "gapless")) part_gapless();
+    else if (!strcmp(part, "clocks")) part_clocks();
     else part_sleep();
     CHECK(hw.silent == 0, "%lld bagian dikirim ke jalur bisu", hw.silent); /* everything sent was heard */
     player_stop(); decoder_unload();

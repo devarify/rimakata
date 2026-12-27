@@ -19,6 +19,7 @@ static disc_hw_audio *dac;
 static struct pcm *pcm;
 static unsigned int pcm_rate, buffer_frames, start_frames;
 static uint64_t sent, began; /* frames since the PCM was opened; when it started to play */
+static uint64_t matched;     /* when both were last compared with the driver */
 static bool asleep, told;
 static atomic_int volume = 40, applied = -1, far_volume = 50, usb_volume = 25;
 static atomic_int usb_bytes; /* of a sample, when pcm is a USB DAC */
@@ -95,6 +96,8 @@ void ao_set_usb_volume(int percent)
 /* What the DAC makes of the numbers is unknown, so every rise is slow enough to react to, and a new cable starts in silence. */
 #define USB_RISE_DB 15 /* a second */
 static atomic_bool usb_fresh = true;
+static bool usb_told;    /* how loud it is, once for each start */
+static double usb_peak;
 static float usb_now;
 
 static atomic_bool tuned; /* the DAC knows the filter and DRE */
@@ -252,6 +255,8 @@ static bool open_usb(unsigned int rate)
         pcm = pcm_open((unsigned int)card, 0, PCM_OUT, &config);
         if (pcm && pcm_is_ready(pcm)) {
             usb_bytes = kinds[i / 3].bytes;
+            usb_told = false;
+            usb_peak = 0;
             pcm_rate = rate;
             buffer_frames = pcm_get_buffer_size(pcm);
             start_frames = config.start_threshold;
@@ -396,6 +401,12 @@ static int write_usb(const int32_t *frames, unsigned int count)
     float from = usb_now, risen = fmaxf(from, 0.001f) * powf(10, USB_RISE_DB / 20.0f * (float)count / (float)pcm_rate);
     usb_now = risen < want ? risen : want;
     work_volume(frames, quiet, count, from, usb_now);
+    for (unsigned int i = 0; i < count * 2 && !usb_told; ++i)
+        usb_peak = fmax(usb_peak, fabs((double)quiet[i]));
+    if (!usb_told && sent > pcm_rate * 4u) {
+        usb_told = true;
+        guard_soon("sound: USB took 4 s, loudest %.0f dB, volume %d", usb_peak > 0 ? 20 * log10(usb_peak / INT32_MAX) : -200.0, percent);
+    }
     /* Fewer bits are the upper ones. Packed in place: what is written never overtakes what is read. */
     uint8_t *out = (uint8_t *)quiet;
     for (unsigned int i = 0; size < 4 && i < count * 2; ++i) {
@@ -403,7 +414,10 @@ static int write_usb(const int32_t *frames, unsigned int count)
         for (int k = 0; k < size; ++k)
             *out++ = (uint8_t)(v >> k * 8);
     }
-    int n = pcm_writei(pcm, quiet, count);
+    uint64_t began_at = now_ms();
+    int n = pcm_writei(pcm, quiet, count), stuck = (int)(now_ms() - began_at);
+    if (stuck > 300)
+        guard_soon("sound: the DAC was stuck for %d ms", stuck);
     if (n < 0) {
         usb_fresh = true;
         guard_soon("sound: USB stopped: %s", pcm_get_error(pcm));
@@ -450,6 +464,24 @@ static long device_delay(void)
     return alsa.delay(remote, &frames) < 0 ? -1 : frames;
 }
 
+/* The sound chip and the system don't count time in quite the same way. In hours of music without a break that adds up,
+ * until sound seems to run dry or to go nowhere. So now and then the count is put right. */
+#define MATCH_MS 10000
+static void match_clocks(void)
+{
+    uint64_t now = now_ms();
+    if (sent < start_frames || now - matched < MATCH_MS)
+        return;
+    matched = now;
+    int64_t left = waiting(), says = device_delay();
+    if (says > 0 && says <= (int64_t)buffer_frames)
+        left = says;
+    else if (left > (int64_t)buffer_frames)
+        left = buffer_frames;
+    if (left >= 0 && left <= (int64_t)sent)
+        began = now - (sent - (uint64_t)left) * 1000 / pcm_rate;
+}
+
 bool ao_write(const int32_t *frames, unsigned int count)
 {
     while ((pcm || remote) && count) {
@@ -465,12 +497,15 @@ bool ao_write(const int32_t *frames, unsigned int count)
             return false;
         int64_t left = waiting();
         if (left < 0) { /* it ran dry in between: the clock starts again from here */
+            if (sent > start_frames)
+                guard_soon("sound: ran dry for %d ms", (int)(-left * 1000 / pcm_rate));
             sent = 0;
-            began = now_ms();
+            began = matched = now_ms();
         }
         if (sent < start_frames && sent + took >= start_frames)
-            began = now_ms();
+            began = matched = now_ms();
         sent += took;
+        match_clocks();
         frames += took * 2;
         count -= took;
         if (!told && sent > pcm_rate * 3u) { /* for the report: do driver and clock agree? */

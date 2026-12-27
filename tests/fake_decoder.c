@@ -1,6 +1,6 @@
 /* Stand-in for /usr/lib/libfiio_decoder.so, as strict as the real one turned out to be: one song at a time, started
  * and shut down for each song, from one thread, and a "Simple" call that tells nothing. A "song" holds the text
- *   FAKE rate=48000 ms=200000 broken=1 cut=5000 channels=1 norate=1 flaky=1 start=1 pairs=1
+ *   FAKE rate=48000 ms=200000 broken=1 cut=5000 channels=1 norate=1 flaky=1 start=1 pairs=1 wait=900
  * one field per line, usually behind a real FLAC header (see fake_song.h).
  * Each sample holds its own frame number, so tests can prove nothing is lost or repeated. */
 #define MAKE_NEW_FIIO_DECODER
@@ -10,9 +10,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define RULE(x) do { if (!(x)) { fprintf(stderr, "decoder rule broken: %s (%s)\n", #x, __func__); abort(); } } while (0)
-typedef struct { long rate, ms, broken, cut, gain, channels, norate, flaky, start, pairs; } song;
+typedef struct { long rate, ms, broken, cut, gain, channels, norate, flaky, start, pairs, wait; } song;
 
 static int load(const char *path, song *s)
 {
@@ -26,7 +27,7 @@ static int load(const char *path, song *s)
     char *row = memmem(data, n, "FAKE\n", 5);
     if (!row) return -1;
     struct { const char *name; long *value; } fields[] = {{"rate", &s->rate}, {"ms", &s->ms}, {"broken", &s->broken}, {"cut", &s->cut}, {"gain", &s->gain},
-        {"channels", &s->channels}, {"norate", &s->norate}, {"flaky", &s->flaky}, {"start", &s->start}, {"pairs", &s->pairs}};
+        {"channels", &s->channels}, {"norate", &s->norate}, {"flaky", &s->flaky}, {"start", &s->start}, {"pairs", &s->pairs}, {"wait", &s->wait}};
     while ((row = strchr(row, '\n')) && *++row)
         for (size_t i = 0; i < sizeof(fields) / sizeof(*fields); ++i) {
             size_t k = strlen(fields[i].name);
@@ -64,7 +65,7 @@ int AudioCodecOpen(char *path, char *mode, char *suffix, int target)
 {
     MINE; RULE(!playing && !mode && !suffix && !target);
     if (load(path, &s)) return -1;
-    playing = 1; at = 0; sought = 0; ++opens;
+    playing = 1; at = 0; sought = 0; ++opens; if (s.wait) usleep((useconds_t)s.wait * 1000);
     end = (long long)(s.cut ? s.cut : s.ms) * s.rate / 1000;
     return 0;
 }

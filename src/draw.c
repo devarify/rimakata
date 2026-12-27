@@ -40,6 +40,7 @@ void draw_init(const char *cjk)
         [F18B] = {"rk-b", rk_font_bold, rk_font_bold_end, 18},    [F21X] = {"rk-x", rk_font_black, rk_font_black_end, 21},
         [F22X] = {"rk-x", rk_font_black, rk_font_black_end, 22},  [F25X] = {"rk-x", rk_font_black, rk_font_black_end, 25},
         [F30X] = {"rk-x", rk_font_black, rk_font_black_end, 30},  [F40X] = {"rk-x", rk_font_black, rk_font_black_end, 40},
+        [I16] = {"rk-i", rk_font_icons, rk_font_icons_end, 16},
         [I20] = {"rk-i", rk_font_icons, rk_font_icons_end, 20},   [I26] = {"rk-i", rk_font_icons, rk_font_icons_end, 26},
         [I34] = {"rk-i", rk_font_icons, rk_font_icons_end, 34},   [I44] = {"rk-i", rk_font_icons, rk_font_icons_end, 44},
     };
@@ -48,7 +49,7 @@ void draw_init(const char *cjk)
         lv_ft_info_t f = {.name = kinds[i].name, .mem = kinds[i].from, .mem_size = (size_t)(kinds[i].to - kinds[i].from), .weight = (uint16_t)kinds[i].size};
         lv_ft_info_t c = {.name = cjk, .weight = (uint16_t)kinds[i].size};
         fonts[i] = lv_ft_font_init(&f) ? f.font : NULL;
-        others[i] = more && i < I20 && lv_ft_font_init(&c) ? c.font : NULL;
+        others[i] = more && i < I16 && lv_ft_font_init(&c) ? c.font : NULL;
         /* The built-in font comes last: it holds the icons. */
         if (others[i])
             others[i]->fallback = &lv_font_montserrat_20;

@@ -5,6 +5,7 @@
 
 typedef struct {
     int track, home; /* home: its place without shuffle */
+    bool added;      /* by itself, after the songs that were chosen */
 } item;
 
 static item *items;
@@ -42,7 +43,7 @@ bool queue_set(const int *tracks, int n, int start)
     if (!fresh)
         return false;
     for (int i = 0; i < n; ++i)
-        fresh[i] = (item){tracks[i], i};
+        fresh[i] = (item){tracks[i], i, false};
     free(items);
     items = fresh;
     count = n;
@@ -88,6 +89,37 @@ int queue_peek(int ahead)
     return items[((at + ahead) % count + count) % count].track;
 }
 
+int queue_next(void)
+{
+    if (!count || repeat == REPEAT_ONE)
+        return queue_current();
+    return at + 1 < count ? items[at + 1].track : repeat == REPEAT_ALL ? items[0].track : -1;
+}
+
+bool queue_append(int track)
+{
+    item *more = realloc(items, sizeof(*items) * (size_t)(count + 1));
+    if (!more)
+        return false;
+    items = more;
+    int home = 0;
+    for (int i = 0; i < count; ++i) /* there are gaps when songs left the card */
+        home = items[i].home >= home ? items[i].home + 1 : home;
+    items[count++] = (item){track, home, true};
+    return true;
+}
+
+bool queue_added(void) { return count && items[at].added; }
+
+void queue_drop_added(void)
+{
+    int kept = at + 1;
+    for (int i = at + 1; i < count; ++i)
+        if (!items[i].added)
+            items[kept++] = items[i];
+    count = count ? kept : 0;
+}
+
 bool queue_insert(int track)
 {
     item *more = realloc(items, sizeof(*items) * (size_t)(count + 1));
@@ -98,7 +130,7 @@ bool queue_insert(int track)
     for (int i = 0; i < count; ++i)
         items[i].home += items[i].home >= home;
     memmove(items + place + 1, items + place, sizeof(*items) * (size_t)(count - place));
-    items[place] = (item){track, home};
+    items[place] = (item){track, home, false};
     ++count;
     return true;
 }
@@ -137,8 +169,8 @@ int queue_renumber(const int *fresh, int n)
             continue;
         if (i == at)
             now = t;
-        items[kept].track = t;
-        items[kept++].home = items[i].home;
+        items[kept] = items[i];
+        items[kept++].track = t;
     }
     count = kept;
     at = next < kept ? next : 0;

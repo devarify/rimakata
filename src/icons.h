@@ -51,4 +51,6 @@
 #define IC_BEDTIME "\xEE\xBD\x84"
 #define IC_BOLT "\xEE\xA8\x8B"
 #define IC_HEARING "\xEE\x80\xA3"
+#define IC_SEARCH "\xEE\xA2\xB6"
+#define IC_ALL_INCLUSIVE "\xEE\xAC\xBD"
 #endif

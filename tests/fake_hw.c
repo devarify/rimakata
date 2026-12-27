@@ -67,9 +67,10 @@ disc_hw_key disc_hw_key_from_code(unsigned int code)
 static void advance(struct pcm *p)
 {
     if (!p->running) return;
-    long long due = (long long)((clock_s() - p->since) * p->c.rate);
+    double rate = p->c.rate * (hw.speed ? hw.speed : 1);
+    long long due = (long long)((clock_s() - p->since) * rate);
     if (due > p->written - p->played) { due = p->written - p->played; if (p->written) { p->running = 0; hw.underruns++; } }
-    if (due > 0) { p->played += due; p->since += (double)due / p->c.rate; if (!p->dead) hw.frames += due; else hw.silent += due; }
+    if (due > 0) { p->played += due; p->since += (double)due / rate; if (!p->dead) hw.frames += due; else hw.silent += due; }
 }
 /* What was heard is stored at write time and trimmed on stop. */
 static long long heard_at;
