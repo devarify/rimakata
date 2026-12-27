@@ -1,13 +1,9 @@
 #include "wifi.h"
 
 #include <ctype.h>
-#include <fcntl.h>
-#include <poll.h>
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 #include "http.h"
@@ -16,69 +12,56 @@
 
 #define MAX_SAVED 12
 
-static char script_path[600];
+#define HEADER "ctrl_interface=/tmp/rimakata-wifi/ctrl\nupdate_config=0\n"
+
+static char script_path[600], stock_conf[600];
 static bool is_up;
 
-void wifi_init(const char *script)
+void wifi_init(const char *script, const char *disc)
 {
+    snprintf(stock_conf, sizeof(stock_conf), "%s", disc ? disc : "");
     snprintf(script_path, sizeof(script_path), "%s", script);
     is_up = false;
 }
 
-/* Runs wifi.sh and collects its output. Returns the exit code, -1 on time-out or stop. */
+/* The file for wpa_supplicant: our own networks first, then those of the Disc's Settings as they are there.
+ * It is made anew each time, so a network added on the Disc works here at once. */
+static bool make_config(char *path, size_t size)
+{
+    char own[600], *mine = read_file(store_path("wifi.conf", own, sizeof(own)), 8192, NULL), *data = NULL;
+    char *theirs = read_file(stock_conf, 65536, NULL), *next = NULL;
+    size_t length = 0;
+    FILE *f = open_memstream(&data, &length);
+    bool ok = f != NULL, inside = false;
+    if (f) {
+        fprintf(f, "%s", mine ? mine : HEADER);
+        for (char *row = theirs ? strtok_r(theirs, "\r\n", &next) : NULL; row; row = strtok_r(NULL, "\r\n", &next)) {
+            const char *word = row + strspn(row, " \t");
+            if (!inside && !strncmp(word, "country=", 8))
+                fprintf(f, "%s\n", word);
+            inside |= !strncmp(word, "network={", 9);
+            if (inside && strncmp(word, "disabled=", 9))
+                fprintf(f, "%s\n", row);
+            inside &= *word != '}';
+        }
+        if (inside) /* cut off: a half entry would make the whole file useless */
+            fprintf(f, "}\n");
+        ok = fclose(f) == 0 && write_file(store_path("wifi-semua.conf", path, size), data, length);
+    }
+    free(data);
+    free(mine);
+    free(theirs);
+    return ok;
+}
+
 static int run(const char *command, char *out, size_t size, int limit_ms, atomic_bool *stop)
 {
     char config[600];
-    store_path("wifi.conf", config, sizeof(config));
-    int pipes[2];
-    if (pipe2(pipes, O_CLOEXEC))
+    if (!make_config(config, sizeof(config)))
         return -1;
-    pid_t child = fork();
-    if (child == 0) {
-        setpgid(0, 0);
-        int nothing = open("/dev/null", O_RDWR);
-        dup2(nothing, 0);
-        dup2(pipes[1], 1);
-        sigset_t none;
-        sigemptyset(&none);
-        sigprocmask(SIG_SETMASK, &none, NULL);
-        signal(SIGPIPE, SIG_DFL);
-        execl("/bin/sh", "sh", script_path, command, config, (char *)NULL);
-        _exit(127);
-    }
-    close(pipes[1]);
-    if (child < 0) {
-        close(pipes[0]);
-        return -1;
-    }
-    setpgid(child, child);
-    size_t used = 0;
-    uint64_t end = now_ms() + (uint64_t)limit_ms;
-    bool closed = false;
-    while (!closed && now_ms() < end && !(stop && *stop)) {
-        struct pollfd p = {.fd = pipes[0], .events = POLLIN};
-        if (poll(&p, 1, 200) <= 0)
-            continue;
-        char spill[256];
-        bool full = used + 1 >= size;
-        ssize_t n = read(pipes[0], full ? spill : out + used, full ? sizeof(spill) : size - 1 - used);
-        if (n <= 0)
-            closed = true;
-        else if (!full)
-            used += (size_t)n;
-    }
-    close(pipes[0]);
-    if (size)
-        out[used] = '\0';
-    if (!closed)
-        kill(-child, SIGTERM);
-    int status = 0;
-    for (int i = 0; waitpid(child, &status, WNOHANG) == 0; ++i) {
-        if (i == 150)
-            kill(-child, SIGKILL);
-        usleep(20000);
-    }
-    return closed && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    int code = run_script(script_path, command, config, out, size, limit_ms, stop);
+    unlink(config); /* read by now, and the passwords in it are not ours to keep */
+    return code;
 }
 
 typedef struct {
@@ -109,19 +92,13 @@ static int load_saved(saved_net *list)
 static bool store_saved(const saved_net *list, int count)
 {
     char data[4096], path[600];
-    int n = snprintf(data, sizeof(data), "ctrl_interface=/tmp/rimakata-wifi/ctrl\nupdate_config=0\n");
+    int n = snprintf(data, sizeof(data), HEADER);
     for (int i = 0; i < count; ++i) {
         n += snprintf(data + n, sizeof(data) - (size_t)n, "network={\n\tssid=%s\n", list[i].hex);
         n += list[i].key[0] ? snprintf(data + n, sizeof(data) - (size_t)n, "\tkey_mgmt=WPA-PSK\n\tpsk=%s\n}\n", list[i].key)
                             : snprintf(data + n, sizeof(data) - (size_t)n, "\tkey_mgmt=NONE\n}\n");
     }
     return write_file(store_path("wifi.conf", path, sizeof(path)), data, (size_t)n);
-}
-
-bool wifi_has_saved(void)
-{
-    saved_net list[MAX_SAVED];
-    return load_saved(list) > 0;
 }
 
 static size_t from_hex(const char *hex, unsigned char *out)
@@ -135,6 +112,68 @@ static size_t from_hex(const char *hex, unsigned char *out)
         out[i] = (unsigned char)byte;
     }
     return n;
+}
+
+/* wpa_cli prints unusual bytes as \xNN. */
+static size_t unescape(const char *in, unsigned char *out)
+{
+    size_t n = 0;
+    while (*in && n < 32) {
+        unsigned int byte;
+        if (in[0] == '\\' && in[1] == 'x' && isxdigit((unsigned char)in[2]) && isxdigit((unsigned char)in[3])) {
+            sscanf(in + 2, "%2x", &byte);
+            out[n++] = (unsigned char)byte;
+            in += 4;
+        } else if (in[0] == '\\' && in[1]) {
+            out[n++] = in[1] == 'n' ? '\n' : in[1] == 't' ? '\t' : in[1] == 'r' ? '\r' : in[1] == 'e' ? 27 : (unsigned char)in[1];
+            in += 2;
+        } else
+            out[n++] = (unsigned char)*in++;
+    }
+    out[n] = 0;
+    return n;
+}
+
+/* The names of the networks the Disc knows, as hex digits. */
+static int load_stock(char (*list)[65], int max)
+{
+    char *data = read_file(stock_conf, 65536, NULL), *next = NULL;
+    int count = 0;
+    for (char *row = data ? strtok_r(data, "\r\n", &next) : NULL; row && count < max; row = strtok_r(NULL, "\r\n", &next)) {
+        row += strspn(row, " \t");
+        if (strncmp(row, "ssid=", 5))
+            continue;
+        row += 5;
+        char *end = strrchr(row, '"');
+        unsigned char raw[33];
+        size_t n = 0;
+        if (*row == '"' && end > row) {
+            n = (size_t)(end - row - 1);
+            n = n > 32 ? 32 : n;
+            memcpy(raw, row + 1, n);
+        } else if (*row == 'P' && row[1] == '"' && end > row + 1) {
+            *end = '\0';
+            n = unescape(row + 2, raw);
+        } else if (strspn(row, "0123456789abcdefABCDEF") == strlen(row) && strlen(row) <= 64)
+            n = from_hex(row, raw);
+        for (size_t i = 0; i < n; ++i)
+            sprintf(list[count] + i * 2, "%02x", raw[i]);
+        count += n > 0;
+    }
+    free(data);
+    return count;
+}
+
+int wifi_from_disc(void)
+{
+    char list[40][65];
+    return load_stock(list, 40);
+}
+
+bool wifi_has_saved(void)
+{
+    saved_net list[MAX_SAVED];
+    return load_saved(list) > 0 || wifi_from_disc() > 0;
 }
 
 bool wifi_save(const char *hex, const char *password)
@@ -190,26 +229,6 @@ bool wifi_import(const char *path)
     return ok;
 }
 
-/* wpa_cli prints unusual bytes as \xNN. */
-static size_t unescape(const char *in, unsigned char *out)
-{
-    size_t n = 0;
-    while (*in && n < 32) {
-        unsigned int byte;
-        if (in[0] == '\\' && in[1] == 'x' && isxdigit((unsigned char)in[2]) && isxdigit((unsigned char)in[3])) {
-            sscanf(in + 2, "%2x", &byte);
-            out[n++] = (unsigned char)byte;
-            in += 4;
-        } else if (in[0] == '\\' && in[1]) {
-            out[n++] = in[1] == 'n' ? '\n' : in[1] == 't' ? '\t' : in[1] == 'r' ? '\r' : in[1] == 'e' ? 27 : (unsigned char)in[1];
-            in += 2;
-        } else
-            out[n++] = (unsigned char)*in++;
-    }
-    out[n] = 0;
-    return n;
-}
-
 int wifi_scan(wifi_net *list, int max, atomic_bool *stop)
 {
     static char out[16384];
@@ -217,7 +236,8 @@ int wifi_scan(wifi_net *list, int max, atomic_bool *stop)
         return -1;
     is_up = true;
     saved_net saved[MAX_SAVED];
-    int known = load_saved(saved), count = 0;
+    char theirs[40][65];
+    int known = load_saved(saved), stock = load_stock(theirs, 40), count = 0;
     char *next = NULL;
     for (char *row = strtok_r(out, "\n", &next); row; row = strtok_r(NULL, "\n", &next)) {
         /* bssid, frequency, signal, flags, name */
@@ -248,6 +268,9 @@ int wifi_scan(wifi_net *list, int max, atomic_bool *stop)
         w.usable = w.open || strstr(field[3], "PSK");
         for (int i = 0; i < known; ++i)
             w.saved |= !strcmp(saved[i].hex, w.hex);
+        for (int i = 0; i < stock; ++i)
+            w.disc |= !strcmp(theirs[i], w.hex);
+        w.saved |= w.disc;
         int at = 0;
         while (at < count && strcmp(list[at].hex, w.hex))
             ++at;

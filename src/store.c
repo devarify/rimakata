@@ -52,7 +52,7 @@ void store_init(const char *dir)
 
 saved_state store_load(void)
 {
-    saved_state s = {.volume = 40};
+    saved_state s = {.volume = 40, .far_volume = 50, .eq = -1};
     char path[600];
     char *data = read_file(store_path("terakhir", path, sizeof(path)), 8192, NULL);
     char *next = NULL;
@@ -72,12 +72,22 @@ saved_state store_load(void)
             s.on_lyrics = n == 1;
         else if (!strcmp(row, "volume"))
             s.volume = limit(n, 0, 100, 40);
-        else if (!strcmp(row, "lompat"))
-            s.seek_unit = limit(n, 0, 3, 0);
-        else if (!strcmp(row, "lepas"))
-            s.key_release = n == 1;
+        else if (!strcmp(row, "volume-bt"))
+            s.far_volume = limit(n, 0, 100, 50);
+        else if (!strcmp(row, "eq"))
+            s.eq = limit(n, -1, 20, -1);
+        else if (!strcmp(row, "bluetooth") && strlen(value) < sizeof(s.bluetooth))
+            strcpy(s.bluetooth, value);
         else if (!strcmp(row, "bahasa") && strlen(value) < sizeof(s.lang))
             strcpy(s.lang, value);
+        else if (!strcmp(row, "acak"))
+            s.shuffle = n == 1;
+        else if (!strcmp(row, "ulang"))
+            s.repeat = limit(n, 0, 2, 0);
+        else if (!strcmp(row, "sumber"))
+            s.source = limit(n, 0, 99, 0);
+        else if (!strcmp(row, "nama") && strlen(value) < sizeof(s.source_name))
+            strcpy(s.source_name, value);
     }
     free(data);
     return s;
@@ -86,12 +96,14 @@ saved_state store_load(void)
 void store_save(const saved_state *s)
 {
     if (have_last && !strcmp(last_saved.path, s->path) && last_saved.position_ms == s->position_ms &&
-        last_saved.playing == s->playing && last_saved.on_lyrics == s->on_lyrics && last_saved.volume == s->volume &&
-        last_saved.seek_unit == s->seek_unit && last_saved.key_release == s->key_release && !strcmp(last_saved.lang, s->lang))
+        last_saved.playing == s->playing && last_saved.on_lyrics == s->on_lyrics && last_saved.volume == s->volume && last_saved.far_volume == s->far_volume && last_saved.eq == s->eq &&
+        !strcmp(last_saved.bluetooth, s->bluetooth) && !strcmp(last_saved.lang, s->lang) && last_saved.shuffle == s->shuffle && last_saved.repeat == s->repeat &&
+        last_saved.source == s->source && !strcmp(last_saved.source_name, s->source_name))
         return;
-    char data[1400], path[600];
-    int n = snprintf(data, sizeof(data), "lagu=%s\nposisi=%d\nputar=%d\nlirik=%d\nvolume=%d\nlompat=%d\nlepas=%d\nbahasa=%s\n", s->path,
-                     (int)s->position_ms, s->playing, s->on_lyrics, s->volume, s->seek_unit, s->key_release, s->lang);
+    char data[2600], path[600];
+    int n = snprintf(data, sizeof(data), "lagu=%s\nposisi=%d\nputar=%d\nlirik=%d\nvolume=%d\nvolume-bt=%d\neq=%d\nbluetooth=%s\nbahasa=%s\nacak=%d\nulang=%d\nsumber=%d\nnama=%s\n", s->path,
+                     (int)s->position_ms, s->playing, s->on_lyrics, s->volume, s->far_volume, s->eq, s->bluetooth, s->lang, s->shuffle, s->repeat, s->source,
+                     s->source_name);
     if (n > 0 && (size_t)n < sizeof(data) && write_file(store_path("terakhir", path, sizeof(path)), data, (size_t)n)) {
         last_saved = *s;
         have_last = true;

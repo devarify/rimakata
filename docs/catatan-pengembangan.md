@@ -1,0 +1,287 @@
+# Catatan pengembangan Rimakata
+
+Untuk siapa pun yang melanjutkan Rimakata. Isinya: alasan di balik keputusan, apa yang terjadi saat dicoba di Disc sungguhan, perilaku perangkat yang tidak tertulis di dokumentasi, dan cara menguji serta mencari kesalahan.
+
+Dokumen lain: [rancangan](rancangan.md) (aturan perilaku dan susunan kode), [panduan pasang](panduan-pasang.md) (untuk pengguna), [README](../README.md) (cara membangun).
+
+**Keadaan saat ditulis (27 Desember 2026):**
+- **1.0.1** sudah dicoba di Disc: lagu diputar dan lirik terunduh lewat Wi-Fi. Suara yang hilang juga dilaporkan dari sana.
+- **1.1.0** dicoba di Disc: **perangkat memulai ulang pada pembukaan pertama.** Versi ini tidak boleh dipakai.
+- **1.1.1 dan 1.1.2** berjalan 5 dan 9 menit di Disc tanpa memulai ulang.
+- **1.1.3** memperbaiki suara Bluetooth dan kartu lirik, dan menambah menu Equalizer. Lulus semua pengujian di PC dan emulator, tetapi **belum pernah dijalankan di Disc**. Yang baru diuji dengan tiruan tercantum di [bagian 6](#6-yang-belum-diketahui-dan-langkah-berikutnya).
+- GitHub masih berisi 1.0.0; perubahan sesudahnya belum di-commit.
+
+## 1. Tujuan, batas, dan keputusan
+
+Tujuannya pemutar musik dengan lirik berjalan untuk Snowsky Disc (layar bulat 360×360, prosesor MIPS), dipasang dari kartu TF. Firmware tidak diubah dan tidak dibongkar. Zip pembaruan firmware terenkripsi dan sengaja tidak disentuh.
+
+| Keputusan | Alasan |
+|---|---|
+| C + LVGL 8.4 dari SDK | Ringan untuk perangkat dengan RAM 120 MB, sama dengan contoh resmi, dan simulatornya bisa memakai kode layar yang sama. |
+| Decoder firmware (`libfiio_decoder.so`) | Semua format sudah ada di perangkat. Decoder sendiri hanya menggandakannya. |
+| Tag dibaca sendiri (`src/tags.c`) | Fungsi info ringkas milik firmware tidak memberi data yang bisa dipakai (lihat 1.0.0). Decoder juga jadi khusus untuk pemutar. |
+| Rimakata tidak berjalan bersama player bawaan | Firmware menghentikan `mq_player` saat aplikasi pihak ketiga dibuka dan memulihkannya saat ditutup. SDK baru mengusulkan mode layanan untuk player bawaan; mode itu belum ada. Karena itu Rimakata harus menjadi player lengkap. |
+| Lirik dari LRCLIB | Permintaan awal pengguna adalah sumber seperti Musixmatch. Pengguna lalu menyetujui LRCLIB. |
+| Pencocokan ketat: judul, artis, dan durasi (selisih maks. 2 detik) | Lirik yang salah lebih mengganggu daripada tidak ada lirik. Kalau ragu, tidak ditampilkan. |
+| Wi-Fi jalur utama, `.lrc` jalur cadangan | Permintaan pengguna. Hasil unduhan disimpan sebagai `.lrc` di samping lagu, jadi Wi-Fi hanya perlu sekali. File yang sudah ada tidak pernah ditimpa. |
+| Wi-Fi dikelola sendiri (`src/wifi.sh`) | Firmware mematikan `wpa_supplicant` dan `udhcpc` saat aplikasi dibuka. Skrip ini hanya mengurus proses miliknya sendiri. |
+| Fungsi tombol volume mengikuti Settings di Disc | Pengguna tidak perlu mengatur dua kali. Bila tombol dipakai mengganti lagu, Vol+ = sebelumnya dan Vol− = berikutnya, seperti di manual Disc. Di kode Disc Albums arahnya terbalik, jadi **arah ini belum dipastikan di alat.** |
+| Setelan Disc hanya dibaca, tidak pernah ditulis | Setelan diubah di satu tempat, yaitu Disc. Menulis ke basis data player bawaan bisa merusaknya. |
+| Equalizer dihitung sendiri (`src/eq.c`) | Equalizer Disc adalah bagian dari program `mq_player`, bukan chip suara, jadi tidak menjangkau aplikasi lain. |
+
+[Disc Albums](https://github.com/pipe-code/disc-albums) (MIT) menjadi acuan karena terbukti jalan di Disc. Yang diambil hanya pengetahuannya, bukan kodenya.
+
+## 2. Riwayat versi
+
+### 1.0.0
+Lulus semua pengujian di PC dan emulator, lalu gagal di Disc:
+
+| Gejala | Sebab |
+|---|---|
+| "Install failed, check app.json and the executable" | Kemungkinan besar yang diketuk `app.json` dari ZIP kode sumber, tanpa file `rimakata` di sebelahnya. `app.json` lalu dipindah ke `assets/`, dan `dist/rimakata.zip` hanya berisi folder `apps`. |
+| Lagu ditolak: "This song can't be played" | Rimakata mengandalkan `GetAudioMediaInfoSimple`. Laporan dari Disc menunjukkan jumlah album sama persis dengan jumlah folder, artinya tidak satu pun tag terbaca. File lagunya sehat. |
+| Ikon terpotong di layar utama | Gambarnya terlalu besar. |
+| Tekanan kedua tombol daya diabaikan | Driver bergantian mengirim kode 259 dan 265; hanya 259 yang dikenali. Ditemukan dari kode Disc Albums. |
+
+### 1.0.1
+**Yang diubah:** pembaca tag sendiri, decoder ditulis ulang mengikuti aturan di bagian 3, ikon 144×144, kode tombol 265, bentuk PCM baru (20 ms × 25), prioritas utas suara, dan laporan yang tersimpan sendiri saat lagu atau suara gagal.
+
+**Hasil di Disc:** koleksi terbaca lengkap dengan album yang benar, lagu diputar, Wi-Fi tersambung, dan lirik terunduh. Masalah yang tersisa:
+
+- **Suara hilang setelah menyentuh "Adjust timing".** Bagian bawah tombol itu berada di zona cincin tepi, jadi ketukan di sana bisa terbaca sebagai pindah posisi lagu. Saat pindah posisi, `ao_stop()` hanya memanggil `pcm_stop` lalu memakai PCM yang sama lagi. Laporan tidak memuat satu pun error. Contoh SDK dan Disc Albums menutup lalu membuka ulang PCM. Ini dugaan yang kuat, dan baru terbukti setelah perbaikannya dicoba di Disc.
+- **Geser kiri/kanan di layar lirik terasa tidak berfungsi.** Di simulator berfungsi. Kemungkinan lagunya berganti tetapi suaranya hilang karena sebab yang sama, dan layar lirik tidak menampilkan judul. Layar "Geser waktu" memang mengabaikan geseran ke samping.
+- Pengguna mengharapkan player lengkap (album, artis, genre, favorit, playlist), bukan hanya album dan lirik.
+
+### 1.1.0
+Diminta pengguna setelah mencoba 1.0.1: perbaikan suara dan geseran di layar lirik, tampilan player yang lengkap, dan setelan yang tidak perlu diatur dua kali.
+
+**Kesalahan yang diperbaiki**
+
+| Gejala | Sebab | Sekarang |
+|---|---|---|
+| Suara hilang setelah menyentuh pengatur waktu lirik | Kesalahan di kode Rimakata: `ao_stop()` menghentikan PCM lalu memakainya lagi. Disc menerima data itu tanpa error, tetapi tidak membunyikannya. | PCM selalu dibisukan dan ditutup, lalu DAC dan PCM disiapkan dari awal. Perangkat tiruan kini menghitung suara yang dikirim ke PCM mati, dan semua pengujian menuntut jumlahnya 0. |
+| Pengatur waktu mengganggu lagu | Tombolnya berimpit dengan cincin pindah posisi. | Cincin dihapus. Pengatur waktu menjadi satu baris di layar lirik dan hanya menggeser kata-katanya. |
+| Geser kiri/kanan di layar lirik terasa mati | Kemungkinan lagunya berganti tanpa suara, dan judulnya tidak terlihat. | Geseran mengganti lagu di layar putar dan lirik, juga saat pengatur waktu terbuka. Judul tampil di atas lirik. |
+| Geseran waktu hilang saat pindah lagu selagi pengaturnya terbuka | Ditemukan pengujian: nilainya hanya disimpan saat layar ditutup. | Disimpan untuk lagu lama sebelum lagu baru dimulai. |
+| Bilah kecil di bawah daftar tanpa sampul | Ditemukan dari tangkapan layar: gambar lama masih dianggap terpasang. | Catatan gambar dikosongkan setiap layar dibangun ulang. |
+
+**Yang baru**
+- **Tampilan.** Beranda, album, artis, genre, playlist, disukai, semua lagu, antrean, acak, ulangi, dan menu lagu. Susunannya ada di [rancangan](rancangan.md).
+- **Setelan dari Disc** (`src/stock.c`): balans, filter DAC, DRE, batas volume, fungsi tombol volume, equalizer, dan bahasa.
+- **Wi-Fi bersama** (`src/wifi.c`): jaringan yang tersimpan di Disc langsung dipakai. File gabungannya dihapus setelah setiap pemakaian karena memuat sandi.
+- **Favorit dan playlist** (`src/lists.c`): favorit dari Disc diambil sekali ke "Disukai"; playlist Disc tampil tetapi tidak bisa diubah. Milik Rimakata disimpan sebagai `.m3u8` di `apps/rimakata/playlist`.
+- **Bluetooth** (`src/bt.c`, `src/bt.sh`): memakai BlueZ dan BlueALSA milik firmware, jadi perangkat yang sudah dipasangkan di Disc langsung dikenal. Kalau sambungan putus, lagu dijeda dan tidak berpindah ke colokan.
+
+**Yang sengaja tidak ada**
+- Belum diterapkan: gain (`VOL_MODE`), gapless, dan lama layar menyala dari Disc.
+- Tidak bisa dari dalam aplikasi: menerima Bluetooth, AirPlay, dan USB DAC. Ketiganya membutuhkan player bawaan, yang dihentikan firmware saat aplikasi dibuka.
+
+**Hasil di Disc:** perangkat memulai ulang pada pembukaan pertama.
+
+### 1.1.1
+**Yang terlihat di kartu setelah kejadian itu:** `sampul/` disentuh pukul 17:19:16 dan `playlist/Disukai.m3u8` ditulis pukul 17:19:22, jadi aplikasi berjalan sedikitnya 8 detik dan sudah membaca favorit Disc. Tidak ada satu pun sampul yang selesai, dan tidak ada laporan baru.
+
+**Penyebab yang paling mungkin: memori habis.** Bila memori habis, sistem tersendat, skrip firmware terlambat memberi makan watchdog, dan seluruh perangkat dimulai ulang.
+- *Terukur:* dengan tiruan koleksi besar (ratusan FLAC, sampul sampai 3600 × 3600) dan memori sebesar Disc, membuka daftar Album di 1.1.0 memuncak di 102 MB. Pagar memorinya menaksir 8 byte per piksel dan menyisakan 8 MB, padahal JPEG progresif butuh sekitar 12 byte per piksel.
+- *Belum terbukti:* bahwa itulah yang terjadi pada pembukaan tersebut. Tidak ada log dari saat kejadian. Penyebab lain yang belum bisa dicoret: perintah filter atau DRE ke DAC, dan utas suara real-time.
+
+| Yang diubah | Hasil |
+|---|---|
+| JPEG dibaca bertahap dan langsung diperkecil (`src/jpeg.c`) | Puncak untuk satu sampul paling banyak 5 MB; seluruh aplikasi 28 MB di tiruan kartu yang sama |
+| Gambar di dalam lagu dibaca dari tempatnya, tidak disalin ke memori dulu | Hemat sampai 16 MB |
+| Jejak di kartu dan mode aman (`src/guard.c`) | Kejadian berikutnya meninggalkan bukti dan tidak berulang terus |
+| Utas suara tidak lagi real-time; filter dan DRE dikirim sekali saja | Dua tersangka lain ikut dikurangi |
+| Tata letak dihitung segera setelah halaman dibangun ulang | Ketukan pada saat itu tidak hilang lagi (di pengujian: gagal 3 dari 12 kali, lalu 0 dari 22) |
+
+**Yang baru, atas permintaan pengguna:** Info lagu, dan Bagikan dengan kartu kualitas dan kartu lirik.
+
+**Hasil di Disc** (dari `jejak.txt`, 27 Desember 2026): dibuka satu kali, berjalan 300 detik, ditutup dengan normal, dan tidak ada `jejak-restart.txt`. Memori yang tersedia 77–84 MB sepanjang waktu, termasuk saat membaca sampul 17,6 MB. Layar putar, lirik, antrean, Info lagu, dan Bagikan sempat dibuka. Setelan Disc terbaca: mode 0, filter 5, DRE 1. Baru satu kali percobaan, dan penyebab restart di 1.1.0 tetap belum terbukti.
+
+### 1.1.2
+Geser ke kanan dari tepi kiri untuk kembali. Pengguna terbiasa dengan gerakan itu di player bawaan, sedangkan di layar putar dan lirik geser ke kanan berarti lagu sebelumnya. Lebar tepinya 56 piksel dan **belum dicoba di Disc**; layar sentuhnya mungkin kurang peka di tepi.
+
+**Hasil di Disc** (`jejak.txt`, 27 Desember 2026): berjalan 569 detik, ditutup normal, memori 74–84 MB. Pengguna melaporkan Bluetooth tersambung tetapi tidak bersuara, dan kartu lirik tidak muncul.
+
+### 1.1.3
+| Masalah | Sebab | Perbaikan |
+|---|---|---|
+| Bluetooth tersambung, tidak bersuara | *Terhitung:* volume memakai langkah redaman DAC, jadi 40–60% berarti −40 sampai −36 dB, dan BlueALSA meredam sekitar 10 dB lagi (`--initial-volume=48`). *Belum terbukti* bahwa itu satu-satunya sebab. | Volume Bluetooth sendiri (awal 50%, sekitar −10 dB); volume BlueALSA dinaikkan ke 96/127 selama dipakai lalu dikembalikan |
+| "Tersambung" padahal jalur suaranya belum tentu ada | `bt.sh` hanya memeriksa `Connected: yes`, dan radio dinyalakan sebelum BlueALSA siap | BlueALSA dulu, baru radio; jalur A2DP diperiksa dengan `bluealsa-cli`, dan disambung ulang sekali bila tidak ada |
+| Kartu lirik tidak muncul | Lirik baru dicari lewat Wi-Fi saat halaman lirik dibuka, dan kartu tidak diperbarui | Menu "Bagikan lirik" sendiri, yang mencari dan mengisi kartunya |
+
+Yang baru: menu Equalizer (perubahan terdengar tanpa menghentikan lagu, dengan peralihan halus), langkah Bluetooth di `jejak.txt`, dan bagian `[USB]` serta `[Bluetooth sound]` di laporan.
+
+**Rencana keluaran USB.** Disc juga dipakai sebagai pengirim digital ke DAC atau DAP lain. Mode USB AUDIO di Disc [mengirim suara digital lewat Type-C](https://www.fiio.com/newsinfo/1111815.html). Menurut [catatan diskOS](https://github.com/b0hemia/diskOS/blob/main/docs/HARDWARE.md), pengendali USB-nya bisa menjadi host. Yang belum diketahui: apakah peran `host` bisa diatur dari aplikasi, dan bagaimana dengan arah daya Type-C, karena `power_manage: "y"` membuat firmware memilih menerima daya. Bagian `[USB]` di laporan hanya membaca keadaannya.
+
+## 3. Yang dipelajari tentang Disc
+
+**Pasti** berarti terlihat langsung di Disc atau tertulis di SDK. **Kuat** berarti beberapa petunjuk sejalan, tetapi belum dibuktikan langsung.
+
+### Decoder
+| Fakta | Sumber | Kepastian |
+|---|---|---|
+| `GetAudioMediaInfoSimple` tidak memberi info yang bisa dipakai. Pakai `GetAudioMediaInfo`. | Uji di Disc | Kuat |
+| Satu lagu, satu utas. Tiap lagu: `wzInitAllFileHandle`, info, buka, baca, tutup, `WzCloseAllFileHandle`. Tanpa ini, keadaan lagu sebelumnya terbawa. | Disc Albums; 1.0.1 jalan dengan cara ini | Kuat |
+| `AudioCodecSeek` memakai milidetik. Dengan detik, lagu kembali ke awal. Header SDK tidak menyebut satuannya. | Disc Albums | Kuat |
+| Lagu mono datang sebagai satu kanal. Rimakata tetap mendeteksinya sendiri. | Disc Albums | Kuat |
+
+### Suara
+| Fakta | Sumber | Kepastian |
+|---|---|---|
+| PCM di `hw:0,3`, dua kanal, `S32_LE`. | SDK | Pasti |
+| Sebelum mengganti sample rate: tutup PCM, atur DAC, buka PCM lagi. Setelah itu suara dinyalakan lagi (*unmute*). | SDK | Pasti |
+| Saat pindah posisi atau lagu, PCM juga harus ditutup dan dibuka ulang. Memakai PCM yang sudah dihentikan membuat senyap tanpa error. | Uji 1.0.1 di Disc, contoh SDK, Disc Albums | Kuat; perbaikannya belum dicoba di Disc |
+| Periode 20 ms × 25, mulai setelah 4 periode, berjalan baik. | Disc Albums; 1.0.1 memakainya | Pasti |
+| `pcm_writei` dari tinyalsa 1.1.1 mengembalikan 0 pada tulisan pertama yang berhasil. | Contoh SDK | Pasti |
+| Suara kadang "maju" lebih cepat dari jam, tanda jalurnya rusak. Disc Albums mengawasinya dan membuka ulang PCM. | Disc Albums | Belum terlihat di Rimakata |
+
+### Tombol
+Kode 1 (tekan) dan 0 (lepas) untuk tekanan pendek datang **hampir bersamaan** (selisih 0 sampai 2 ms di laporan). Jadi lama tekanan tidak bisa dihitung dari kode pendek.
+
+| Kode | Arti | Sumber | Kepastian |
+|---|---|---|---|
+| 250 | Putar, pendek | Uji di Disc | Pasti |
+| 251 / 252 | Vol+ / Vol−, pendek | Uji di Disc | Pasti |
+| 259 dan 265 | Daya, pendek; driver bergantian memakainya | Disc Albums | Kuat |
+| 266 / 267 | Vol+ / Vol−, ditekan dua kali | 267 terlihat di Disc saat Vol− ditekan beruntun; [catatan discfw](https://github.com/olegantonyan/discfw/blob/master/docs/STOCK_KERNEL.md) | Kuat |
+| 263 / 262 | Vol+ / Vol−, ditahan (berulang) | Catatan discfw | Kuat; belum terekam di laporan |
+| 268 / 269 | Putar, ditahan / ditekan dua kali | Disc Albums | Kuat |
+| 264 | Daya, ditahan; urusan sistem | Catatan discfw | Kuat |
+
+Driver sendiri yang membedakan ketiga gerakan. Karena itu `ui_key` hanya memakai tekanannya dan tidak lagi menghitung waktu.
+
+### Sistem
+| Fakta | Sumber | Kepastian |
+|---|---|---|
+| Ikon layar utama 144×144. | Disc Albums | Kuat; hasil di Disc belum dikonfirmasi |
+| Bahasa sistem berupa angka di `/usr/data/fiio/db/sysconfig.db`, tabel `SYSCONFIG`, kolom `LANGUAGE`. | Uji di Disc | Pasti |
+| `LANGUAGE`: 0 Mandarin sederhana, 1 Mandarin tradisional, 2 Inggris, 3 Jepang, 4 Korea, 5 Spanyol, 6 Italia, 7 Jerman, 8 Portugis, 9 Rusia, 100 belum dipilih. Bahasa yang belum ada di Rimakata memakai Inggris. | [Catatan snowsky-disc-qemu](https://github.com/eudj1n/snowsky-disc-qemu/blob/2.x/emulator/docs/settings.md); 2 terlihat di Disc | Kuat |
+| Wi-Fi lewat `wifi.sh`, HTTPS dengan pemeriksaan sertifikat, dan LRCLIB berfungsi. | Uji di Disc (file `.lrc` baru muncul di kartu) | Pasti |
+| RAM total sekitar 117 MB (120312 kB); sekitar 78 MB tersedia saat Rimakata berjalan. | Uji di Disc | Pasti |
+| Watchdog diberi makan setiap detik oleh skrip `fiio_init.sh`. Bila skrip itu tertahan sekitar 10 detik, seluruh Disc dimulai ulang. | Catatan komunitas (eudj1n, discfw, diskOS) | Kuat |
+| Tahan tombol daya sekitar 3 detik kembali ke tampilan bawaan. Butuh `long_press_exit: "y"`. | SDK | Pasti |
+| Kartu TF ada di `/tmp/sdcard`; data aplikasi di `/usr/data/rimakata`. | `src/main.c` | Pasti |
+| Disc Albums meminta firmware V2.73 ke atas. | Disc Albums | Belum diketahui apakah berlaku untuk Rimakata |
+
+### Data player bawaan
+Berasal dari catatan komunitas. Tabel setelan sudah terbaca di Disc sungguhan (1.1.1); sisanya belum dipastikan. Yang diambil hanya faktanya, bukan kodenya. Sumber: [setelan](https://github.com/eudj1n/snowsky-disc-qemu/blob/2.x/emulator/docs/settings.md) dan [equalizer](https://github.com/eudj1n/snowsky-disc-qemu/blob/2.x/research/docs/reports/peq.md) dari snowsky-disc-qemu, serta [diskOS](https://github.com/b0hemia/diskOS/blob/main/docs/RE_CATALOGUE.md).
+
+| Data | Letak |
+|---|---|
+| Setelan | `/usr/data/fiio/db/sysconfig.db`, tabel `SYSCONFIG`, satu baris |
+| Favorit | `/usr/data/fiio/db/song.db`, tabel `MY_LOVE` |
+| Playlist | `song.db`, tabel `PLAYLIST_INFO` dan `CUSTOM_PLAYLIST` |
+| Equalizer | `EQ_TYPE` di setelan menunjuk `STYLE_PRESET` di tabel `PEQ`; 1–10 bawaan, 11–20 buatan pengguna |
+| Balans | `BALANCE_VOL`: byte rendah 0–20 dalam setengah dB, bit 8 berarti ke kanan |
+| Tombol volume | `KEY_SINGLE_CLICK_SLE`, `KEY_DOUBLE_CLICK_SLE`, `KEY_LONG_PRESS_SLE`: 0 ganti lagu, 1 volume |
+| Jaringan Wi-Fi | `/usr/data/wpa_supplicant.conf` |
+
+Preset bawaan mungkin tidak punya kurva di `PEQ`. Dalam hal itu Rimakata memakai kurvanya sendiri dan menulis "Mirip".
+
+### Mode Disc
+Membuka aplikasi menghentikan player bawaan, Wi-Fi, dan Bluetooth, apa pun modenya. Keterangan resmi: [mode kerja FiiO](https://www.fiio.com/newsinfo/1111815.html).
+
+| Mode | Untuk Rimakata |
+|---|---|
+| Pure Music | Mode yang dianjurkan |
+| Storage | Aplikasi tidak bisa dibuka; dipakai untuk menyalin file |
+| USB AUDIO | Disc menjadi pengirim digital ke DAC lewat Type-C. Suara Rimakata tetap ke colokan headphone; lihat rencana di 1.1.3 |
+| USB DAC, AirPlay, terima Bluetooth | Fungsinya milik player bawaan. Membuka Rimakata di mode ini belum dicoba. |
+
+Kalau suara gagal dan `WORK_MODE` bukan 0, Rimakata menyarankan pindah ke Pure Music.
+
+## 4. Pengujian
+
+```sh
+tools/siapkan.sh        # sekali saja: SDK, Mbed TLS, emulator ke ~/rimakata-dev
+make -j8 test           # semua pengujian di PC
+make -j8 package        # dist/apps/rimakata dan dist/rimakata.zip
+bash tests/mips.sh ~/rimakata-dev/sdk dist/apps/rimakata/rimakata \
+  ~/rimakata-dev/qemu/root/usr/bin/qemu-mipsel-static ~/rimakata-dev/build/mips
+```
+
+| Lapisan | File | Yang diperiksa |
+|---|---|---|
+| Inti | `tests/test_core.c` | LRC, tag semua format (`tests/contoh/`) termasuk file yang dirusak acak, simpanan, koleksi, antrean, playlist, equalizer, basis data Disc |
+| Pemutar | `tests/test_player.c` | Setiap sampel yang keluar: tidak hilang, tidak terulang, waktunya benar; setelan DAC; jalur Bluetooth dengan `libasound` tiruan |
+| Lirik dan jaringan | `tests/test_net.c`, `net.sh` | Pencocokan, server palsu, sertifikat, Wi-Fi, jaringan milik Disc |
+| Bluetooth | `tests/bt.sh` | `src/bt.sh` yang asli dengan program firmware tiruan |
+| Aplikasi utuh | `tests/sim.c`, `ui.sh` | Kode layar yang sama di layar tiruan: sentuhan, tombol, buka-tutup, kartu dilepas, baterai, setelan Disc, ketukan acak |
+| Sampul dan jejak | `tests/test_cover.c`, `tests/gambar/` | Semua jenis JPEG dibandingkan dengan hasil pembaca lain, puncak memori, gambar rusak, memori sempit, mode aman |
+| Kartu sungguhan | `MUSIK=<folder> RIMAKATA_MEMORY=98 bash tests/ui.sh <sim> real` | Semua daftar dibuka sampai habis dengan memori sebesar Disc; gagal bila puncaknya melewati 45 MB. Tidak ikut `make test`. |
+| MIPS | `tests/mips.sh` | Biner cocok dengan firmware, semua simbol ada, dan inti serta pemutar berjalan sebagai kode MIPS di qemu |
+
+Basis data Disc dibuat oleh `tests/make_stock.py`; `tests/alat/sqlite3` menggantikan perintah `sqlite3` firmware.
+
+**Hasil 1.1.3:** sekitar 3.530 pemeriksaan di PC dalam 32 bagian yang berjalan bersamaan (jumlahnya sedikit berubah karena bagian ketukan acak), dan 2.797 untuk intinya sebagai kode MIPS. Semuanya lulus.
+
+Pengujian PC memakai AddressSanitizer dan UBSan. Tangkapan layar simulator disimpan bila `SHOTS=<folder>` diisi.
+
+**Perebutan data antar-utas** diperiksa terpisah dengan ThreadSanitizer:
+
+```sh
+make -j8 programs SAN=thread BUILD=~/rimakata-dev/build/tsan
+RIMAKATA_DECODER=~/rimakata-dev/build/tsan/pc/libfake.so \
+RIMAKATA_ALSA=~/rimakata-dev/build/tsan/pc/libfakealsa.so \
+  bash tests/ui.sh "setarch -R $HOME/rimakata-dev/build/tsan/pc/sim" play
+```
+
+Peringatan yang tersisa di 1.1.0 semuanya menunjuk `tests/sim.c` dan `tests/test_player.c`: kode uji membaca penghitung perangkat tiruan selagi utas lain mengisinya. Peringatan yang menunjuk `src/` harus diperiksa.
+
+### Pelajaran terpenting
+1.0.0 lulus ratusan pemeriksaan lalu gagal di Disc, karena perangkat tiruannya lebih ramah daripada yang asli. Aturannya sekarang: **setiap kesalahan yang ditemukan di Disc dijadikan aturan di perangkat tiruan** (`RULE(...)` di `tests/fake_decoder.c` dan `tests/fake_hw.c`), sampai pengujian gagal dengan cara yang sama. Baru setelah itu kodenya diperbaiki.
+
+Contohnya, decoder tiruan kini menghentikan program kalau dua lagu dibuka bersamaan, dan fungsi info ringkasnya sengaja tidak memberi apa-apa.
+
+Pelajaran kedua: skrip uji harus menghapus program lama sebelum membangun. Pernah terjadi kompilasi gagal, lalu program uji lama yang berjalan dan melaporkan "lulus".
+
+Pelajaran ketiga, dari 1.1.0: simulator di PC punya memori ribuan MB, jadi kehabisan memori tidak pernah terlihat. Sekarang `RIMAKATA_MEMORY` membuat aplikasi melihat memori sebesar Disc, dan puncaknya ikut diperiksa.
+
+### Membaca `jejak.txt` dan `jejak-restart.txt`
+Setiap baris berisi detik sejak dibuka, memori yang masih tersedia, dan langkahnya. Baris terakhir `jejak-restart.txt` adalah langkah terakhir yang sempat tercatat sebelum perangkat dimulai ulang.
+- **Memori turun di bawah 20 MB** sebelum berhenti: kehabisan memori.
+- **Berhenti tepat setelah `sound: filter …` atau `sound: opening the DAC`** dengan memori lega: curigai driver DAC.
+- **`bluetooth: connect 0, … stream ready`**: headphone tersambung dan jalur suaranya ada. `no way for the sound`: tersambung tanpa jalur suara.
+- **`sound: Bluetooth took 5 s, loudest … dB`**: suara benar-benar terkirim, sekeras itu. Sekitar −10 dB wajar pada volume 50%; di bawah −40 dB nyaris tidak terdengar.
+- **`crash: signal 11 at …`**: kesalahan kode. Alamatnya bisa dicari dengan `mips-linux-gnu-addr2line`.
+- **Berhenti di tempat lain dengan memori lega**: bandingkan jarak waktunya dengan 10 detik watchdog.
+
+## 5. Membaca `laporan.txt`
+
+File ini ada di `apps/rimakata/` pada kartu TF. Rimakata menulisnya sendiri saat lagu atau suara gagal (paling sering tiap 10 detik), atau lewat **Pengaturan → Cek perangkat → Simpan laporan**. Laporan baru menimpa yang lama. Isinya bisa memuat nama file lagu, tetapi tidak nama Wi-Fi atau sandi.
+
+1. **Versi.** Pastikan baris `Rimakata x.y.z` adalah versi yang sedang dicari kesalahannya.
+2. **`[notes: s what]`.** Daftar kegagalan, didahului detiknya.
+   - `song failed: … | info … | file rate … | open … read …`: `info` dan `open` negatif berarti ditolak decoder. `file rate 0` berarti `tags.c` tidak mengenali filenya.
+   - `PCM …` atau `DAC …`: masalah jalur suara.
+   - `TLS with …`: masalah HTTPS atau sertifikat.
+   - **Kosong padahal suaranya hilang** juga petunjuk: perangkat menerima data tetapi tidak membunyikannya.
+3. **`[song]`.** Lagu terakhir, posisinya, dan angka keadaan: 0 diam, 1 membuka, 2 memutar, 3 jeda, 4 selesai, 5 file gagal, 6 suara gagal.
+4. **`[library]`.** Kalau jumlah album sama dengan jumlah folder, tag kemungkinan tidak terbaca.
+5. **`Audio` di bagian atas.** Ukuran penyangga PCM dalam frame. 0 berarti PCM tertutup. 24000 berarti setengah detik pada 48 kHz.
+6. **`[keys: ms code value]`.** Bandingkan dengan tabel tombol. Kode baru ditambahkan ke tabel itu.
+7. **`[settings of the Disc]`.** Setelan yang terbaca, hanya angka. `-` berarti basis datanya tidak terbaca. Bandingkan dengan menu Settings.
+8. **`[files]`.** `libfiio_decoder.so: no` berarti lagu tidak bisa diputar. `no` pada basis data berarti setelan atau favorit Disc tidak ikut. `no` pada `bluetoothd`, `libasound`, `bluealsa.conf`, atau `.hcd` berarti Bluetooth tidak bisa menyala.
+9. **`[tables of …]`** dan **`[equalizer presets that can be read]`.** Susunan tabel, tanpa isinya, dan preset yang punya kurva.
+10. **`[Bluetooth programs]`** dan **`[programs]`.** Program yang tersedia dan yang sedang berjalan.
+11. **`[memory]`.** Lihat `MemAvailable`, bukan `MemFree`. Linux memakai sisa memori sebagai cache.
+
+## 6. Yang belum diketahui dan langkah berikutnya
+
+**Baru diuji dengan tiruan, belum pernah di Disc:**
+- **Bahwa perangkat tidak memulai ulang pada pemakaian lama.** 1.1.1 berjalan 5 menit tanpa masalah, baru satu kali.
+- **Tampilan baru**, termasuk kelancaran menggulir dan apakah tepi bulatnya pas.
+- **Membaca basis data Disc**: `sysconfig.db` sudah terbaca; favorit, playlist, dan kurva equalizer belum dipastikan. Bentuk tabelnya diketahui dari catatan komunitas saja.
+- **Equalizer.** Belum dibandingkan dengan suara player bawaan, dan belum diketahui preset bawaan mana yang punya kurva.
+- **Wi-Fi bersama** dengan file jaringan milik Disc.
+- **Bluetooth**, dari menyalakan layanan sampai suara keluar dan ketepatan lirik.
+
+**Harus dibuktikan di Disc:**
+- Suara tetap ada setelah pindah posisi, ganti lagu, dan jeda lama, dengan PCM yang ditutup dan dibuka ulang.
+- Ketepatan lirik. Posisi dihitung dari `pcm_get_delay`. Kalau driver tidak bisa memberi tahu, jam dipakai sebagai gantinya.
+- Kode saat tombol volume ditahan, dan arah lagu berikutnya di player bawaan.
+- Ikon 144×144 tampil utuh.
+- Perilaku di mode selain Pure Music.
+- Pemakaian baterai dibanding player bawaan. Belum pernah diukur.
+
+**Langkah berikutnya:** pasang 1.1.3, buka, lalu lihat `jejak.txt`. Kalau berjalan baik, coba setiap butir di atas, lalu simpan laporan dari **Pengaturan → Cek perangkat**. Laporan itu memuat susunan tabel, preset equalizer yang terbaca, dan program Bluetooth yang tersedia. Setiap perbedaan dengan tiruan dijadikan aturan baru di pengujian.

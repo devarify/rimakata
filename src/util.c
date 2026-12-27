@@ -2,12 +2,17 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -91,6 +96,31 @@ bool write_file(const char *path, const void *data, size_t length)
     if (!ok)
         unlink(temp);
     return ok;
+}
+
+double memory_free(void)
+{
+    char text[2000];
+    size_t n = 0;
+    FILE *f = fopen("/proc/meminfo", "re");
+    if (f) {
+        n = fread(text, 1, sizeof(text) - 1, f);
+        fclose(f);
+    }
+    text[n] = '\0';
+    const char *row = strstr(text, "MemAvailable:");
+    double bytes = row ? strtod(row + 13, NULL) * 1024 : 0;
+#ifdef RK_TEST
+    /* The tests can be as small as the Disc: RIMAKATA_MEMORY is what is free besides this program, in MB. */
+    const char *small = getenv("RIMAKATA_MEMORY");
+    long pages = 0, used = 0;
+    if (small && (f = fopen("/proc/self/statm", "re"))) {
+        if (fscanf(f, "%ld %ld", &pages, &used) == 2)
+            bytes = atof(small) * 1048576 - (double)used * 4096;
+        fclose(f);
+    }
+#endif
+    return bytes;
 }
 
 bool file_exists(const char *path)
@@ -189,4 +219,88 @@ bool has_ext(const char *path, const char *ext)
 {
     const char *dot = strrchr(path_name(path), '.');
     return dot && strcasecmp(dot + 1, ext) == 0;
+}
+
+static char note_rows[60][400];
+static int note_count;
+static pthread_mutex_t note_lock = PTHREAD_MUTEX_INITIALIZER;
+
+void note(const char *format, ...)
+{
+    char row[400];
+    va_list list;
+    va_start(list, format);
+    vsnprintf(row, sizeof(row), format, list);
+    va_end(list);
+    pthread_mutex_lock(&note_lock);
+    snprintf(note_rows[note_count++ % 60], sizeof(row), "%u %s", (unsigned int)(now_ms() / 1000), row);
+    pthread_mutex_unlock(&note_lock);
+    fprintf(stderr, "%s\n", row);
+}
+
+char *notes(void)
+{
+    char *out = malloc(sizeof(note_rows) + 100);
+    size_t used = 0;
+    if (!out)
+        return NULL;
+    out[0] = '\0';
+    pthread_mutex_lock(&note_lock);
+    for (int i = note_count > 60 ? note_count - 60 : 0; i < note_count; ++i)
+        used += (size_t)sprintf(out + used, "%s\n", note_rows[i % 60]);
+    pthread_mutex_unlock(&note_lock);
+    return out;
+}
+
+int run_script(const char *script, const char *command, const char *argument, char *out, size_t size, int limit_ms, atomic_bool *stop)
+{
+    int pipes[2];
+    if (pipe2(pipes, O_CLOEXEC))
+        return -1;
+    pid_t child = fork();
+    if (child == 0) {
+        setpgid(0, 0);
+        int nothing = open("/dev/null", O_RDWR);
+        dup2(nothing, 0);
+        dup2(pipes[1], 1);
+        sigset_t none;
+        sigemptyset(&none);
+        sigprocmask(SIG_SETMASK, &none, NULL);
+        signal(SIGPIPE, SIG_DFL);
+        execl("/bin/sh", "sh", script, command, argument, (char *)NULL);
+        _exit(127);
+    }
+    close(pipes[1]);
+    if (child < 0) {
+        close(pipes[0]);
+        return -1;
+    }
+    setpgid(child, child);
+    size_t used = 0;
+    uint64_t end = now_ms() + (uint64_t)limit_ms;
+    bool closed = false;
+    while (!closed && now_ms() < end && !(stop && *stop)) {
+        struct pollfd p = {.fd = pipes[0], .events = POLLIN};
+        if (poll(&p, 1, 200) <= 0)
+            continue;
+        char spill[256];
+        bool full = used + 1 >= size;
+        ssize_t n = read(pipes[0], full ? spill : out + used, full ? sizeof(spill) : size - 1 - used);
+        if (n <= 0)
+            closed = true;
+        else if (!full)
+            used += (size_t)n;
+    }
+    close(pipes[0]);
+    if (size)
+        out[used] = '\0';
+    if (!closed)
+        kill(-child, SIGTERM);
+    int status = 0;
+    for (int i = 0; waitpid(child, &status, WNOHANG) == 0; ++i) {
+        if (i == 150)
+            kill(-child, SIGKILL);
+        usleep(20000);
+    }
+    return closed && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }

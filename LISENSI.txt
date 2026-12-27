@@ -11,6 +11,7 @@ cJSON 1.7.18                 MIT                  Copyright (c) 2009-2017 Dave G
 stb_image                    MIT / domain publik  Copyright (c) 2017 Sean Barrett
 tinyalsa                     BSD                  Copyright (c) The Android Open Source Project
 Red Hat Display              SIL OFL 1.1          Copyright 2021 The Red Hat Project Authors
+Material Icons               Apache-2.0           Google, github.com/google/material-design-icons (sebagian ikon)
 Sertifikat akar              MPL 2.0              daftar Mozilla lewat curl.se
 libdisc_hw.so.1              biner dari Snowsky Disc hardware SDK (GoldMinerFangFish)
 

@@ -4,6 +4,7 @@
 #include <linux/fb.h>
 #include <linux/input.h>
 #include <link.h>
+#include <malloc.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -18,6 +19,8 @@
 #include "decoder.h"
 #include "disc_hw.h"
 #include "fbdev.h"
+#include "guard.h"
+#include "stock.h"
 #include "ui.h"
 #include "util.h"
 
@@ -102,7 +105,7 @@ static void read_keys(int *fd)
             ui_key(code, value);
         else {
             if (result != -EAGAIN && result != -EINTR) {
-                fprintf(stderr, "Keys: %s\n", strerror(-result));
+                note("Keys: %s", strerror(-result));
                 close(*fd);
                 *fd = -1;
             }
@@ -151,8 +154,23 @@ static void app_folder(char *out, size_t size)
     path_dir(out, size, n > 0 ? exe : "./x");
 }
 
+/* If memory ever runs out in spite of all care, the system shall end Rimakata and not something the Disc needs to stay up. */
+static void step_back(void)
+{
+    int fd = open("/proc/self/oom_score_adj", O_WRONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        if (write(fd, "900", 3) != 3)
+            note("oom_score_adj: %s", strerror(errno));
+        close(fd);
+    }
+    mallopt(M_MMAP_THRESHOLD, 128 << 10); /* large blocks go back to the system at once */
+    mallopt(M_ARENA_MAX, 2);
+}
+
 int main(void)
 {
+    step_back();
+    guard_signals();
     char app[600];
     app_folder(app, sizeof(app));
     struct sigaction action = {.sa_handler = on_signal};
@@ -181,7 +199,7 @@ int main(void)
     lv_init();
     fbdev_init();
     int result = 1;
-    if (fbdev_is_ready() && decoder_init()) {
+    if (fbdev_is_ready() && decoder_load()) {
         static lv_disp_draw_buf_t buffer;
         static lv_disp_drv_t display;
         static lv_indev_drv_t pointer;
@@ -200,12 +218,12 @@ int main(void)
 
         static const http_server server = {"lrclib.net", "443", NULL};
         ui_options options = {.music = "/tmp/sdcard", .data = "/usr/data/rimakata", .app = app,
-                              .cjk_font = "/usr/project/config/fonts/SourceHanSans-Regular.ttc", .server = &server};
+                              .cjk_font = "/usr/project/config/fonts/SourceHanSans-Regular.ttc", .server = &server, .stock_songs = STOCK_SONGS, .stock_settings = STOCK_SETTINGS, .stock_wifi = STOCK_WIFI};
         ui_start(&options);
         dl_iterate_phdr(keep_in_memory, app);
         loop();
         ui_stop();
-        decoder_shutdown();
+        decoder_unload();
         result = fbdev_is_ready() ? 0 : 1;
     }
     fbdev_exit();

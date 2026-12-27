@@ -9,8 +9,8 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "decoder.h"
 #include "store.h"
+#include "tags.h"
 #include "util.h"
 
 #define MAX_SONGS 8
@@ -190,11 +190,10 @@ static lrc *on_card(const char *song)
     note_path(note, sizeof(note), song, "lrc");
     if (!l)
         l = load_lrc(note);
-    track_info info;
-    if (!l && decoder_info(song, &info, true) && info.lyrics) {
-        l = lrc_parse(info.lyrics, strlen(info.lyrics));
-        free(info.lyrics);
-    }
+    char *inside = l ? NULL : tags_lyrics(song);
+    if (inside)
+        l = lrc_parse(inside, strlen(inside));
+    free(inside);
     return l;
 }
 
@@ -483,7 +482,7 @@ bool lyrics_start(void (*changed)(void), const http_server *server)
     scanned = SCAN_NONE;
     state = LYR_WAITING;
     if (!http_init())
-        fprintf(stderr, "TLS could not start; online lyrics are off\n");
+        note("TLS could not start; online lyrics are off");
     running = pthread_create(&thread, NULL, run, NULL) == 0;
     return running;
 }

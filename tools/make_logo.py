@@ -1,4 +1,4 @@
-"""Gambar logo Rimakata: SVG, ikon aplikasi 180 px, dan logo dengan nama."""
+"""Gambar logo Rimakata: SVG, ikon aplikasi 144 px (yang 180 terpotong di layar utama Disc), dan logo dengan nama."""
 import math, sys
 from PIL import Image, ImageDraw, ImageFont
 GROUND, INK, PINK, CREAM = "#3B0D22", "#FFE9EE", "#FF86A5", "#FFDDB0"
@@ -37,7 +37,7 @@ def png(size):
 
 out = sys.argv[1]
 open(f"{out}/logo.svg", "w", encoding="utf-8").write(svg())
-png(180).save(f"{out}/icon.png", optimize=True)
+png(144).save(f"{out}/icon.png", optimize=True)
 for name, ink in (("logo-terang", "#3B0D22"), ("logo-gelap", "#FFE9EE")):
     f = ImageFont.truetype(f"{out}/fonts/rhd-black.ttf", 210)
     im = Image.new("RGBA", (1400, 400), (0, 0, 0, 0)); im.alpha_composite(png(340), (30, 30))

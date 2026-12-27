@@ -16,11 +16,17 @@ def noon(x, y):
     return (244, 196, 48) if math.atan2(y - .74, x - .5) * 12 / math.pi % 1.6 < 1.1 else (217, 72, 28)
 os.makedirs(root, exist_ok=True)
 covers = {"Kota Selepas Hujan": rain, "Garis Pantai": sea, "Musim Kemarau": noon}
+genres = {"Senja Utara": "Pop", "Ruang Teduh": "Ambient", "Kawan Lama": "Pop", "Band": "Rock"}
 def song(folder, n, title, artist, album, ms, extra=""):
     d = f"{root}/{folder}"; os.makedirs(d, exist_ok=True); c = f"{root}/.{album}.png"
     if album in covers and not os.path.exists(c): png(c, 300, 260 if album == "Garis Pantai" else 300, covers[album])
-    text = f"FAKE\nms={ms}\ntitle={title}\nartist={artist}\nalbum={album}\ntrack={n}\n" + (f"cover={c}\n" if album in covers else "") + extra
-    open(f"{d}/{n:02d} {title or 'tanpa'}.flac", "w", encoding="utf-8").write(text)
+    row = lambda s: struct.pack("<I", len(s.encode())) + s.encode()
+    tags = row("uji") + struct.pack("<I", 5) + b"".join(row(s) for s in (f"TITLE={title}", f"ARTIST={artist}", f"ALBUM={album}", f"TRACKNUMBER={n}", f"GENRE={genres.get(artist, '')}"))
+    blocks = [(0, bytes(10) + (48000 << 44 | 1 << 41 | 15 << 36 | ms * 48).to_bytes(8, "big") + bytes(16)), (4, tags)]
+    if album in covers:
+        p = open(c, "rb").read(); blocks.append((6, struct.pack(">II", 3, 9) + b"image/png" + bytes(20) + struct.pack(">I", len(p)) + p))
+    head = b"".join(bytes([t | (128 if i == len(blocks) - 1 else 0)]) + len(b).to_bytes(3, "big") + b for i, (t, b) in enumerate(blocks))
+    open(f"{d}/{n:02d} {title or 'tanpa'}.flac", "wb").write(b"fLaC" + head + f"FAKE\nms={ms}\n{extra}".encode())
 def lrc(folder, name, rows): open(f"{root}/{folder}/{name}.lrc", "w", encoding="utf-8").write("\n".join("[%02d:%05.2f]%s" % (t // 60, t % 60, x) for t, x in rows))
 a = ("Senja Utara", "Kota Selepas Hujan")
 song("Senja", 1, "Lampu Jalan", *a, 228000); song("Senja", 2, "Lantai Dua", *a, 201000); song("Senja", 3, "Kereta Terakhir", *a, 243000)
@@ -35,3 +41,5 @@ song("Lain", 2, "Judul Yang Sangat Panjang Sekali Sampai Tidak Muat Di Layar Bul
 os.makedirs(f"{root}/Zrusak", exist_ok=True); open(f"{root}/Zrusak/rusak.mp3", "w").write("bukan lagu")
 open(f"{root}/catatan.lrc", "w").write("beli kabel, kartu TF, baterai")
 lrc("Kawan", "cadangan", [(1, "Matahari tepat di atas kepala"), (3, "Bayangan kita jadi kecil")])
+for i in range(30): song("Kumpulan", i + 1, f"{'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123'[i]}wan {i + 1}", "Paduan Suara", "Kumpulan Awan", 90000)
+open(f"{root}/Sore.m3u", "w").write("#EXTM3U\nTeduh/01 Pasang.flac\nKawan\\01 Tengah Hari.flac\ntidak ada.flac\n")

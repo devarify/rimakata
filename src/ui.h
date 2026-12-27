@@ -8,6 +8,8 @@
 typedef struct {
     const char *music, *data, *app, *cjk_font;
     const http_server *server;
+    /* What belongs to the Disc's own player: its databases and its Wi-Fi networks. Read, never written. */
+    const char *stock_songs, *stock_settings, *stock_wifi;
 } ui_options;
 
 /* Needs a registered 360 x 360 display and pointer. */

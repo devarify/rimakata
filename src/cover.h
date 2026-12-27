@@ -4,16 +4,20 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define COVER_BIG 164
-#define COVER_DISC 150
-#define COVER_SIDE 124
+#define COVER_FULL 360
+#define COVER_MID 116
+#define COVER_THUMB 52
+#define COVER_DOT 44
 
 typedef struct {
     uint32_t ground, ink, dim, accent; /* 0xRRGGBB */
+    uint32_t wash;                     /* behind the lyrics: more colour than ground, still readable */
 } palette;
 
+/* ARGB, already cut to shape. `full` fades into the ground at the bottom and has no transparent parts. */
 typedef struct {
-    uint32_t *big, *disc, *side; /* ARGB, already cut to shape */
+    uint32_t *full, *mid; /* only in big ones */
+    uint32_t *thumb, *dot;
     palette colors;
 } cover;
 
@@ -22,15 +26,22 @@ typedef struct {
     char path[1024]; /* a song of the album */
 } cover_job;
 
-bool covers_start(const char *cache_dir, void (*changed)(void));
+#define BIG_COVERS 3
+#define SMALL_COVERS 14
+
+/* careful: draws covers instead of reading pictures, except those kept from before. */
+bool covers_start(const char *cache_dir, bool careful, void (*changed)(void));
 void covers_stop(void);
-/* Loads these, most wanted first, and forgets the least recent others. Drop old pointers before calling. */
-void covers_want(const cover_job *jobs, int count);
-/* NULL while loading. Valid until the next covers_want. */
-const cover *covers_get(uint64_t id);
+/* Loads these, most wanted first, and forgets the least recent others. Pointers to those are gone then. */
+void covers_want(bool big, const cover_job *jobs, int count);
+/* NULL while loading. Stays as long as it is wanted. */
+const cover *covers_get(bool big, uint64_t id);
+
+/* The picture with only its lowest part fading into the ground, to be photographed. Caller frees; NULL when none is kept. */
+uint32_t *cover_photo(uint64_t id, uint32_t ground);
 
 /* Parts, open for testing. */
-cover *cover_make(const char *path, uint64_t id, const char *cache_dir);
+cover *cover_make(const char *path, uint64_t id, const char *cache_dir, bool big);
 void cover_free(cover *c);
 palette palette_from(const uint8_t *rgb, int pixels, uint64_t seed);
 double contrast(uint32_t a, uint32_t b);

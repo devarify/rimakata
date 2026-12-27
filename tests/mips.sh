@@ -1,7 +1,8 @@
 #!/bin/bash
 # Memeriksa biner untuk Disc dan menjalankan pengujian inti sebagai kode MIPS di emulator.
 # mips.sh <folder SDK> <biner> <qemu-mipsel> <folder kerja> [config mbedtls: folder include] [libmbed.a MIPS]
-cd "$(dirname "$0")/.."; SDK=$1; B=$2; Q=$3; W=$4; mkdir -p "$W"
+cd "$(dirname "$0")/.."; SDK=$1; B=$2; Q=$3; W=$4; mkdir -p "$W"; rm -f "$W/core" "$W/player"
+export LD_LIBRARY_PATH=$SDK/../hostlibs/root/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
 CC=$SDK/toolchain/bin/mips-linux-gnu-; ROOT=$SDK/toolchain/usr/mipsel-linux-gnu; T=$SDK/third_party; bad=0
 ok() { if eval "$2"; then echo "  baik: $1"; else echo "  GAGAL: $1"; bad=1; fi; }
 ok "MIPS32 rel2, little endian" "file -b $B | grep -q 'LSB executable, MIPS, MIPS32 rel2'"
@@ -19,17 +20,18 @@ for f, name in zip(sys.argv[1:3], ("libdisc_hw.so.1", "libtinyalsa.so.1")):
 PY
 cp $B $W/rimakata
 out=$($Q -L $ROOT -E LD_BIND_NOW=1 -E LD_LIBRARY_PATH=$W:$ROOT/lib $ROOT/lib/ld.so.1 --library-path "$W:$ROOT/lib" $W/rimakata 2>&1 < /dev/null); ok "semua simbol ditemukan, berhenti sopan tanpa layar" "echo \"$out\" | grep -q '360 x 360 screen'"; [ $bad = 0 ] || echo "$out" | head -5
-I="-Isrc -Itests -I$SDK/include -I$T/fiio_decoder/include -I$T/tinyalsa/include/tinyalsa"; F="-O2 -std=gnu11 -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -w"
-C="src/util.c src/lrc.c src/decoder.c src/library.c src/store.c src/player.c src/audio_out.c tests/fake_hw.c"
+export PATH="$PWD/tests/alat:$PATH"
+I="-Isrc -Itests -Ithird_party -I$SDK/include -I$T/fiio_decoder/include -I$T/tinyalsa/include/tinyalsa"; F="-O2 -std=gnu11 -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -DRK_TEST -DRK_VERSION=\"uji\" -w"
+C="src/util.c src/guard.c src/lrc.c src/text.c src/tags.c src/decoder.c src/library.c src/store.c src/player.c src/audio_out.c src/eq.c src/stock.c src/queue.c src/lists.c third_party/cJSON.c tests/fake_hw.c"
 ${CC}gcc $F $I -shared -fPIC tests/fake_decoder.c -o $W/libfake.so
-${CC}gcc $F $I tests/test_core.c $C -o $W/core -lm -ldl -pthread & ${CC}gcc $F -DSLEEP_AFTER_MS=2000 $I tests/test_player.c $C -o $W/player -lm -ldl -pthread & wait
+${CC}gcc $F $I tests/test_core.c $C -o $W/core -lm -ldl -latomic -pthread & ${CC}gcc $F -DSLEEP_AFTER_MS=2000 $I tests/test_player.c $C -o $W/player -lm -ldl -latomic -pthread & ${CC}gcc $F $I tests/test_cover.c src/cover.c src/jpeg.c src/guard.c src/tags.c src/util.c -o $W/gambar -lm -latomic -pthread & wait
 export RIMAKATA_DECODER=$W/libfake.so
 # The compiler uses the 64-bit FPU mode the Disc has; of the emulated CPUs P5600 has it, and it wants the nan2008 mark.
-python3 -I - $W/core $W/player <<'PY'
+python3 -I - $W/core $W/player $W/gambar <<'PY'
 import sys
 for f in sys.argv[1:]:
     d = bytearray(open(f, "rb").read()); d[37] |= 4; open(f, "r+b").write(d)
 PY
-for t in core bad basic storm; do a=$t; b=player; [ $t = core ] && a= b=core; ( timeout 90 $Q -cpu P5600 -L $ROOT $W/$b $a > $W/$t.log 2>&1 ) & done; wait
-grep -hE 'lulus|GAGAL' $W/{core,bad,basic,storm}.log | sed 's/^/  MIPS /'; for t in core bad basic storm; do grep -q ', 0 gagal' $W/$t.log || { bad=1; echo "  GAGAL: MIPS $t"; }; done
+for t in core bad basic storm baca rusak jejak; do a=$t; b=player; [ $t = core ] && a=tests/contoh b=core; case $t in baca|rusak|jejak) a="tests/gambar $t" b=gambar;; esac; ( timeout 90 $Q -cpu P5600 -L $ROOT $W/$b $a > $W/$t.log 2>&1 ) & done; wait
+grep -hE 'lulus|GAGAL' $W/{core,bad,basic,storm,baca,rusak,jejak}.log | sed 's/^/  MIPS /'; for t in core bad basic storm baca rusak jejak; do grep -q ', 0 gagal' $W/$t.log || { bad=1; echo "  GAGAL: MIPS $t"; }; done
 exit $bad

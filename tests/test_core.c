@@ -1,14 +1,21 @@
 /* lrc, util, store and library, with damaged input on purpose. */
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include "check.h"
-#include "decoder.h"
+#include "eq.h"
+#include "fake_song.h"
 #include "library.h"
+#include "lists.h"
 #include "lrc.h"
+#include "queue.h"
+#include "stock.h"
 #include "store.h"
+#include "tags.h"
+#include "text.h"
 #include "util.h"
 
 static lrc *parse(const char *t) { return lrc_parse(t, strlen(t)); }
@@ -82,7 +89,253 @@ static void put(const char *dir, const char *name, const char *text)
 {
     char p[600];
     snprintf(p, sizeof(p), "%s/%s", dir, name);
-    CHECK(write_file(p, text, strlen(text)));
+    CHECK(!strncmp(text, "FAKE", 4) ? fake_song(p, text) : write_file(p, text, strlen(text)));
+}
+
+static void test_language(void)
+{
+    CHECK(text_system(0) == LANG_HANS && text_system(1) == LANG_HANT && text_system(2) == LANG_EN);
+    for (int i = 3; i < 10; ++i) CHECK(text_system(i) == LANG_EN, "%d", i); /* languages that are not here yet */
+    CHECK(text_system(100) == -1 && text_system(-1) == -1);
+    for (int l = 0; l < LANG_COUNT; ++l) { /* no language misses a word */
+        text_set((language)l);
+        for (int i = 0; i < M_SEARCHING; ++i) CHECK(text(i) && text(i)[0], "%d %d", l, i);
+    }
+    text_set(LANG_ID);
+}
+
+static void test_equalizer(void)
+{
+    eq_curve c = {.preamp = -3, .count = 3, .bands = {{1000, 6, 0.7}, {100, 0, 0.7}, {40000, 6, 0.7}}};
+    static int32_t in[48000 * 2], out[48000 * 2];
+    double want[2] = {pow(10, 3 / 20.0), pow(10, -3 / 20.0)}; /* in the middle of the band, and far below it */
+    for (int k = 0; k < 2; ++k) {
+        double hz = k ? 20 : 1000, a = 0, b = 0;
+        for (int i = 0; i < 48000; ++i) in[i * 2] = in[i * 2 + 1] = (int32_t)(sin(2 * M_PI * hz * i / 48000) * 500e6);
+        memcpy(out, in, sizeof(in));
+        eq_set(&c); eq_rate(48000);
+        for (int i = 0; i < 48000; i += 480) eq_run(out + i * 2, 480);
+        for (int i = 24000; i < 48000; ++i) a = fmax(a, fabs((double)in[i * 2])), b = fmax(b, fabs((double)out[i * 2 + 1]));
+        CHECK(fabs(b / a - want[k]) < 0.02, "%g Hz: %g, seharusnya %g", hz, b / a, want[k]);
+    }
+    for (int i = 0; i < 96000; ++i) in[i] = i / 48 % 2 ? INT32_MAX : INT32_MIN; /* too loud never wraps round */
+    memcpy(out, in, sizeof(in)); c.preamp = 12; eq_set(&c); eq_rate(48000); eq_run(out, 48000);
+    int wrong = 0; for (int i = 4800; i < 96000; ++i) wrong += (in[i] > 0) != (out[i] > 0) && i / 48 % 2 == (i - 6) / 48 % 2;
+    CHECK(!wrong, "%d", wrong);
+    memcpy(out, in, sizeof(in)); eq_set(NULL); eq_rate(48000); eq_run(out, 48000);
+    CHECK(!memcmp(in, out, sizeof(in)));
+    c = (eq_curve){.count = 2, .bands = {{100, 0, 1}, {0, 5, 0}}}; eq_set(&c); eq_rate(44100); eq_run(out, 48000);
+    CHECK(!memcmp(in, out, sizeof(in))); /* flat or senseless: untouched */
+    /* Rimakata's own presets: each does something, and none is ever louder than the song. */
+    CHECK(!eq_preset(0, &c) && !eq_preset(11, &c) && !eq_preset(-1, &c));
+    static const unsigned int rates[] = {44100, 48000, 96000, 192000};
+    for (int p = 1; p <= 10; ++p) for (int k = 0; k < 4; ++k) {
+        double low = 9, high = 0;
+        CHECK(eq_preset(p, &c)); eq_set(&c); eq_rate(rates[k]);
+        for (double hz = 25; hz < 19000; hz *= 1.19) { /* a tone of each height, after it settled */
+            double most = 0; int n = (int)rates[k] / 5; n = n > 48000 ? 48000 : n;
+            for (int i = 0; i < n; ++i) out[i * 2] = out[i * 2 + 1] = (int32_t)(sin(2 * M_PI * hz * i / rates[k]) * 1e9);
+            eq_reset(); eq_run(out, (unsigned int)n); for (int i = n / 2; i < n; ++i) most = fmax(most, fabs((double)out[i * 2]) / 1e9);
+            low = fmin(low, most); high = fmax(high, most);
+        }
+        CHECK(high < 1.012 && high > 0.7 && low < 0.8, "preset %d, %u Hz: %.3f sampai %.3f", p, rates[k], low, high);
+    }
+    /* Another curve in the middle of a song: no jump between two samples that the song doesn't have itself. */
+    eq_set(NULL); eq_rate(48000); double step = 0, own = 2 * M_PI * 200 / 48000 * 1e9;
+    for (int i = 0; i < 48000; ++i) out[i * 2] = out[i * 2 + 1] = (int32_t)(sin(2 * M_PI * 200 * i / 48000) * 1e9);
+    for (int i = 0, p = 0; i < 48000; i += 480) { if (i % 4800 == 0) { if (p) eq_preset(p, &c); eq_set(p ? &c : NULL); p = (p + 3) % 11; } eq_run(out + i * 2, 480); }
+    for (int i = 1; i < 48000; ++i) step = fmax(step, fabs((double)out[i * 2] - out[i * 2 - 2]));
+    CHECK(step < own * 1.25, "loncatan %.0f, lagunya sendiri %.0f", step, own);
+    eq_set(NULL);
+}
+
+static bool holds(const char *path, const char *what)
+{
+    char *data = read_file(path, 100000, NULL);
+    bool ok = data && strstr(data, what);
+    free(data);
+    return ok;
+}
+
+/* The databases of the Disc's own player, as far as their shape is known. */
+static void test_stock(const char *root)
+{
+    char d[300], m[300], cmd[1200], a[400], b[400], c[500], s[2000];
+    snprintf(d, sizeof(d), "%s/disc", root), make_dirs(d);
+    snprintf(m, sizeof(m), "%s/m", root);
+    snprintf(a, sizeof(a), "%s/sysconfig.db", d);
+    snprintf(b, sizeof(b), "%s/song.db", d);
+    snprintf(cmd, sizeof(cmd), "python3 -I tests/make_stock.py '%s' '%s'", d, m);
+    CHECK(system(cmd) == 0);
+    CHECK(stock_load(a) && stock_number("EQ_TYPE", -1) == 11 && stock_number("BALANCE_VOL", 0) == 0x104);
+    CHECK(stock_number("TIDAK_ADA", 7) == 7 && stock_number("WIFI_NAME", 5) == 5 && stock_number("TYPE", 9) == 9);
+    stock_describe(s, sizeof(s));
+    CHECK(strstr(s, "EQ_TYPE=11") && !strstr(s, "rahasia") && !strstr(s, "WIFI"), "%s", s);
+    stock_describe(s, 10);
+    CHECK(strlen(s) < 10);
+    static eq_curve all[21];
+    stock_curves("/tidak/ada", all); for (int i = 0; i < 21; ++i) CHECK(!all[i].count);
+    stock_curves(b, all); eq_curve e = all[11];
+    CHECK(e.preamp == -3 && e.count == 10 && e.bands[5].hz == 1000 && e.bands[5].gain == 6 && fabs(e.bands[5].q - 0.7) < 1e-9);
+    e = all[12]; CHECK(!all[1].count && !all[13].count && !all[20].count);
+    CHECK(e.count == 1 && e.preamp == 0 && e.bands[0].gain <= 24 && e.bands[0].q >= 0.1); /* damaged: what is left of it is harmless */
+    snprintf(c, sizeof(c), "%s/dari", d);
+    stock_export(b, c);
+    snprintf(cmd, sizeof(cmd), "%s/Disukai.m3u8", c); CHECK(holds(cmd, "Senja/02 Lantai Dua.flac\n"));
+    snprintf(cmd, sizeof(cmd), "%s/Perjalanan.m3u8", c); CHECK(holds(cmd, "Teduh/01 Pasang.flac\n") && holds(cmd, "02 Debu"));
+    snprintf(cmd, sizeof(cmd), "%s/jahat.m3u8", d); CHECK(!file_exists(cmd)); /* a name can't lead out of the folder */
+    snprintf(cmd, sizeof(cmd), "python3 -I -c \"import sqlite3; d = sqlite3.connect('%s'); d.execute('DELETE FROM PLAYLIST_INFO WHERE ID = 1'); d.commit()\"", b);
+    CHECK(system(cmd) == 0);
+    stock_export(b, c);
+    snprintf(cmd, sizeof(cmd), "%s/Perjalanan.m3u8", c); CHECK(!file_exists(cmd));
+    write_file(a, "rusak", 5); write_file(b, "rusak", 5);
+    CHECK(!stock_load(a) && stock_number("EQ_TYPE", 3) == 3); stock_curves(b, all); CHECK(!all[11].count);
+    CHECK(!stock_load("/tidak/ada") && !stock_load(""));
+    stock_export(b, c);
+    stock_export("/tidak/ada", c);
+}
+
+static void test_queue(void)
+{
+    int t[6] = {10, 11, 12, 13, 14, 15};
+    queue_clear();
+    queue_set_repeat(REPEAT_OFF);
+    CHECK(queue_step(1, false) == -1 && queue_current() == -1 && queue_peek(1) == -1 && !queue_jump(0) && !queue_set(t, 0, 0));
+    CHECK(queue_insert(5) && queue_current() == 5 && queue_step(1, true) == -1);
+    CHECK(queue_set(t, 6, 4) && queue_current() == 14 && queue_step(1, true) == 15 && queue_step(1, true) == -1 && queue_current() == 15);
+    CHECK(queue_step(1, false) == 10 && queue_step(-1, false) == 15); /* by hand it goes round */
+    queue_set_repeat(REPEAT_ALL); CHECK(queue_step(1, true) == 10);
+    queue_set_repeat(REPEAT_ONE); CHECK(queue_step(1, true) == 10 && queue_step(1, false) == 11);
+    queue_set_repeat(REPEAT_OFF);
+    CHECK(queue_insert(99) && queue_peek(1) == 99 && queue_count() == 7);
+    for (int round = 0; round < 50; ++round) { /* shuffled: the current song goes on, every song comes once, and back in order after */
+        CHECK(queue_set(t, 6, round % 6));
+        queue_set_shuffle(true);
+        CHECK(queue_current() == 10 + round % 6);
+        int seen = 1 << (queue_current() - 10);
+        while (queue_step(1, true) >= 0) { CHECK(!(seen & 1 << (queue_current() - 10))); seen |= 1 << (queue_current() - 10); }
+        CHECK(seen == 63);
+        int now = queue_current();
+        queue_set_shuffle(false);
+        CHECK(queue_current() == now && queue_at() == now - 10 && queue_track(0) == 10 && queue_track(5) == 15);
+    }
+    int fresh[16]; for (int i = 0; i < 16; ++i) fresh[i] = i % 2 ? -1 : i / 2; /* half of the songs left the card */
+    queue_set(t, 6, 2); CHECK(queue_renumber(fresh, 16) == 6 && queue_count() == 3 && queue_current() == 6);
+    queue_set(t, 6, 5); CHECK(queue_renumber(fresh, 16) == -1);
+    if (queue_count()) CHECK(queue_at() < queue_count() && queue_current() >= 0);
+    queue_set(t, 6, 0); CHECK(queue_renumber(fresh, 0) == -1 && queue_count() == 0 && queue_current() == -1);
+    queue_clear();
+}
+
+static int group_size(const groups *g, const char *name)
+{
+    for (int i = 0; i < g->count; ++i) if (!strcmp(g->list[i].name, name)) return g->list[i].count;
+    return -1;
+}
+
+static void test_lists(const char *root)
+{
+    char m[300], p[500], f[400], disc[400], seen[400];
+    snprintf(m, sizeof(m), "%s/daftar", root), make_dirs(m);
+    put(m, "1.flac", "FAKE\nms=9000\ntitle=satu\nartist=Ana feat. Budi\nalbum=S\ngenre=Pop; Rock\ntrack=1\n");
+    put(m, "2.flac", "FAKE\nms=9000\ntitle=Dua\nartist=ana\nalbum=S\ngenre=pop\ntrack=2\n");
+    put(m, "3.flac", "FAKE\nms=9000\ntitle=The Tiga\nartist=Simon & Garfunkel\nalbum=S\ntrack=3\n");
+    put(m, "Punyaku.m3u", "\xEF\xBB\xBF#EXTM3U\r\n#EXTINF:9,x\r\n1.flac\r\n.\\3.flac\r\nhilang.flac\r\n\r\n");
+    atomic_bool stop = false;
+    library *l = library_scan(m, NULL, NULL, &stop);
+    CHECK(l && l->track_count == 3 && l->list_count == 1);
+    groups g = library_groups(l, BY_ARTIST);
+    CHECK(group_size(&g, "Ana") + group_size(&g, "ana") == 1 && group_size(&g, "Simon & Garfunkel") == 1, "%d kelompok", g.count);
+    groups_free(&g);
+    g = library_groups(l, BY_GENRE);
+    CHECK(g.count == 3 && (group_size(&g, "Pop") == 2 || group_size(&g, "pop") == 2) && group_size(&g, "Rock") == 1 && !g.list[2].name[0]);
+    groups_free(&g);
+    int *t = library_by_title(l);
+    CHECK(t && !strcmp(l->tracks[t[0]].title, "Dua") && !strcmp(l->tracks[t[1]].title, "satu") && !strcmp(l->tracks[t[2]].title, "The Tiga"));
+    free(t);
+    char letter[8];
+    library_letter("The Tiga", letter); CHECK(!strcmp(letter, "T")); library_letter("99", letter); CHECK(!strcmp(letter, "#")); library_letter("", letter); library_letter("\xE5\xA4\x9C", letter); CHECK(!strcmp(letter, "\xE5\xA4\x9C"));
+
+    snprintf(f, sizeof(f), "%s/milik", root), make_dirs(f);
+    snprintf(disc, sizeof(disc), "%s/dari", root), make_dirs(disc);
+    snprintf(seen, sizeof(seen), "%s/sudah", root);
+    const char *one = l->tracks[0].path, *two = l->tracks[1].path;
+    snprintf(p, sizeof(p), "%s\n/tidak/ada.flac\n", two); put(disc, "Disukai.m3u8", p); put(disc, "Jalan.m3u8", p);
+    lists_init(f, m, disc, seen);
+    lists_refresh(l);
+    int n, *k;
+    CHECK(likes_has(two) && !likes_has(one)); k = likes_tracks(l, &n); CHECK(n == 1 && k[0] == 1); free(k);
+    int mine = lists_find("Punyaku"), theirs = lists_find("Jalan");
+    CHECK(lists_count() == 2 && mine >= 0 && theirs >= 0 && lists_from_disc(theirs) && !lists_from_disc(mine) && lists_size(mine) == 2 && lists_size(theirs) == 1);
+    CHECK(!lists_add(mine, one) && !lists_delete(mine) && !lists_add(theirs, one) && !lists_delete(theirs) && !lists_remove(theirs, l, 0));
+    CHECK(likes_toggle(one) && !likes_toggle(two) && likes_has(one) && !likes_has(two));
+    lists_refresh(l); CHECK(!likes_has(two)); lists_free();
+    lists_init(f, m, disc, seen); lists_refresh(l); CHECK(likes_has(one) && !likes_has(two)); /* unliked here: it doesn't come back */
+    int a = lists_create(" Pagi/Sore: ?. "); CHECK(a >= 0 && !strchr(lists_name(a), '/') && lists_ours(a), "'%s'", lists_name(a));
+    int b = lists_create(""), c = lists_create("jalan"), d = lists_create("Disukai"), e = lists_create("../../etc");
+    CHECK(b >= 0 && c >= 0 && d >= 0 && e >= 0 && lists_count() == 7);
+    a = lists_find("Playlist 1"); CHECK(a >= 0 && lists_add(a, one) && lists_add(a, two) && lists_add(a, one)); k = lists_tracks(a, l, &n); CHECK(n == 3 && k[0] == 0 && k[1] == 1 && k[2] == 0); free(k);
+    CHECK(lists_remove(a, l, 0) && !lists_remove(a, l, 5) && !lists_remove(a, l, -1)); k = lists_tracks(a, l, &n); CHECK(n == 2 && k[0] == 1); free(k);
+    lists_free(); lists_init(f, m, disc, seen); lists_refresh(l); a = lists_find("Playlist 1"); CHECK(lists_size(a) == 2 && lists_delete(a) && lists_find("Playlist 1") < 0 && lists_count() == 6);
+    CHECK(!lists_tracks(-1, l, &n) && !lists_tracks(99, l, &n) && !lists_delete(99) && lists_create("x") >= 0);
+    lists_free();
+    lists_init("/proc/tidak", m, "/tidak/ada", "/proc/tidak/sudah"); lists_refresh(l); CHECK(lists_create("y") < 0 && !likes_toggle(one) && !likes_has(one)); lists_free();
+    srand(9); /* damaged lists */
+    for (int i = 0; i < 60; ++i) { char junk[300]; for (int q = 0; q < 300; ++q) junk[q] = (char)(rand() % 4 ? rand() : '\n'); snprintf(p, sizeof(p), "%s/acak.m3u8", f); write_file(p, junk, 300); lists_init(f, m, disc, seen); lists_refresh(l); lists_free(); }
+    /* The library changes under the queue. */
+    snprintf(p, sizeof(p), "%s/1.flac", m), unlink(p);
+    library *fresh = library_scan(m, l, NULL, &stop);
+    int *map = library_renumber(l, fresh); CHECK(map && map[0] == -1 && map[1] == 0 && map[2] == 1); free(map);
+    library_free(l); library_free(fresh);
+}
+
+/* Broken songs must never crash the scan; the sanitizers watch. argv[1]: folder with one sample per format. */
+static void test_tags(const char *root, const char *samples)
+{
+    static const char *const files[] = {"a.flac", "b.mp3", "c.mp3", "d.m4a", "e.ogg", "f.opus", "g.wav", "h.aiff", "i.aac", "j.ape", "k.mp3"};
+    char p[600];
+    track_info t;
+    snprintf(p, sizeof(p), "%s/acak", root);
+    srand(5);
+    for (size_t i = 0; samples && i < ARRAY_LEN(files); ++i) {
+        char path[600];
+        snprintf(path, sizeof(path), "%s/%s", samples, files[i]);
+        CHECK(tags_read(path, &t) && !strcmp(t.title, "J\xC3\xBA" "dul \xE5\xA4\x9C") && !strcmp(t.artist, "Artis") && !strcmp(t.album, "Album X") && t.track == 3,
+              "%s: '%s' '%s' '%s' %d", files[i], t.title, t.artist, t.album, t.track);
+        if (files[i][0] != 'j')
+            CHECK(t.rate == (files[i][0] == 'f' ? 48000 : 44100) && t.channels == 2 && abs(t.duration_ms - 3000) < 130, "%s: %d %d %d", files[i], t.rate, t.channels, t.duration_ms);
+        size_t length;
+        tags_place art;
+        static const struct { const char *codec; int bits; bool lossless; int least, most; } sound[] = {
+            {"FLAC", 16, true, 1, 1411}, {"MP3", 0, false, 32, 320}, {"MP3", 0, false, 8, 320}, {"AAC", 0, false, 2, 320}, {"Vorbis", 0, false, 5, 500}, {"Opus", 0, false, 4, 500},
+            {"WAV", 8, true, 705, 706}, {"AIFF", 8, true, 705, 706}, {"AAC", 0, false, 2, 320}, {"APE", 16, true, 0, 1411}, {"MP3", 0, false, 8, 320}};
+        printf("  %-7s %-7s %2d bit %4d kbps%s %d Hz\n", files[i], t.codec, t.bits, t.kbit, t.varies ? " VBR" : "", t.rate);
+        CHECK(!strcmp(t.codec, sound[i].codec) && t.lossless == sound[i].lossless && (t.bits == sound[i].bits || files[i][0] == 'j') && t.kbit >= sound[i].least && t.kbit <= sound[i].most && t.bytes > 1000, "%s: %s %d %d", files[i], t.codec, t.bits, t.kbit);
+        char *words = tags_lyrics(path);
+        bool found = tags_picture(path, 1 << 20, &art);
+        if (strchr("abcdejk", files[i][0])) CHECK(words && !strncmp(words, "[00:01.00]", 10), "%s: %s", files[i], words ? words : "-");
+        if (strchr("abcdjk", files[i][0])) {
+            char start[4] = ""; FILE *f = fopen(path, "rb");
+            if (found && art.data) memcpy(start, art.data, 4); else if (found && fseek(f, (long)art.at, SEEK_SET) == 0) CHECK(fread(start, 1, 4, f) == 4);
+            fclose(f); CHECK(found && art.length > 60 && !memcmp(start, "\x89PNG", 4), "%s: %zu", files[i], art.length);
+        }
+        free(words); free(art.data);
+        CHECK(!tags_picture(path, 20, &art) && !art.data);
+        char *data = read_file(path, 4 << 20, &length);
+        for (int k = 0; data && k < 250; ++k) {
+            size_t cut = k % 3 ? length : (size_t)rand() % length, zone = cut < 3000 ? cut : 3000;
+            char *b = malloc(cut + 1);
+            memcpy(b, data, cut);
+            for (int d = rand() % 12; d >= 0 && zone; --d)
+                b[(k % 5 ? 0 : cut - zone) + (size_t)rand() % zone] = (char)(rand() % 2 ? 255 : rand());
+            FILE *f = fopen(p, "wb");
+            if (!f || fwrite(b, 1, cut, f) != cut) exit(2);
+            fclose(f); free(b);
+            tags_read(p, &t); free(tags_lyrics(p)); if (tags_picture(p, 1 << 20, &art)) CHECK(art.length <= 1 << 20 && (art.data || art.at + (int64_t)art.length <= (int64_t)cut)); free(art.data);
+        }
+        free(data);
+    }
+    CHECK(!tags_read("/tidak/ada", &t) && !tags_read("/tmp", &t) && !tags_lyrics("/tidak/ada"));
 }
 
 static void test_store(const char *root)
@@ -91,17 +344,17 @@ static void test_store(const char *root)
     snprintf(dir, sizeof(dir), "%s/simpan", root);
     store_init(dir);
     saved_state s = store_load();
-    CHECK(!s.path[0] && s.volume == 40 && !s.playing);
+    CHECK(!s.path[0] && s.volume == 40 && s.far_volume == 50 && s.eq == -1 && !s.playing);
     strcpy(s.path, "/m/a = b.flac");
-    s.position_ms = 61000, s.playing = true, s.on_lyrics = true, s.volume = 0, s.seek_unit = 2;
-    strcpy(s.lang, "zh-Hans");
+    s.position_ms = 61000, s.playing = true, s.on_lyrics = true, s.volume = 0, s.far_volume = 35, s.eq = 7;
+    strcpy(s.lang, "zh-Hans"), strcpy(s.bluetooth, "AA:BB:CC:DD:EE:FF"), strcpy(s.source_name, "Nama = aneh"), s.shuffle = true, s.repeat = 2, s.source = 3;
     store_save(&s);
     store_set_shift("/m/a = b.flac", -1500);
     store_set_shift("/m/c", 99999);
     store_set_shift("/m/d", 0);
     store_init(dir);
     saved_state t = store_load();
-    CHECK(!strcmp(t.path, s.path) && t.position_ms == 61000 && t.playing && t.on_lyrics && t.volume == 0 && t.seek_unit == 2 && !strcmp(t.lang, "zh-Hans"));
+    CHECK(!strcmp(t.path, s.path) && t.position_ms == 61000 && t.playing && t.on_lyrics && t.volume == 0 && t.far_volume == 35 && t.eq == 7 && !strcmp(t.lang, "zh-Hans") && !strcmp(t.bluetooth, s.bluetooth) && !strcmp(t.source_name, s.source_name) && t.shuffle && t.repeat == 2 && t.source == 3);
     CHECK(store_shift("/m/a = b.flac") == -1500 && store_shift("/m/c") == 10000 && store_shift("/m/d") == 0);
     store_set_shift("/m/c", 0);
     store_init(dir);
@@ -112,11 +365,11 @@ static void test_store(const char *root)
         if (i > 1995) store_set_shift(name, 500); /* file writes are slow, only the end matters */
     }
     CHECK(store_shift("/n/2004") == 500);
-    const char *bad[] = {"", "\n\n==\n=", "lagu=tidak/mutlak\nposisi=-5\nvolume=900\nlompat=77\nputar=ya", "posisi=99999999999999999999", "bahasa=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"};
+    const char *bad[] = {"", "\n\n==\n=", "lagu=tidak/mutlak\nposisi=-5\nvolume=900\nputar=ya", "posisi=99999999999999999999", "bahasa=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"};
     for (size_t i = 0; i < ARRAY_LEN(bad); ++i) {
         put(dir, "terakhir", bad[i]);
         s = store_load();
-        CHECK(!s.path[0] && s.position_ms == 0 && s.volume == 40 && s.seek_unit == 0 && !s.playing && !s.lang[0], "%zu", i);
+        CHECK(!s.path[0] && s.position_ms == 0 && s.volume == 40 && !s.playing && !s.lang[0], "%zu", i);
     }
     put(dir, "geser", "zzz\n123\n1 50000\n\n");
     store_init(dir);
@@ -135,7 +388,7 @@ static void test_library(const char *root)
     snprintf(p, sizeof(p), "%s/B", m), make_dirs(p);
     snprintf(p, sizeof(p), "%s/apps/x", m), make_dirs(p);
     snprintf(p, sizeof(p), "%s/Kosong", m), make_dirs(p);
-    put(m, "b2.flac", "FAKE\nms=200000\ntitle=Dua\nalbum=Alpha\nartist=X\ntrack=2/9\n");
+    put(m, "b2.flac", "FAKE\nms=200000\ntitle=Dua\ngenre=Jazz\nalbum=Alpha\nartist=X\ntrack=2/9\n");
     put(m, "b1.flac", "FAKE\nms=200000\ntitle=Satu\nalbum=alpha\nartist=X\ntrack=1\n");
     put(m, "B/z.mp3", "FAKE\nms=9000\n");
     put(m, "B/rusak.mp3", "ini bukan lagu");
@@ -156,7 +409,7 @@ static void test_library(const char *root)
     snprintf(index, sizeof(index), "%s/indeks", root);
     CHECK(library_save(l, index));
     library *k = library_load(index);
-    CHECK(k && k->track_count == 5 && k->album_count == 2 && !strcmp(k->tracks[1].title, "Dua") && k->tracks[4].duration_ms == 9000);
+    CHECK(k && k->track_count == 5 && k->album_count == 2 && !strcmp(k->tracks[1].title, "Dua") && !strcmp(k->tracks[1].genre, "Jazz") && k->tracks[4].duration_ms == 9000);
     CHECK(library_find(k, l->tracks[3].path) == 3 && library_find(k, "/x") == -1 && library_find(NULL, "/x") == -1);
     snprintf(p, sizeof(p), "%s/b2.flac", m), unlink(p);
     library *n = library_scan(m, k, NULL, &stop);
@@ -188,16 +441,21 @@ static void test_library(const char *root)
     library_free(k);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     char root[] = "/tmp/rimakata-uji-XXXXXX";
-    if (!mkdtemp(root) || !decoder_init())
+    if (!mkdtemp(root))
         return 2;
     test_lrc();
     test_text();
+    test_language();
+    test_tags(root, argc > 1 ? argv[1] : NULL);
     test_store(root);
     test_library(root);
-    decoder_shutdown();
+    test_equalizer();
+    test_stock(root);
+    test_queue();
+    test_lists(root);
     char cmd[100];
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", root);
     if (system(cmd)) return 2;

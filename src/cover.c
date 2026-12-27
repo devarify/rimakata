@@ -1,12 +1,19 @@
 #include "cover.h"
 
+#include <dirent.h>
 #include <math.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 
-#include "decoder.h"
+#include "guard.h"
+#include "jpeg.h"
+#include "tags.h"
 #include "util.h"
 
 /* stb_image declares a GIF loader that is not built; that is only noticed at the end of the file. */
@@ -24,8 +31,7 @@
 #include "stb_image.h"
 #pragma GCC diagnostic pop
 
-#define MAX_FILE (12 << 20)
-#define SLOTS 7
+#define MAX_FILE (64 << 20) /* read piece by piece, so this only limits the time */
 
 /* ---- colours ---- */
 
@@ -72,7 +78,7 @@ static uint32_t readable(double h, double s, double l, double step, uint32_t gro
 
 palette palette_from(const uint8_t *rgb, int pixels, uint64_t seed)
 {
-    double weight[24] = {0}, lights[24] = {0}, count[24] = {0}, total = 0;
+    double weight[24] = {0}, total = 0;
     for (int i = 0; i < pixels; ++i) {
         double r = rgb[i * 3] / 255.0, g = rgb[i * 3 + 1] / 255.0, b = rgb[i * 3 + 2] / 255.0;
         double hi = fmax(r, fmax(g, b)), lo = fmin(r, fmin(g, b)), d = hi - lo, l = (hi + lo) / 2;
@@ -83,8 +89,6 @@ palette palette_from(const uint8_t *rgb, int pixels, uint64_t seed)
         int k = (int)(h * 4) % 24;
         double w = s * (1 - fabs(2 * l - 1));
         weight[k] += w;
-        lights[k] += l;
-        count[k] += 1;
         total += w;
     }
     int best = 0;
@@ -93,68 +97,132 @@ palette palette_from(const uint8_t *rgb, int pixels, uint64_t seed)
             best = k;
     bool grey = pixels == 0 ? false : total < pixels * 0.02;
     double h = pixels == 0 ? (double)(seed % 24) * 15 : best * 15 + 7.5, s = grey ? 0.06 : 1;
-    double l = count[best] > 0 ? lights[best] / count[best] : 0;
     palette p;
-    /* A cover that is mostly one bright, warm colour keeps it as the ground; all others go dark. */
-    if (!grey && pixels && count[best] > pixels * 0.4 && l > 0.45 && l < 0.7 && light(hsl(h, 0.88, 0.57)) > 0.4) {
-        p.ground = hsl(h, 0.88, 0.57);
-        p.ink = readable(h, 0.9, 0.09, -0.01, p.ground, 7);
-        p.dim = readable(h, 0.9, 0.18, -0.01, p.ground, 4.6);
-        p.accent = readable(fmod(h + 330, 360), 0.88, 0.34, -0.01, p.ground, 4.6);
-        if (contrast(p.ink, p.ground) >= 7)
-            return p;
-    }
-    p.ground = hsl(h, 0.62 * s, 0.13);
+    p.ground = hsl(h, 0.55 * s, 0.09);
     p.ink = readable(h, s, 0.95, 0.01, p.ground, 12);
     p.dim = readable(h, 0.42 * s, 0.74, 0.01, p.ground, 5);
     p.accent = readable(h, s, 0.75, 0.01, p.ground, 5);
+    p.wash = readable(h, 0.55 * s, 0.34, -0.01, 0xFFFFFF, 6);
     return p;
 }
 
 /* ---- pictures ---- */
 
-static bool room_for(double bytes)
+static atomic_bool halt; /* closing the app doesn't wait for a picture */
+static bool simple;      /* careful mode: no pictures from the card */
+
+enum { SMALL = 56 }; /* what lists need, kept apart so a long list opens fast */
+
+/* The middle square of a picture as size x size: averaged when it gets smaller, smoothed when it gets larger. */
+static void square(const uint8_t *in, int w, int h, uint8_t *out, int size)
 {
-    char text[2000];
-    size_t n = 0;
-    FILE *f = fopen("/proc/meminfo", "r");
-    if (f) {
-        n = fread(text, 1, sizeof(text) - 1, f);
-        fclose(f);
-    }
-    text[n] = '\0';
-    char *row = strstr(text, "MemAvailable:");
-    return !row || strtod(row + 13, NULL) * 1024 > bytes + (8 << 20);
+    int side = w < h ? w : h, left = (w - side) / 2, top = (h - side) / 2;
+    for (int y = 0; y < size; ++y)
+        for (int x = 0; x < size; ++x, out += 3) {
+            if (side >= size) {
+                int x0 = x * side / size, x1 = (x + 1) * side / size, y0 = y * side / size, y1 = (y + 1) * side / size;
+                uint32_t sum[3] = {0}, area = (uint32_t)((x1 - x0) * (y1 - y0));
+                for (int v = y0; v < y1; ++v)
+                    for (int u = x0; u < x1; ++u)
+                        for (int c = 0; c < 3; ++c)
+                            sum[c] += in[((top + v) * w + left + u) * 3 + c];
+                for (int c = 0; c < 3; ++c)
+                    out[c] = (uint8_t)(sum[c] / area);
+                continue;
+            }
+            int u = (2 * x + 1) * side * 128 / size - 128, v = (2 * y + 1) * side * 128 / size - 128;
+            u = u < 0 ? 0 : u;
+            v = v < 0 ? 0 : v;
+            int x0 = u >> 8, y0 = v >> 8, fx = u & 255, fy = v & 255, x1 = x0 + 1 < side ? x0 + 1 : x0, y1 = y0 + 1 < side ? y0 + 1 : y0;
+            for (int c = 0; c < 3; ++c) {
+#define AT(px, py) in[((top + (py)) * w + left + (px)) * 3 + c]
+                int a = AT(x0, y0) * (256 - fx) + AT(x1, y0) * fx, b = AT(x0, y1) * (256 - fx) + AT(x1, y1) * fx;
+#undef AT
+                out[c] = (uint8_t)((a * (256 - fy) + b * fy) >> 16);
+            }
+        }
 }
 
-/* Cuts the middle square and averages it down to 164 x 164. */
-static bool shrink(const uint8_t *data, size_t length, uint8_t *out)
+/* When memory runs out, the whole Disc stands still, and its watchdog starts it again. So nothing here may come near that:
+ * a picture either needs little, or it needs at most ENOUGH and leaves SPARE for the system. */
+#define ENOUGH (28.0 * (1 << 20))
+#define SPARE (30.0 * (1 << 20))
+
+typedef struct {
+    FILE *f;
+    size_t left;
+} source;
+
+static int source_read(void *user, char *data, int size)
 {
-    int w, h, n;
-    if (length > MAX_FILE || !stbi_info_from_memory(data, (int)length, &w, &h, &n) || w < 8 || h < 8 ||
-        (double)w * h > 16e6 || !room_for((double)w * h * 8))
+    source *s = user;
+    size_t n = fread(data, 1, (size_t)size < s->left ? (size_t)size : s->left, s->f);
+    s->left -= n;
+    return halt ? 0 : (int)n;
+}
+
+static void source_skip(void *user, int n)
+{
+    source *s = user;
+    size_t step = n > 0 && (size_t)n < s->left ? (size_t)n : n > 0 ? s->left : 0;
+    if (fseeko(s->f, n > 0 ? (off_t)step : n, SEEK_CUR) == 0)
+        s->left -= n > 0 ? step : (size_t)n; /* a negative step gives back */
+}
+
+static int source_over(void *user)
+{
+    return ((source *)user)->left == 0 || halt;
+}
+
+/* Any kind of picture, but at full size and all in memory. */
+static uint8_t *read_whole(FILE *f, off_t at, size_t length, int *w, int *h)
+{
+    static const stbi_io_callbacks calls = {source_read, source_skip, source_over};
+    source s = {f, length};
+    int n;
+    if (fseeko(f, at, SEEK_SET) || !stbi_info_from_callbacks(&calls, &s, w, h, &n) || *w < 8 || *h < 8)
+        return NULL;
+    /* Twelve bytes a pixel is what a progressive JPEG takes; a PNG takes up to eight and its file twice. */
+    double bytes = (double)*w * *h * 12 + (double)length * 2;
+    if (bytes > ENOUGH || memory_free() < bytes + SPARE)
+        return NULL;
+    guard_step("cover %d x %d as a whole, %u KB", *w, *h, (unsigned int)(length >> 10));
+    s.left = length;
+    return fseeko(f, at, SEEK_SET) ? NULL : stbi_load_from_callbacks(&calls, &s, w, h, &n, 3);
+}
+
+static bool decode(FILE *f, off_t at, size_t length, uint8_t *out)
+{
+    int w = 0, h = 0, full_w = 0, full_h = 0;
+    uint8_t *image = NULL;
+    if (length < 20 || memory_free() < SPARE / 2)
         return false;
-    uint8_t *image = stbi_load_from_memory(data, (int)length, &w, &h, &n, 3);
-    if (!image)
+    guard_soon("cover of %u KB", (unsigned int)(length >> 10));
+    if (fseeko(f, at, SEEK_SET) == 0)
+        image = jpeg_read(f, length, COVER_FULL, false, &halt, &w, &h, &full_w, &full_h);
+    if (!image && !halt)
+        image = read_whole(f, at, length, &w, &h);
+    if (!image && full_w && !halt && fseeko(f, at, SEEK_SET) == 0) /* a bit soft beats nothing */
+        image = jpeg_read(f, length, COVER_FULL, true, &halt, &w, &h, &full_w, &full_h);
+    if (image)
+        square(image, w, h, out, COVER_FULL);
+    else if (!halt)
+        note("cover left out: %d x %d, %u KB, %.0f MB free", full_w, full_h, (unsigned int)(length >> 10), memory_free() / 1048576);
+    free(image);
+    return image != NULL;
+}
+
+static bool from_song(const char *path, uint8_t *out)
+{
+    tags_place p;
+    if (!tags_picture(path, MAX_FILE, &p))
         return false;
-    int side = w < h ? w : h, left = (w - side) / 2, top = (h - side) / 2;
-    for (int y = 0; y < COVER_BIG; ++y)
-        for (int x = 0; x < COVER_BIG; ++x) {
-            int x0 = x * side / COVER_BIG, x1 = (x + 1) * side / COVER_BIG, y0 = y * side / COVER_BIG, y1 = (y + 1) * side / COVER_BIG;
-            if (x1 <= x0)
-                x1 = x0 + 1;
-            if (y1 <= y0)
-                y1 = y0 + 1;
-            uint32_t sum[3] = {0}, area = (uint32_t)((x1 - x0) * (y1 - y0));
-            for (int v = y0; v < y1; ++v)
-                for (int u = x0; u < x1; ++u)
-                    for (int c = 0; c < 3; ++c)
-                        sum[c] += image[((top + v) * w + left + u) * 3 + c];
-            for (int c = 0; c < 3; ++c)
-                out[(y * COVER_BIG + x) * 3 + c] = (uint8_t)(sum[c] / area);
-        }
-    stbi_image_free(image);
-    return true;
+    FILE *f = p.data ? fmemopen(p.data, p.length, "rb") : fopen(path, "rbe");
+    bool ok = f && decode(f, (off_t)p.at, p.length, out);
+    if (f)
+        fclose(f);
+    free(p.data);
+    return ok;
 }
 
 static bool from_folder(const char *path, uint8_t *out)
@@ -162,92 +230,135 @@ static bool from_folder(const char *path, uint8_t *out)
     static const char *const names[] = {"cover.jpg", "folder.jpg", "Cover.jpg", "Folder.jpg", "front.jpg", "cover.png", "folder.png", "Cover.png", "cover.jpeg"};
     char dir[1024], file[1100];
     path_dir(dir, sizeof(dir), path);
-    for (size_t i = 0; i < ARRAY_LEN(names); ++i) {
+    for (size_t i = 0; i < ARRAY_LEN(names) && !halt; ++i) {
         snprintf(file, sizeof(file), "%s/%s", dir, names[i]);
-        size_t length;
-        char *data = read_file(file, MAX_FILE, &length);
-        bool ok = data && shrink((uint8_t *)data, length, out);
-        free(data);
+        FILE *f = fopen(file, "rbe");
+        off_t length = f && fseeko(f, 0, SEEK_END) == 0 ? ftello(f) : 0;
+        bool ok = length > 0 && length <= MAX_FILE && decode(f, 0, (size_t)length, out);
+        if (f)
+            fclose(f);
         if (ok)
             return true;
     }
     return false;
 }
 
-/* Rings around a lamp, in the album's own colours. */
-static void draw_plain(uint8_t *out, const palette *p, uint64_t seed)
+static int blend(int from, int to, double t)
 {
-    double cx = 40 + (double)(seed >> 8 & 63) * 1.3, cy = 120 + (double)(seed >> 16 & 31);
-    for (int y = 0; y < COVER_BIG; ++y)
-        for (int x = 0; x < COVER_BIG; ++x) {
-            double r = hypot(x - cx, y - cy), band = fmod(r, 22);
-            double a = r < 26 ? 1 : band < 6 ? fmin(1, fmin(band, 6 - band)) : 0;
-            uint32_t back = p->accent, front = r < 26 ? p->ink : p->accent;
+    return (int)(from + (to - from) * t + 0.5);
+}
+
+/* Rings around a lamp, in the album's own colours, for albums without a picture. */
+static void draw_plain(uint8_t *out, int size, const palette *p, uint64_t seed)
+{
+    double cx = 0.24 + (double)(seed >> 8 & 63) * 0.008, cy = 0.73 + (double)(seed >> 16 & 31) * 0.006;
+    for (int y = 0; y < size; ++y)
+        for (int x = 0; x < size; ++x) {
+            double d = hypot((x + 0.5) / size - cx, (y + 0.5) / size - cy) * 164, band = fmod(d, 22);
+            double soft = 164.0 / size, a = d < 26 ? 1 : fmin(1, fmin(band, 6 - band) / soft);
+            uint32_t front = d < 26 ? p->ink : p->accent;
             for (int c = 0; c < 3; ++c) {
-                int b = (int)(((back >> (16 - c * 8)) & 255) * 0.36), f = front >> (16 - c * 8) & 255;
-                out[(y * COVER_BIG + x) * 3 + c] = (uint8_t)(b + (f - b) * a);
+                int b = (int)((p->accent >> (16 - c * 8) & 255) * 0.36);
+                out[(y * size + x) * 3 + c] = (uint8_t)blend(b, (int)(front >> (16 - c * 8) & 255), a < 0 ? 0 : a);
             }
         }
 }
 
-static uint32_t *shape(const uint8_t *rgb, int size, double radius)
+static uint32_t *shape(const uint8_t *rgb, int from, int size, double radius)
 {
-    uint32_t *out = malloc((size_t)(size * size) * 4);
+    uint8_t *small = malloc((size_t)(size * size) * 3);
+    uint32_t *out = small ? malloc((size_t)(size * size) * 4) : NULL;
+    if (out)
+        square(rgb, from, from, small, size);
     for (int y = 0; out && y < size; ++y)
         for (int x = 0; x < size; ++x) {
             double half = size / 2.0, dx = fabs(x + 0.5 - half) - (half - radius), dy = fabs(y + 0.5 - half) - (half - radius);
             double edge = radius - hypot(dx > 0 ? dx : 0, dy > 0 ? dy : 0) + 0.5;
-            uint32_t a = (uint32_t)(255 * (edge < 0 ? 0 : edge > 1 ? 1 : edge));
-            double u = (x + 0.5) * COVER_BIG / size - 0.5, v = (y + 0.5) * COVER_BIG / size - 0.5;
-            int x0 = u < 0 ? 0 : (int)u, y0 = v < 0 ? 0 : (int)v;
-            int x1 = x0 + 1 < COVER_BIG ? x0 + 1 : x0, y1 = y0 + 1 < COVER_BIG ? y0 + 1 : y0;
-            double fx = u < 0 ? 0 : u - x0, fy = v < 0 ? 0 : v - y0;
-            uint32_t pixel = a;
-            for (int c = 0; c < 3; ++c) {
-#define AT(px, py) rgb[((py) * COVER_BIG + (px)) * 3 + c]
-                double t = AT(x0, y0) * (1 - fx) + AT(x1, y0) * fx, b = AT(x0, y1) * (1 - fx) + AT(x1, y1) * fx;
-#undef AT
-                pixel = pixel << 8 | (uint32_t)(t * (1 - fy) + b * fy + 0.5);
-            }
-            out[y * size + x] = pixel;
+            const uint8_t *p = small + (y * size + x) * 3;
+            out[y * size + x] = (uint32_t)(255 * (edge < 0 ? 0 : edge > 1 ? 1 : edge)) << 24 | (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
         }
+    free(small);
     return out;
 }
 
-cover *cover_make(const char *path, uint64_t id, const char *cache_dir)
+static double smooth(double from, double to, double v)
 {
-    enum { BYTES = COVER_BIG * COVER_BIG * 3 };
-    uint8_t *rgb = malloc(BYTES);
+    double t = (v - from) / (to - from);
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    return t * t * (3 - 2 * t);
+}
+
+/* The whole screen: dark at the very top for the arrow, and from the middle down it becomes the ground for the controls. */
+static uint32_t *fade(const uint8_t *rgb, uint32_t ground, bool photo)
+{
+    uint32_t *out = malloc(COVER_FULL * COVER_FULL * 4);
+    for (int y = 0; out && y < COVER_FULL; ++y) {
+        double t = photo ? smooth(125, 208, y) : fmax(0.5 * (1 - smooth(0, 90, y)), smooth(70, 215, y) * 0.97);
+        int k = (int)(t * 256);
+        for (int x = 0; x < COVER_FULL; ++x) {
+            const uint8_t *p = rgb + (y * COVER_FULL + x) * 3;
+            uint32_t v = 255;
+            for (int c = 0; c < 3; ++c)
+                v = v << 8 | (uint32_t)((p[c] * (256 - k) + (int)(ground >> (16 - c * 8) & 255) * k) >> 8);
+            out[y * COVER_FULL + x] = v;
+        }
+    }
+    return out;
+}
+
+static bool cached(const char *dir, uint64_t id, const char *kind, uint8_t *data, size_t length, bool store)
+{
+    char path[700];
+    snprintf(path, sizeof(path), "%s/%016llx.%s", dir, (unsigned long long)id, kind);
+    if (store)
+        return write_file(path, data, length);
+    size_t n = 0;
+    char *old = read_file(path, length, &n);
+    bool ok = old && n == length;
+    if (ok)
+        memcpy(data, old, length);
+    free(old);
+    return ok;
+}
+
+cover *cover_make(const char *path, uint64_t id, const char *cache_dir, bool big)
+{
+    enum { FULL_BYTES = COVER_FULL * COVER_FULL * 3, SMALL_BYTES = SMALL * SMALL * 3 };
+    uint8_t *full = NULL, small[SMALL_BYTES];
     cover *c = calloc(1, sizeof(*c));
-    if (!rgb || !c) {
-        free(rgb);
+    bool have = cached(cache_dir, id, "kecil", small, SMALL_BYTES, false);
+    if (c && (big || !have) && (full = malloc(FULL_BYTES))) {
+        bool ready = cached(cache_dir, id, "besar", full, FULL_BYTES, false);
+        if (!ready) {
+            ready = !simple && (from_song(path, full) || from_folder(path, full));
+            if (ready)
+                cached(cache_dir, id, "besar", full, FULL_BYTES, true);
+        }
+        if (ready && !have) {
+            square(full, COVER_FULL, COVER_FULL, small, SMALL);
+            cached(cache_dir, id, "kecil", small, SMALL_BYTES, true);
+        }
+        have = ready;
+    }
+    if (!c || ((big || !have) && !full)) {
+        free(full);
         free(c);
         return NULL;
     }
-    char cached[700];
-    snprintf(cached, sizeof(cached), "%s/%016llx.rgb", cache_dir, (unsigned long long)id);
-    size_t length = 0;
-    char *old = read_file(cached, BYTES, &length);
-    bool picture = old && length == BYTES;
-    if (picture)
-        memcpy(rgb, old, BYTES);
-    free(old);
-    if (!picture) {
-        uint8_t *data = decoder_picture(path, MAX_FILE, &length);
-        picture = data && shrink(data, length, rgb);
-        free(data);
-        picture = picture || from_folder(path, rgb);
-        if (picture)
-            write_file(cached, rgb, BYTES);
+    c->colors = palette_from(small, have ? SMALL * SMALL : 0, id);
+    if (!have) {
+        draw_plain(small, SMALL, &c->colors, id);
+        if (big)
+            draw_plain(full, COVER_FULL, &c->colors, id);
     }
-    c->colors = palette_from(rgb, picture ? COVER_BIG * COVER_BIG : 0, id);
-    if (!picture)
-        draw_plain(rgb, &c->colors, id);
-    c->big = shape(rgb, COVER_BIG, 18);
-    c->disc = shape(rgb, COVER_DISC, COVER_DISC / 2.0);
-    c->side = shape(rgb, COVER_SIDE, 14);
-    free(rgb);
-    if (!c->big || !c->disc || !c->side) {
+    c->thumb = shape(small, SMALL, COVER_THUMB, 8);
+    c->dot = shape(small, SMALL, COVER_DOT, COVER_DOT / 2.0);
+    if (big) {
+        c->full = fade(full, c->colors.ground, false);
+        c->mid = shape(full, COVER_FULL, COVER_MID, 12);
+    }
+    free(full);
+    if (!c->thumb || !c->dot || (big && (!c->full || !c->mid))) {
         cover_free(c);
         return NULL;
     }
@@ -258,20 +369,25 @@ void cover_free(cover *c)
 {
     if (!c)
         return;
-    free(c->big);
-    free(c->disc);
-    free(c->side);
+    free(c->full);
+    free(c->mid);
+    free(c->thumb);
+    free(c->dot);
     free(c);
 }
 
 /* ---- loading in the background ---- */
 
-static struct {
-    uint64_t id, used;
-    cover *c;
-} slots[SLOTS];
-static cover_job wanted[SLOTS];
-static int wanted_count;
+typedef struct {
+    struct {
+        uint64_t id, used;
+        cover *c;
+    } slots[SMALL_COVERS + 2];
+    int room;
+    cover_job wanted[SMALL_COVERS];
+    int count;
+} pool;
+static pool pools[2]; /* small, big */
 static uint64_t turn;
 static char cache[600];
 static bool quit, running;
@@ -280,46 +396,73 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t wake = PTHREAD_COND_INITIALIZER;
 static void (*notify)(void);
 
-static int slot_of(uint64_t id)
+static int slot_of(const pool *p, uint64_t id)
 {
-    for (int i = 0; i < SLOTS; ++i)
-        if (slots[i].c && slots[i].id == id)
+    for (int i = 0; i < p->room; ++i)
+        if (p->slots[i].c && p->slots[i].id == id)
             return i;
     return -1;
+}
+
+static int next_job(const pool *p)
+{
+    for (int i = 0; i < p->count; ++i)
+        if (p->wanted[i].id && slot_of(p, p->wanted[i].id) < 0)
+            return i;
+    return -1;
+}
+
+/* Pictures of older versions had other sizes. */
+static void clear_old(void)
+{
+    DIR *d = opendir(cache);
+    struct dirent *e;
+    while (d && (e = readdir(d)))
+        if (strlen(e->d_name) == 20 && has_ext(e->d_name, "rgb")) {
+            char path[900];
+            snprintf(path, sizeof(path), "%s/%s", cache, e->d_name);
+            unlink(path);
+        }
+    if (d)
+        closedir(d);
 }
 
 static void *run(void *unused)
 {
     (void)unused;
+    if (setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 10)) /* pictures wait, the finger doesn't */
+        note("covers run at normal priority");
+    clear_old();
     pthread_mutex_lock(&lock);
     while (!quit) {
-        int next = -1;
-        for (int i = 0; i < wanted_count && next < 0; ++i)
-            if (wanted[i].id && slot_of(wanted[i].id) < 0)
-                next = i;
+        pool *p = &pools[1];
+        /* The first big one is on the screen now; the other big ones can wait for the list. */
+        int next = next_job(p);
+        if (next != 0 && next_job(&pools[0]) >= 0)
+            next = next_job(p = &pools[0]);
         if (next < 0) {
             pthread_cond_wait(&wake, &lock);
             continue;
         }
-        cover_job job = wanted[next];
+        cover_job job = p->wanted[next];
         pthread_mutex_unlock(&lock);
-        cover *c = cover_make(job.path, job.id, cache);
+        cover *c = cover_make(job.path, job.id, cache, p == &pools[1]);
         pthread_mutex_lock(&lock);
         int empty = -1;
-        for (int i = 0; i < SLOTS; ++i)
-            if (!slots[i].c)
+        for (int i = 0; i < p->room; ++i)
+            if (!p->slots[i].c)
                 empty = i;
         bool still = false;
-        for (int i = 0; i < wanted_count; ++i)
-            if (wanted[i].id == job.id) {
+        for (int i = 0; i < p->count; ++i)
+            if (p->wanted[i].id == job.id) {
                 still = true;
                 if (!c)
-                    wanted[i].id = 0; /* out of memory: don't try for ever */
+                    p->wanted[i].id = 0; /* out of memory: don't try for ever */
             }
         if (c && still && empty >= 0) {
-            slots[empty].id = job.id;
-            slots[empty].used = ++turn;
-            slots[empty].c = c;
+            p->slots[empty].id = job.id;
+            p->slots[empty].used = ++turn;
+            p->slots[empty].c = c;
             pthread_mutex_unlock(&lock);
             if (notify)
                 notify();
@@ -331,13 +474,16 @@ static void *run(void *unused)
     return NULL;
 }
 
-bool covers_start(const char *cache_dir, void (*changed)(void))
+bool covers_start(const char *cache_dir, bool careful, void (*changed)(void))
 {
+    simple = careful;
     snprintf(cache, sizeof(cache), "%s", cache_dir);
     make_dirs(cache_dir);
     notify = changed;
-    quit = false;
-    wanted_count = 0;
+    quit = halt = false;
+    pools[0].room = SMALL_COVERS + 2;
+    pools[1].room = BIG_COVERS;
+    pools[0].count = pools[1].count = 0;
     running = pthread_create(&thread, NULL, run, NULL) == 0;
     return running;
 }
@@ -346,62 +492,75 @@ void covers_stop(void)
 {
     if (!running)
         return;
+    halt = true;
     pthread_mutex_lock(&lock);
     quit = true;
     pthread_cond_signal(&wake);
     pthread_mutex_unlock(&lock);
     pthread_join(thread, NULL);
-    running = false;
-    for (int i = 0; i < SLOTS; ++i) {
-        cover_free(slots[i].c);
-        slots[i].c = NULL;
-    }
+    running = halt = false;
+    for (int k = 0; k < 2; ++k)
+        for (int i = 0; i < pools[k].room; ++i) {
+            cover_free(pools[k].slots[i].c);
+            pools[k].slots[i].c = NULL;
+        }
 }
 
-void covers_want(const cover_job *jobs, int count)
+void covers_want(bool big, const cover_job *jobs, int count)
 {
+    pool *p = &pools[big];
+    int most = big ? BIG_COVERS : SMALL_COVERS;
     pthread_mutex_lock(&lock);
-    wanted_count = 0;
-    for (int i = 0; i < count && wanted_count < SLOTS; ++i) {
+    p->count = 0;
+    for (int i = 0; i < count && p->count < most; ++i) {
         bool twice = false;
-        for (int k = 0; k < wanted_count; ++k)
-            twice |= wanted[k].id == jobs[i].id;
+        for (int k = 0; k < p->count; ++k)
+            twice |= p->wanted[k].id == jobs[i].id;
         if (jobs[i].id && !twice)
-            wanted[wanted_count++] = jobs[i];
+            p->wanted[p->count++] = jobs[i];
     }
     int missing = 0, empty = 0;
-    for (int i = 0; i < wanted_count; ++i) {
-        int s = slot_of(wanted[i].id);
+    for (int i = 0; i < p->count; ++i) {
+        int s = slot_of(p, p->wanted[i].id);
         if (s >= 0)
-            slots[s].used = ++turn;
+            p->slots[s].used = ++turn;
         else
             ++missing;
     }
-    for (int i = 0; i < SLOTS; ++i)
-        empty += !slots[i].c;
+    for (int i = 0; i < p->room; ++i)
+        empty += !p->slots[i].c;
     for (; empty < missing; ++empty) {
         int oldest = -1;
-        for (int i = 0; i < SLOTS; ++i) {
+        for (int i = 0; i < p->room; ++i) {
             bool keep = false;
-            for (int k = 0; k < wanted_count; ++k)
-                keep |= wanted[k].id == slots[i].id;
-            if (slots[i].c && !keep && (oldest < 0 || slots[i].used < slots[oldest].used))
+            for (int k = 0; k < p->count; ++k)
+                keep |= p->wanted[k].id == p->slots[i].id;
+            if (p->slots[i].c && !keep && (oldest < 0 || p->slots[i].used < p->slots[oldest].used))
                 oldest = i;
         }
         if (oldest < 0)
             break;
-        cover_free(slots[oldest].c);
-        slots[oldest].c = NULL;
+        cover_free(p->slots[oldest].c);
+        p->slots[oldest].c = NULL;
     }
     pthread_cond_signal(&wake);
     pthread_mutex_unlock(&lock);
 }
 
-const cover *covers_get(uint64_t id)
+uint32_t *cover_photo(uint64_t id, uint32_t ground)
+{
+    enum { BYTES = COVER_FULL * COVER_FULL * 3 };
+    uint8_t *full = malloc(BYTES);
+    uint32_t *out = full && cached(cache, id, "besar", full, BYTES, false) ? fade(full, ground, true) : NULL;
+    free(full);
+    return out;
+}
+
+const cover *covers_get(bool big, uint64_t id)
 {
     pthread_mutex_lock(&lock);
-    int s = id ? slot_of(id) : -1;
-    const cover *c = s < 0 ? NULL : slots[s].c;
+    int s = id ? slot_of(&pools[big], id) : -1;
+    const cover *c = s < 0 ? NULL : pools[big].slots[s].c;
     pthread_mutex_unlock(&lock);
     return c;
 }

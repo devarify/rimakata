@@ -1,137 +1,90 @@
-/* Stand-in for /usr/lib/libfiio_decoder.so. A "song" is a text file:
- *   FAKE rate=48000 ms=200000 title=... artist=... album=... track=1 broken=1 cut=5000
- * one field per line. Each sample holds its own frame number, so tests can prove nothing is lost or repeated. */
+/* Stand-in for /usr/lib/libfiio_decoder.so, as strict as the real one turned out to be: one song at a time, started
+ * and shut down for each song, from one thread, and a "Simple" call that tells nothing. A "song" holds the text
+ *   FAKE rate=48000 ms=200000 broken=1 cut=5000 channels=1 norate=1 flaky=1 start=1 pairs=1
+ * one field per line, usually behind a real FLAC header (see fake_song.h).
+ * Each sample holds its own frame number, so tests can prove nothing is lost or repeated. */
 #define MAKE_NEW_FIIO_DECODER
 #include "fiio_decoder.h"
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
-typedef struct {
-    long rate, ms, broken, cut, bits, gain, channels, seekable;
-    char text[8][300];
-    char lyrics[4000], cover[600];
-} song;
-static const char *const names[] = {"title", "artist", "album", "style", "album_artist", "date", "disc", "track"};
+#define RULE(x) do { if (!(x)) { fprintf(stderr, "decoder rule broken: %s (%s)\n", #x, __func__); abort(); } } while (0)
+typedef struct { long rate, ms, broken, cut, gain, channels, norate, flaky, start, pairs; } song;
 
 static int load(const char *path, song *s)
 {
-    memset(s, 0, sizeof(*s));
-    s->rate = 48000;
-    s->channels = 2;
-    s->bits = 1000;
-    s->seekable = 1;
-    FILE *f = fopen(path, "r");
-    char row[4100];
-    if (!f)
-        return -1;
-    if (!fgets(row, sizeof(row), f) || strncmp(row, "FAKE", 4)) {
-        fclose(f);
-        return -1;
-    }
-    while (fgets(row, sizeof(row), f)) {
-        row[strcspn(row, "\n")] = 0;
-        char *v = strchr(row, '=');
-        if (!v)
-            continue;
-        *v++ = 0;
-        long n = atol(v);
-        if (!strcmp(row, "rate")) s->rate = n;
-        if (!strcmp(row, "ms")) s->ms = n;
-        if (!strcmp(row, "broken")) s->broken = n;
-        if (!strcmp(row, "cut")) s->cut = n;
-        if (!strcmp(row, "channels")) s->channels = n;
-        if (!strcmp(row, "gain")) s->gain = n;
-        if (!strcmp(row, "cover")) snprintf(s->cover, sizeof(s->cover), "%s", v);
-        if (!strcmp(row, "lyrics"))
-            for (size_t i = 0; v[i] && i < sizeof(s->lyrics) - 1; ++i) s->lyrics[i] = v[i] == '|' ? '\n' : v[i];
-        for (int i = 0; i < 8; ++i)
-            if (!strcmp(row, names[i])) snprintf(s->text[i], sizeof(s->text[i]), "%s", v);
-    }
+    *s = (song){.rate = 48000, .channels = 2};
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+    static char data[2 << 20];
+    size_t n = fread(data, 1, sizeof(data) - 1, f);
     fclose(f);
+    data[n] = 0;
+    char *row = memmem(data, n, "FAKE\n", 5);
+    if (!row) return -1;
+    struct { const char *name; long *value; } fields[] = {{"rate", &s->rate}, {"ms", &s->ms}, {"broken", &s->broken}, {"cut", &s->cut}, {"gain", &s->gain},
+        {"channels", &s->channels}, {"norate", &s->norate}, {"flaky", &s->flaky}, {"start", &s->start}, {"pairs", &s->pairs}};
+    while ((row = strchr(row, '\n')) && *++row)
+        for (size_t i = 0; i < sizeof(fields) / sizeof(*fields); ++i) {
+            size_t k = strlen(fields[i].name);
+            if (!strncmp(row, fields[i].name, k) && row[k] == '=') *fields[i].value = atol(row + k + 1);
+        }
     return s->broken ? -1 : 0;
 }
 
-static struct { int used; song s; long long at, end; } open_songs[16];
+static int started, playing, sought, opens;
+static pthread_t owner;
+static song s;
+static long long at, end;
+#define MINE RULE(started && pthread_equal(owner, pthread_self()))
 
-void wzInitAllFileHandle(void) {}
-void WzCloseAllFileHandle(void) {}
+void wzInitAllFileHandle(void) { RULE(!started); started = 1; owner = pthread_self(); }
+void WzCloseAllFileHandle(void) { MINE; RULE(!playing); started = 0; }
 
-static int info(char *path, struct MediaInfo **out, int full)
+int GetAudioMediaInfoSimple(char *p, struct MediaInfo **m) { (void)p; *m = calloc(1, sizeof(**m)); return 1; }
+int GetAudioMediaInfo(char *path, struct MediaInfo **out)
 {
-    song s;
-    if (load(path, &s))
-        return -1;
+    MINE; RULE(!playing);
+    song t;
+    if (load(path, &t)) return -1;
     struct MediaInfo *m = calloc(1, sizeof(*m));
-    m->sampleRate = (int)s.rate;
-    m->channels = (int)s.channels;
+    m->sampleRate = t.norate ? 0 : (int)t.rate;
+    m->channels = t.norate ? 0 : (int)t.channels;
     m->bit_per_sample = 16;
-    const char *unit = getenv("FAKE_DURATION");
-    m->duration = (int)(unit && !strcmp(unit, "ms") ? s.ms : s.ms / 1000);
-    char **t[] = {&m->title, &m->artist, &m->album, &m->style, &m->album_artist, &m->data, &m->disc, &m->track};
-    for (int i = 0; i < 8; ++i)
-        *t[i] = s.text[i][0] ? strdup(s.text[i]) : NULL;
-    m->replaygain_track_gain = (float)s.gain;
-    if (full && s.lyrics[0]) {
-        m->lrc = strdup(s.lyrics);
-        m->lrc_size = (long)strlen(s.lyrics) + 1;
-    }
+    m->duration = (int)t.ms;
+    m->title = strdup("x");
+    m->replaygain_track_gain = (float)t.gain;
     *out = m;
     return 1;
 }
-int GetAudioMediaInfo(char *p, struct MediaInfo **m) { return info(p, m, 1); }
-int GetAudioMediaInfoSimple(char *p, struct MediaInfo **m) { return info(p, m, 0); }
-
 int AudioCodecOpen(char *path, char *mode, char *suffix, int target)
 {
-    (void)mode; (void)suffix; (void)target;
-    for (int i = 0; i < 16; ++i)
-        if (!open_songs[i].used) {
-            if (load(path, &open_songs[i].s))
-                return -1;
-            open_songs[i].used = 1;
-            open_songs[i].at = 0;
-            long ms = open_songs[i].s.cut ? open_songs[i].s.cut : open_songs[i].s.ms;
-            open_songs[i].end = (long long)ms * open_songs[i].s.rate / 1000;
-            return i;
-        }
-    return -1;
+    MINE; RULE(!playing && !mode && !suffix && !target);
+    if (load(path, &s)) return -1;
+    playing = 1; at = 0; sought = 0; ++opens;
+    end = (long long)(s.cut ? s.cut : s.ms) * s.rate / 1000;
+    return 0;
 }
-int AudioCodecClose(int h) { if (h < 0 || h > 15 || !open_songs[h].used) abort(); open_songs[h].used = 0; return 0; }
+int AudioCodecClose(int h) { MINE; RULE(h == 0 && playing); playing = 0; return 0; }
 int AudioCodecSeek(int h, double p)
 {
-    if (h < 0 || h > 15 || !open_songs[h].used) abort();
-    const char *unit = getenv("FAKE_SEEK");
-    if (unit && !strcmp(unit, "none")) return -1;
-    double s = unit && !strcmp(unit, "ms") ? p / 1000 : p;
-    open_songs[h].at = (long long)(s * open_songs[h].s.rate + 0.5);
-    if (open_songs[h].at > open_songs[h].end) open_songs[h].at = open_songs[h].end;
+    MINE; RULE(h == 0 && playing);
+    at = (long long)(p / 1000 * (double)s.rate + 0.5);
+    if (at > end) at = end;
+    sought = 1;
     return 0;
 }
 int AudioCodecRead(int h, char *buffer, int size)
 {
-    if (h < 0 || h > 15 || !open_songs[h].used) abort();
+    MINE; RULE(h == 0 && playing && size <= 4096);
     static int hiccup;
     if (++hiccup % 37 == 0) return 0;
-    int n = size / 8, *o = (int *)buffer;
-    if (open_songs[h].at >= open_songs[h].end) return -1;
-    if (n > open_songs[h].end - open_songs[h].at) n = (int)(open_songs[h].end - open_songs[h].at);
-    for (int i = 0; i < n; ++i, ++open_songs[h].at) o[i * 2] = o[i * 2 + 1] = (int)open_songs[h].at;
-    return n * 8;
-}
-int AudioCodecGetPicBytesNew(char *path, char **buf, int max)
-{
-    song s;
-    if (load(path, &s) || !s.cover[0]) return 0;
-    FILE *f = fopen(s.cover, "rb");
-    if (!f) return 0;
-    struct stat st;
-    fstat(fileno(f), &st);
-    if (st.st_size > max) { fclose(f); return 0; }
-    *buf = malloc((size_t)st.st_size + 1);
-    int n = (int)fread(*buf, 1, (size_t)st.st_size, f);
-    fclose(f);
-    return n;
+    if ((s.flaky && opens % 2) || (s.start && sought && at == 0) || at >= end) return -1;
+    int one = s.channels == 1 && !s.pairs, n = size / (one ? 4 : 8), *o = (int *)buffer;
+    if (n > end - at) n = (int)(end - at);
+    for (int i = 0; i < n; ++i, ++at) { if (one) o[i] = (int)at; else o[i * 2] = o[i * 2 + 1] = (int)at; }
+    return n * (one ? 4 : 8);
 }

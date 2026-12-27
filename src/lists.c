@@ -1,0 +1,427 @@
+#include "lists.h"
+
+#include <dirent.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <unistd.h>
+
+#include "util.h"
+
+#define MAX_SONGS 20000
+#define MAX_FILE (4 << 20)
+#define LIKES "Disukai.m3u8"
+
+typedef struct {
+    char **rows;
+    int count;
+} rows;
+
+static struct {
+    char *path, *name;
+    bool ours, stock;
+    int size;
+} *lists;
+static int list_count;
+static rows likes;
+static char folder[600], root[600], stock[600], memory[600];
+
+/* ---- files ---- */
+
+static void rows_free(rows *r)
+{
+    for (int i = 0; i < r->count; ++i)
+        free(r->rows[i]);
+    free(r->rows);
+    *r = (rows){0};
+}
+
+static bool rows_add(rows *r, const char *text)
+{
+    if (r->count >= MAX_SONGS)
+        return false;
+    if (r->count % 64 == 0) {
+        char **more = realloc(r->rows, sizeof(char *) * (size_t)(r->count + 64));
+        if (!more)
+            return false;
+        r->rows = more;
+    }
+    return (r->rows[r->count] = text_dup(text)) && ++r->count;
+}
+
+/* Joins folder and name, and takes out "." and "..". */
+static void tidy(char *out, size_t size, const char *dir, const char *name)
+{
+    char all[2100];
+    snprintf(all, sizeof(all), "%s/%s", *name == '/' ? "" : dir, name);
+    size_t n = 0;
+    out[0] = '\0';
+    for (char *next = NULL, *part = strtok_r(all, "/", &next); part; part = strtok_r(NULL, "/", &next)) {
+        if (!strcmp(part, "."))
+            continue;
+        if (!strcmp(part, "..")) {
+            while (n && out[--n] != '/')
+                ;
+            out[n] = '\0';
+        } else
+            n += (size_t)snprintf(out + n, size - n, "/%s", part);
+        if (n >= size) {
+            out[0] = '\0';
+            return;
+        }
+    }
+}
+
+/* Songs as full paths. A path from another computer ("E:\Music\a.flac") is taken from the card's root. */
+static rows load(const char *file)
+{
+    rows r = {0};
+    char *data = read_file(file, MAX_FILE, NULL), *next = NULL, dir[1024];
+    path_dir(dir, sizeof(dir), file);
+    char *text = data && !strncmp(data, "\xEF\xBB\xBF", 3) ? data + 3 : data;
+    for (char *row = text ? strtok_r(text, "\r\n", &next) : NULL; row; row = strtok_r(NULL, "\r\n", &next)) {
+        while (*row == ' ')
+            ++row;
+        if (!*row || *row == '#')
+            continue;
+        for (char *c = row; *c; ++c)
+            if (*c == '\\')
+                *c = '/';
+        char path[1024];
+        if (((row[0] | 32) >= 'a' && (row[0] | 32) <= 'z') && row[1] == ':')
+            tidy(path, sizeof(path), root, row + 2 + (row[2] == '/'));
+        else
+            tidy(path, sizeof(path), dir, row);
+        if (*path)
+            rows_add(&r, path);
+    }
+    free(data);
+    return r;
+}
+
+/* Written relative to the file, so it also works in a computer's card reader. */
+static bool save(const char *file, const rows *r)
+{
+    char *data = NULL, up[100] = "", dir[1024];
+    size_t length = 0, base = strlen(root);
+    path_dir(dir, sizeof(dir), file);
+    bool inside = base > 1 && !strncmp(dir, root, base) && (dir[base] == '/' || !dir[base]);
+    for (const char *p = dir + base; inside && *p; ++p)
+        if (*p == '/' && strlen(up) + 4 < sizeof(up))
+            strcat(up, "../");
+    FILE *f = open_memstream(&data, &length);
+    if (!f)
+        return false;
+    fputs("#EXTM3U\n", f);
+    for (int i = 0; i < r->count; ++i) {
+        bool near = inside && !strncmp(r->rows[i], root, base) && r->rows[i][base] == '/';
+        fprintf(f, "%s%s\n", near ? up : "", near ? r->rows[i] + base + 1 : r->rows[i]);
+    }
+    bool ok = fclose(f) == 0 && make_dirs(dir) && write_file(file, data, length);
+    free(data);
+    return ok;
+}
+
+/* ---- songs in the library ---- */
+
+static const library *order_of;
+static int compare_order(const void *a, const void *b)
+{
+    return strcasecmp(order_of->tracks[*(const int *)a].path, order_of->tracks[*(const int *)b].path);
+}
+
+/* The card doesn't care about capitals, so neither does this. place, when wanted: the row each song came from. */
+static int *match(const rows *r, const library *lib, int *count, int **place)
+{
+    *count = 0;
+    int n = lib ? lib->track_count : 0;
+    int *order = malloc(sizeof(int) * (size_t)(n + 1)), *out = malloc(sizeof(int) * (size_t)(r->count + 1));
+    if (place)
+        *place = malloc(sizeof(int) * (size_t)(r->count + 1));
+    if (order && out && (!place || *place)) {
+        for (int i = 0; i < n; ++i)
+            order[i] = i;
+        order_of = lib;
+        if (n)
+            qsort(order, (size_t)n, sizeof(int), compare_order);
+        for (int i = 0; i < r->count; ++i) {
+            int low = 0, high = n;
+            while (low < high) {
+                int mid = (low + high) / 2;
+                if (strcasecmp(lib->tracks[order[mid]].path, r->rows[i]) < 0)
+                    low = mid + 1;
+                else
+                    high = mid;
+            }
+            if (low < n && !strcasecmp(lib->tracks[order[low]].path, r->rows[i])) {
+                if (place)
+                    (*place)[*count] = i;
+                out[(*count)++] = order[low];
+            }
+        }
+    }
+    free(order);
+    return out;
+}
+
+/* ---- lists ---- */
+
+static void add_list(const char *path, bool ours, bool from_disc)
+{
+    void *more = realloc(lists, sizeof(*lists) * (size_t)(list_count + 1));
+    if (!more)
+        return;
+    lists = more;
+    char stem[1024], name[200];
+    path_stem(stem, sizeof(stem), path);
+    text_clean(name, sizeof(name), path_name(stem));
+    lists[list_count].path = text_dup(path);
+    lists[list_count].name = text_dup(name);
+    lists[list_count].ours = ours;
+    lists[list_count].stock = from_disc;
+    lists[list_count].size = 0;
+    if (lists[list_count].path && lists[list_count].name)
+        ++list_count;
+}
+
+static int compare_list(const void *a, const void *b)
+{
+    const typeof(*lists) *x = a, *y = b;
+    return x->ours != y->ours ? y->ours - x->ours : library_compare_names(x->name, y->name);
+}
+
+static void forget_lists(void)
+{
+    while (list_count) {
+        --list_count;
+        free(lists[list_count].path);
+        free(lists[list_count].name);
+    }
+    free(lists);
+    lists = NULL;
+}
+
+/* New favourites of the Disc's own player become favourites here, once. */
+static void take_over_likes(void)
+{
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/" LIKES, stock);
+    rows theirs = load(path), seen = load(memory);
+    bool fresh = false, more = false;
+    for (int i = 0; i < theirs.count; ++i) {
+        bool known = false;
+        for (int k = 0; k < seen.count && !known; ++k)
+            known = !strcasecmp(seen.rows[k], theirs.rows[i]);
+        if (known || !rows_add(&seen, theirs.rows[i]))
+            continue;
+        fresh = true;
+        if (!likes_has(theirs.rows[i]))
+            more |= rows_add(&likes, theirs.rows[i]);
+    }
+    snprintf(path, sizeof(path), "%s/" LIKES, folder);
+    if (fresh && (!more || save(path, &likes)))
+        save(memory, &seen);
+    rows_free(&theirs);
+    rows_free(&seen);
+}
+
+static void add_folder(const char *dir, bool ours)
+{
+    DIR *d = opendir(dir);
+    struct dirent *e;
+    while (d && (e = readdir(d)) && list_count < 200)
+        if (e->d_name[0] != '.' && has_ext(e->d_name, "m3u8") && strcmp(e->d_name, LIKES)) {
+            char path[1024];
+            snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
+            add_list(path, ours, !ours);
+        }
+    if (d)
+        closedir(d);
+}
+
+void lists_init(const char *dir, const char *music_root, const char *disc, const char *seen)
+{
+    snprintf(stock, sizeof(stock), "%s", disc);
+    snprintf(memory, sizeof(memory), "%s", seen);
+    snprintf(folder, sizeof(folder), "%s", dir);
+    snprintf(root, sizeof(root), "%s", music_root);
+    lists_refresh(NULL);
+}
+
+void lists_free(void)
+{
+    forget_lists();
+    rows_free(&likes);
+}
+
+void lists_refresh(const library *lib)
+{
+    forget_lists();
+    rows_free(&likes);
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/" LIKES, folder);
+    likes = load(path);
+    take_over_likes();
+    add_folder(folder, true);
+    add_folder(stock, false);
+    for (int i = 0; lib && i < lib->list_count; ++i)
+        add_list(lib->lists[i], false, false);
+    if (list_count)
+        qsort(lists, (size_t)list_count, sizeof(*lists), compare_list);
+    for (int i = 0; lib && i < list_count; ++i)
+        free(lists_tracks(i, lib, &lists[i].size));
+}
+
+int lists_count(void) { return list_count; }
+const char *lists_name(int i) { return i >= 0 && i < list_count ? lists[i].name : ""; }
+bool lists_ours(int i) { return i >= 0 && i < list_count && lists[i].ours; }
+bool lists_from_disc(int i) { return i >= 0 && i < list_count && lists[i].stock; }
+int lists_size(int i) { return i >= 0 && i < list_count ? lists[i].size : 0; }
+
+int lists_find(const char *name)
+{
+    for (int i = 0; i < list_count; ++i)
+        if (!strcasecmp(lists[i].name, name))
+            return i;
+    return -1;
+}
+
+int *lists_tracks(int i, const library *lib, int *count)
+{
+    *count = 0;
+    if (i < 0 || i >= list_count)
+        return NULL;
+    rows r = load(lists[i].path);
+    int *out = match(&r, lib, count, NULL);
+    rows_free(&r);
+    lists[i].size = *count;
+    return out;
+}
+
+int lists_create(const char *wish)
+{
+    char name[80], path[1024], stem[80];
+    int n = 0;
+    /* What a FAT card can't have in a file name becomes a space. */
+    for (; *wish && n < 60; ++wish)
+        stem[n++] = strchr("\\/:*?\"<>|", *wish) || (unsigned char)*wish < 32 ? ' ' : *wish;
+    while (n && (stem[n - 1] == ' ' || stem[n - 1] == '.'))
+        --n;
+    stem[n] = '\0';
+    const char *start = stem + strspn(stem, " .");
+    for (int k = *start ? 0 : 1; k < 1000; ++k) {
+        if (!*start)
+            snprintf(name, sizeof(name), "Playlist %d", k);
+        else if (k)
+            snprintf(name, sizeof(name), "%s %d", start, k + 1);
+        else
+            snprintf(name, sizeof(name), "%s", start);
+        snprintf(path, sizeof(path), "%s/%s.m3u8", folder, name);
+        if (lists_find(name) < 0 && !file_exists(path) && strcasecmp(name, "Disukai")) {
+            rows none = {0};
+            if (!save(path, &none))
+                return -1;
+            add_list(path, true, false);
+            qsort(lists, (size_t)list_count, sizeof(*lists), compare_list);
+            return lists_find(name);
+        }
+    }
+    return -1;
+}
+
+bool lists_add(int i, const char *song)
+{
+    if (!lists_ours(i))
+        return false;
+    rows r = load(lists[i].path);
+    bool ok = rows_add(&r, song) && save(lists[i].path, &r);
+    lists[i].size += ok;
+    rows_free(&r);
+    return ok;
+}
+
+bool lists_remove(int i, const library *lib, int place)
+{
+    if (!lists_ours(i))
+        return false;
+    rows r = load(lists[i].path);
+    int count, *row = NULL, *found = match(&r, lib, &count, &row);
+    bool ok = found && row && place >= 0 && place < count;
+    if (ok) {
+        int k = row[place];
+        free(r.rows[k]);
+        memmove(r.rows + k, r.rows + k + 1, sizeof(char *) * (size_t)(--r.count - k));
+        ok = save(lists[i].path, &r);
+        lists[i].size -= ok;
+    }
+    free(found);
+    free(row);
+    rows_free(&r);
+    return ok;
+}
+
+bool lists_delete(int i)
+{
+    if (!lists_ours(i) || unlink(lists[i].path))
+        return false;
+    free(lists[i].path);
+    free(lists[i].name);
+    memmove(lists + i, lists + i + 1, sizeof(*lists) * (size_t)(--list_count - i));
+    return true;
+}
+
+/* ---- favourites ---- */
+
+static int like_place(const char *song)
+{
+    for (int i = likes.count - 1; i >= 0; --i)
+        if (!strcasecmp(likes.rows[i], song))
+            return i;
+    return -1;
+}
+
+bool likes_has(const char *song)
+{
+    return like_place(song) >= 0;
+}
+
+bool likes_toggle(const char *song)
+{
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/" LIKES, folder);
+    int k = like_place(song);
+    if (k < 0) {
+        if (!rows_add(&likes, song))
+            return false;
+        if (save(path, &likes))
+            return true;
+        free(likes.rows[--likes.count]);
+        return false;
+    }
+    char *gone = likes.rows[k];
+    memmove(likes.rows + k, likes.rows + k + 1, sizeof(char *) * (size_t)(--likes.count - k));
+    if (save(path, &likes)) {
+        free(gone);
+        return false;
+    }
+    memmove(likes.rows + k + 1, likes.rows + k, sizeof(char *) * (size_t)(likes.count++ - k));
+    likes.rows[k] = gone;
+    return true;
+}
+
+int *likes_tracks(const library *lib, int *count)
+{
+    int *out = match(&likes, lib, count, NULL);
+    for (int i = 0; out && i < *count / 2; ++i) {
+        int t = out[i];
+        out[i] = out[*count - 1 - i];
+        out[*count - 1 - i] = t;
+    }
+    return out;
+}
+
+int likes_count(void)
+{
+    return likes.count;
+}

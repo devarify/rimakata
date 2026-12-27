@@ -1,18 +1,46 @@
 #include "audio_out.h"
 
 #include <asoundlib.h>
+#include <dlfcn.h>
+#include <errno.h>
+#include <math.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "disc_hw.h"
+#include "guard.h"
+#include "util.h"
 
 static disc_hw_audio *dac;
 static struct pcm *pcm;
-static unsigned int dac_rate, pcm_rate, buffer_frames;
-static bool asleep;
-static int volume = 40;
+static unsigned int pcm_rate, buffer_frames, start_frames;
+static uint64_t sent, began; /* frames since the PCM was opened; when it started to play */
+static bool asleep, told;
+static atomic_int volume = 40, applied = -1, far_volume = 50;
+static bool far_told;
+static double far_peak; /* the loudest sent to the headphones since they were opened, for the trace */
+static ao_tuning tuning = {0, -1, -1};
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* Bluetooth goes through the firmware's alsa-lib and its BlueALSA plug-in. The SDK has no header for it, and it is only
+ * loaded when somebody wears such headphones. */
+const char *ao_alsa_library = "libasound.so.2";
+static struct {
+    void *library;
+    int (*open)(void **pcm, const char *name, int stream, int mode);
+    int (*set_params)(void *pcm, int format, int access, unsigned int channels, unsigned int rate, int resample, unsigned int latency_us);
+    long (*writei)(void *pcm, const void *frames, unsigned long count);
+    int (*delay)(void *pcm, long *frames);
+    int (*drop)(void *pcm);
+    int (*close)(void *pcm);
+} alsa;
+static void *remote; /* open instead of pcm */
+static pthread_mutex_t route_lock = PTHREAD_MUTEX_INITIALIZER;
+static char route[18];
+static bool route_changed;
 
 /* DAC attenuation code, larger is quieter. 0% is silent; the steps follow the SDK example. */
 static unsigned int attenuation(int percent)
@@ -30,55 +58,117 @@ static unsigned int attenuation(int percent)
 
 static int apply_volume(void)
 {
-    unsigned int code = attenuation(volume);
-    return disc_hw_audio_set_attenuation(dac, code, code);
+    int percent = volume;
+    unsigned int code = attenuation(percent), left = code, right = code;
+    /* As the Disc does it: only the other side gets quieter. */
+    if (tuning.balance > 0)
+        left += (unsigned int)tuning.balance;
+    else
+        right += (unsigned int)-tuning.balance;
+    applied = percent;
+    return disc_hw_audio_set_attenuation(dac, left > 255 ? 255 : left, right > 255 ? 255 : right);
 }
 
 void ao_set_volume(int percent)
 {
-    pthread_mutex_lock(&lock);
     volume = percent;
+    /* Bluetooth can hold the lock for a while; ao_open looks at the volume again when it is done. */
+    if (pthread_mutex_trylock(&lock))
+        return;
     if (dac && !asleep)
         apply_volume();
     pthread_mutex_unlock(&lock);
 }
 
+void ao_set_far_volume(int percent)
+{
+    far_volume = percent;
+}
+
+static atomic_bool tuned; /* the DAC knows the filter and DRE */
+
+void ao_tune(const ao_tuning *t)
+{
+    tuning = *t;
+    tuned = false;
+    tuning.balance = tuning.balance > 20 ? 20 : tuning.balance < -20 ? -20 : tuning.balance;
+}
+
+void ao_route(const char *address)
+{
+    pthread_mutex_lock(&route_lock);
+    route_changed |= strcmp(route, address) != 0;
+    snprintf(route, sizeof(route), "%s", address);
+    pthread_mutex_unlock(&route_lock);
+}
+
+bool ao_wireless(void)
+{
+    pthread_mutex_lock(&route_lock);
+    bool on = route[0] != '\0';
+    pthread_mutex_unlock(&route_lock);
+    return on;
+}
+
+/* A PCM that was stopped takes more sound without any error on the Disc, but nothing is heard. So stopping always
+ * means closing, and each new start sets up the DAC and the PCM from scratch, as FiiO's example does. */
 static void close_pcm(void)
 {
-    if (pcm)
-        pcm_close(pcm);
+    if (remote) {
+        alsa.drop(remote);
+        alsa.close(remote);
+        remote = NULL;
+        pcm_rate = 0;
+        sent = 0;
+    }
+    if (!pcm)
+        return;
+    if (dac && !asleep)
+        disc_hw_audio_set_mute(dac, 1);
+    pcm_close(pcm);
     pcm = NULL;
     pcm_rate = 0;
+    sent = 0;
 }
 
 static bool prepare_dac(unsigned int rate)
 {
     int result = 0;
     if (!dac) {
+        guard_step("sound: opening the DAC at %u Hz", rate);
         result = disc_hw_audio_open(&dac, rate);
         if (result) {
             dac = NULL;
-            fprintf(stderr, "DAC open at %u Hz: %s\n", rate, strerror(-result));
+            note("DAC open at %u Hz: %s", rate, strerror(-result));
             return false;
         }
-        dac_rate = rate;
         asleep = false;
+        tuned = false;
     }
     if (asleep) {
         result = disc_hw_audio_set_power(dac, 1);
         asleep = result != 0;
+        tuned = false;
     }
-    if (!result && dac_rate != rate) {
+    if (!result)
+        result = disc_hw_audio_set_mute(dac, 1);
+    if (!result)
         result = disc_hw_audio_set_rate(dac, rate);
-        dac_rate = result ? 0 : rate;
-    }
     if (!result)
         result = apply_volume();
-    if (!result)
-        result = disc_hw_audio_set_mute(dac, 0);
-    if (!result)
+    if (!result) {
+        /* Nice to have; the music doesn't depend on them. Once is enough as long as the DAC stays awake. */
+        if (tuned)
+            return true;
+        guard_step("sound: filter %d, dre %d", tuning.filter, tuning.dre);
+        tuned = true;
+        if (tuning.filter >= 0 && tuning.filter <= 5 && disc_hw_audio_set_filter(dac, (disc_hw_dac_filter)tuning.filter))
+            note("DAC filter %d was refused", tuning.filter);
+        if (tuning.dre >= 0 && disc_hw_audio_set_dre(dac, tuning.dre != 0))
+            note("DRE was refused");
         return true;
-    fprintf(stderr, "DAC setup at %u Hz: %s\n", rate, strerror(-result));
+    }
+    note("DAC setup at %u Hz: %s", rate, strerror(-result));
     disc_hw_audio_close(dac);
     dac = NULL;
     return false;
@@ -86,79 +176,237 @@ static bool prepare_dac(unsigned int rate)
 
 static bool open_pcm(unsigned int rate)
 {
-    /* Long periods let the CPU sleep; shorter ones are for drivers with a small buffer. */
-    static const unsigned int per_second[] = {10, 20, 50};
+    /* Half a second in steps of 20 ms is known to work on the Disc; the others are for drivers that refuse it. */
+    static const struct { unsigned int per_second, count, start; } shapes[] = {{50, 25, 4}, {10, 4, 1}, {50, 4, 1}};
     for (unsigned int i = 0; i < 3; ++i) {
         struct pcm_config config = {
             .channels = 2,
             .rate = rate,
-            .period_size = rate / per_second[i],
-            .period_count = 4,
+            .period_size = rate / shapes[i].per_second,
+            .period_count = shapes[i].count,
             .format = PCM_FORMAT_S32_LE,
-            .start_threshold = rate / per_second[i],
+            .start_threshold = rate / shapes[i].per_second * shapes[i].start,
         };
+        guard_soon("sound: PCM at %u Hz", rate);
         pcm = pcm_open(DISC_HW_PCM_CARD, DISC_HW_PCM_DEVICE, PCM_OUT, &config);
         if (pcm && pcm_is_ready(pcm)) {
+            int result = disc_hw_audio_set_mute(dac, 0);
+            if (result)
+                note("DAC unmute: %s", strerror(-result));
             pcm_rate = rate;
             buffer_frames = pcm_get_buffer_size(pcm);
-            return true;
+            start_frames = config.start_threshold;
+            sent = 0;
+            return result == 0;
         }
-        fprintf(stderr, "PCM at %u Hz, period %u: %s\n", rate, config.period_size,
-                pcm ? pcm_get_error(pcm) : "out of memory");
-        close_pcm();
+        note("PCM at %u Hz, period %u: %s", rate, config.period_size,
+             pcm ? pcm_get_error(pcm) : "out of memory");
+        if (pcm)
+            pcm_close(pcm);
+        pcm = NULL;
     }
     return false;
 }
 
+static bool load_alsa(void)
+{
+    if (alsa.library)
+        return true;
+    void *l = dlopen(ao_alsa_library, RTLD_NOW | RTLD_LOCAL);
+    if (!l) {
+        note("Bluetooth: %s", dlerror());
+        guard_soon("sound: no libasound for Bluetooth");
+        return false;
+    }
+    *(void **)&alsa.open = dlsym(l, "snd_pcm_open");
+    *(void **)&alsa.set_params = dlsym(l, "snd_pcm_set_params");
+    *(void **)&alsa.writei = dlsym(l, "snd_pcm_writei");
+    *(void **)&alsa.delay = dlsym(l, "snd_pcm_delay");
+    *(void **)&alsa.drop = dlsym(l, "snd_pcm_drop");
+    *(void **)&alsa.close = dlsym(l, "snd_pcm_close");
+    if (!alsa.open || !alsa.set_params || !alsa.writei || !alsa.delay || !alsa.drop || !alsa.close) {
+        note("Bluetooth: libasound lacks something");
+        dlclose(l);
+        return false;
+    }
+    alsa.library = l;
+    return true;
+}
+
+static bool open_remote(const char *address, unsigned int rate)
+{
+    enum { PLAYBACK = 0, INTERLEAVED = 3, S32_LE = 10 }; /* fixed numbers of alsa-lib */
+    char name[90];
+    int result = -1;
+    if (!load_alsa())
+        return false;
+    snprintf(name, sizeof(name), "bluealsa:SRV=org.bluealsa,DEV=%s,PROFILE=a2dp", address);
+    /* Right after connecting, the headphones need a moment before they take sound. */
+    for (int i = 0; i < 10 && result < 0; ++i) {
+        if (i)
+            usleep(200000);
+        result = alsa.open(&remote, name, PLAYBACK, 0);
+    }
+    if (result < 0) {
+        remote = NULL;
+        note("Bluetooth sound: %s", strerror(-result));
+        guard_soon("sound: Bluetooth didn't open: %s", strerror(-result));
+        return false;
+    }
+    result = alsa.set_params(remote, S32_LE, INTERLEAVED, 2, rate, 1, 200000);
+    if (result < 0) {
+        note("Bluetooth at %u Hz: %s", rate, strerror(-result));
+        guard_soon("sound: Bluetooth refused %u Hz: %s", rate, strerror(-result));
+        alsa.close(remote);
+        remote = NULL;
+        return false;
+    }
+    pcm_rate = rate;
+    buffer_frames = rate / 2;
+    start_frames = 1;
+    sent = 0;
+    far_peak = 0;
+    far_told = false;
+    guard_soon("sound: Bluetooth at %u Hz, volume %d", rate, (int)far_volume);
+    return true;
+}
+
 bool ao_open(unsigned int rate)
 {
+    char address[sizeof(route)];
     pthread_mutex_lock(&lock);
-    bool ok = pcm && pcm_rate == rate && !asleep;
+    pthread_mutex_lock(&route_lock);
+    bool ok = (remote || (pcm && !asleep)) && pcm_rate == rate && !route_changed;
+    route_changed = false;
+    memcpy(address, route, sizeof(address));
+    pthread_mutex_unlock(&route_lock);
     if (!ok) {
         close_pcm();
-        /* A failed session is closed and built again once, as the SDK asks. */
-        ok = prepare_dac(rate) || prepare_dac(rate);
+        if (address[0]) {
+            if (dac && !asleep) /* nobody listens at the sockets */
+                asleep = disc_hw_audio_set_power(dac, 0) == 0;
+            ok = open_remote(address, rate);
+        } else /* A failed session is closed and built again once, as the SDK asks. */
+            ok = (prepare_dac(rate) || prepare_dac(rate)) && open_pcm(rate);
+        if (!ok)
+            close_pcm();
     }
     pthread_mutex_unlock(&lock);
-    return ok && (pcm || open_pcm(rate));
+    if (ok && !address[0] && applied != volume)
+        ao_set_volume(volume);
+    return ok;
+}
+
+/* How much should be waiting, told by the clock: what was sent minus what had time to be played. */
+static int64_t waiting(void)
+{
+    if (!sent || sent < start_frames)
+        return (int64_t)sent;
+    return (int64_t)sent - (int64_t)((now_ms() - began) * pcm_rate / 1000);
+}
+
+/* The DAC takes no part in Bluetooth, so the volume is worked into the sound. Not with the steps of the DAC: those are made
+ * for its strong output and left next to nothing here. Half the number is half as loud (10 dB), as BlueALSA counts it. */
+static long write_remote(const int32_t *frames, unsigned int count)
+{
+    static int32_t quiet[1024 * 2];
+    int percent = far_volume;
+    float left = percent <= 0 ? 0 : percent >= 100 ? 1 : powf((float)percent / 100, 1.661f), right = left;
+    if (tuning.balance > 0)
+        left *= powf(10, -(float)tuning.balance / 40);
+    else
+        right *= powf(10, (float)tuning.balance / 40);
+    if (count > 1024)
+        count = 1024;
+    for (unsigned int i = 0; i < count; ++i) {
+        quiet[i * 2] = (int32_t)((double)frames[i * 2] * left);
+        quiet[i * 2 + 1] = (int32_t)((double)frames[i * 2 + 1] * right);
+        if (!far_told && fabs((double)quiet[i * 2]) > far_peak)
+            far_peak = fabs((double)quiet[i * 2]);
+    }
+    if (!far_told && sent > pcm_rate * 5u) { /* tells a silent link from a song that is only quiet */
+        far_told = true;
+        guard_soon("sound: Bluetooth took 5 s, loudest %.0f dB", far_peak > 0 ? 20 * log10(far_peak / INT32_MAX) : -200.0);
+    }
+    long n = 0;
+    /* The stream may need a moment to run. */
+    for (int i = 0; i < 25; ++i) {
+        n = alsa.writei(remote, quiet, count);
+        if (n != -EPIPE && n != -EAGAIN)
+            break;
+        usleep(20000);
+    }
+    if (n < 0) {
+        note("Bluetooth write: %s", strerror((int)-n));
+        guard_soon("sound: Bluetooth stopped: %s", strerror((int)-n));
+    }
+    return n == 0 ? -1 : n;
+}
+
+static long device_delay(void)
+{
+    long frames = -1;
+    if (!remote)
+        return pcm_get_delay(pcm);
+    return alsa.delay(remote, &frames) < 0 ? -1 : frames;
 }
 
 bool ao_write(const int32_t *frames, unsigned int count)
 {
-    while (pcm && count) {
-        int n = pcm_writei(pcm, frames, count);
+    while ((pcm || remote) && count) {
+        int n = remote ? (int)write_remote(frames, count) : pcm_writei(pcm, frames, count);
         if (n < 0) {
-            fprintf(stderr, "PCM write: %s\n", pcm_get_error(pcm));
+            if (!remote)
+                note("PCM write: %s", pcm_get_error(pcm));
             return false;
         }
         /* tinyalsa 1.1.1 returns 0 when the first blocking write took everything. */
-        if (n == 0)
-            return true;
-        if ((unsigned int)n > count)
+        unsigned int took = n == 0 ? count : (unsigned int)n;
+        if (took > count)
             return false;
-        frames += n * 2;
-        count -= (unsigned int)n;
+        int64_t left = waiting();
+        if (left < 0) { /* it ran dry in between: the clock starts again from here */
+            sent = 0;
+            began = now_ms();
+        }
+        if (sent < start_frames && sent + took >= start_frames)
+            began = now_ms();
+        sent += took;
+        frames += took * 2;
+        count -= took;
+        if (!told && sent > pcm_rate * 3u) { /* for the report: do driver and clock agree? */
+            told = true;
+            note("sound %u Hz, buffer %u, waiting: driver %ld, clock %lld", pcm_rate, buffer_frames, device_delay(), (long long)waiting());
+        }
+        /* Sound can't be played faster than the clock. When it seems so, it goes nowhere. */
+        if (waiting() > (int64_t)buffer_frames + pcm_rate) {
+            note("PCM runs ahead of the clock");
+            return false;
+        }
     }
-    return pcm != NULL;
+    return pcm || remote;
 }
 
 unsigned int ao_delay(void)
 {
-    if (!pcm)
+    if (!pcm && !remote)
         return 0;
-    long delay = pcm_get_delay(pcm);
+    long delay = device_delay();
+    if (delay <= 0) /* not every driver tells */
+        delay = (long)waiting();
     return delay <= 0 ? 0 : delay > (long)buffer_frames ? buffer_frames : (unsigned int)delay;
 }
 
 unsigned int ao_buffer(void)
 {
-    return pcm ? buffer_frames : 0;
+    return pcm || remote ? buffer_frames : 0;
 }
 
 void ao_stop(void)
 {
-    if (pcm)
-        pcm_stop(pcm);
+    pthread_mutex_lock(&lock);
+    close_pcm();
+    pthread_mutex_unlock(&lock);
 }
 
 void ao_sleep(void)

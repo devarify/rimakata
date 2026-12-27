@@ -5,9 +5,10 @@
 
 #include "util.h"
 
-extern const char rk_font_medium[], rk_font_medium_end[], rk_font_bold[], rk_font_bold_end[], rk_font_black[], rk_font_black_end[];
+extern const char rk_font_medium[], rk_font_medium_end[], rk_font_bold[], rk_font_bold_end[], rk_font_black[], rk_font_black_end[], rk_font_icons[], rk_font_icons_end[];
 
-palette colors = {0x3B0D22, 0xFFE9EE, 0xDDA3B5, 0xFF86A5};
+const palette plain_colors = {0x000000, 0xFFFFFF, 0xBBADB3, 0xFF86A5, 0x3B0D22};
+palette colors = {0x000000, 0xFFFFFF, 0xBBADB3, 0xFF86A5, 0x3B0D22};
 static lv_font_t *fonts[F_COUNT], *others[F_COUNT];
 
 void draw_init(const char *cjk)
@@ -20,13 +21,15 @@ void draw_init(const char *cjk)
         [F18B] = {"rk-b", rk_font_bold, rk_font_bold_end, 18},    [F21X] = {"rk-x", rk_font_black, rk_font_black_end, 21},
         [F22X] = {"rk-x", rk_font_black, rk_font_black_end, 22},  [F25X] = {"rk-x", rk_font_black, rk_font_black_end, 25},
         [F30X] = {"rk-x", rk_font_black, rk_font_black_end, 30},  [F40X] = {"rk-x", rk_font_black, rk_font_black_end, 40},
+        [I20] = {"rk-i", rk_font_icons, rk_font_icons_end, 20},   [I26] = {"rk-i", rk_font_icons, rk_font_icons_end, 26},
+        [I34] = {"rk-i", rk_font_icons, rk_font_icons_end, 34},   [I44] = {"rk-i", rk_font_icons, rk_font_icons_end, 44},
     };
     bool more = file_exists(cjk);
     for (int i = 0; i < F_COUNT; ++i) {
         lv_ft_info_t f = {.name = kinds[i].name, .mem = kinds[i].from, .mem_size = (size_t)(kinds[i].to - kinds[i].from), .weight = (uint16_t)kinds[i].size};
         lv_ft_info_t c = {.name = cjk, .weight = (uint16_t)kinds[i].size};
         fonts[i] = lv_ft_font_init(&f) ? f.font : NULL;
-        others[i] = more && lv_ft_font_init(&c) ? c.font : NULL;
+        others[i] = more && i < I20 && lv_ft_font_init(&c) ? c.font : NULL;
         /* The built-in font comes last: it holds the icons. */
         if (others[i])
             others[i]->fallback = &lv_font_montserrat_20;
@@ -132,6 +135,12 @@ static int fill_lines(char *out, size_t size, const char *in, const lv_font_t *f
     return lines;
 }
 
+int fold_lines(const char *in, const lv_font_t *f, int width)
+{
+    static char out[1300];
+    return fill_lines(out, sizeof(out), in, f, width);
+}
+
 void fold(char *out, size_t size, const char *in, const lv_font_t *f, int width)
 {
     int lines = fill_lines(out, size, in, f, width), low = width / 2, high = width;
@@ -172,10 +181,10 @@ lv_obj_t *words(lv_obj_t *parent, int x, int y, int w, int rows, font_id f, uint
     return l;
 }
 
-lv_obj_t *icon(lv_obj_t *parent, const char *symbol, uint32_t color)
+lv_obj_t *icon(lv_obj_t *parent, const char *symbol, font_id size, uint32_t color)
 {
     lv_obj_t *l = lv_label_create(parent);
-    lv_obj_set_style_text_font(l, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_text_font(l, font(size), 0);
     lv_obj_set_style_text_color(l, rgb(color), 0);
     lv_label_set_text(l, symbol);
     lv_obj_center(l);
@@ -188,74 +197,72 @@ void set_words(lv_obj_t *label, const char *s)
         lv_label_set_text(label, s);
 }
 
-/* ---- ring ---- */
+/* ---- things to press ---- */
 
-static uint32_t pixels[360 * 360];
-static lv_img_dsc_t picture;
-static lv_obj_t *ring;
-static bool longer_marks[MARKS];
-static int shown;
+int travel;
 
-/* Drawn here rather than with LVGL lines, whose ends sit on whole pixels and make the marks look uneven. */
-static void mark(int i, bool done, bool refresh)
+static void button_event(lv_event_t *e)
 {
-    double a = i * 2 * M_PI / MARKS, sx = sin(a), sy = -cos(a), r0 = longer_marks[i] ? 157 : 166, r1 = 173, half = done ? 1.5 : 1.2;
-    double ax = 180 + sx * r0, ay = 180 + sy * r0, bx = 180 + sx * r1, by = 180 + sy * r1;
-    int x0 = (int)(fmin(ax, bx) - 3), x1 = (int)(fmax(ax, bx) + 3), y0 = (int)(fmin(ay, by) - 3), y1 = (int)(fmax(ay, by) + 3);
-    uint32_t color = done ? colors.accent : colors.ink;
-    for (int y = y0; y <= y1; ++y)
-        for (int x = x0; x <= x1; ++x) {
-            double px = x + 0.5 - ax, py = y + 0.5 - ay, along = px * sx + py * sy;
-            along = along < 0 ? 0 : along > r1 - r0 ? r1 - r0 : along;
-            double cover = half + 0.5 - hypot(px - sx * along, py - sy * along);
-            if (cover > 0)
-                pixels[y * 360 + x] = (uint32_t)((cover > 1 ? 1 : cover) * (done ? 255 : 80)) << 24 | color;
-        }
-    if (refresh) {
-        lv_area_t area = {(lv_coord_t)x0, (lv_coord_t)y0, (lv_coord_t)x1, (lv_coord_t)y1};
-        lv_obj_invalidate_area(ring, &area);
-    }
+    lv_obj_t *o = lv_event_get_target(e);
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_PRESSED)
+        lv_obj_set_style_opa(o, LV_OPA_60, 0);
+    else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST)
+        lv_obj_set_style_opa(o, LV_OPA_COVER, 0);
+    else if (code == LV_EVENT_CLICKED && travel <= TAP_TRAVEL)
+        ((action)(uintptr_t)lv_event_get_user_data(e))((int)(intptr_t)lv_obj_get_user_data(o));
 }
 
-static void gone(lv_event_t *e)
+lv_obj_t *button(lv_obj_t *parent, int x, int y, int w, int h, action run, int arg)
 {
-    (void)e;
-    ring = NULL;
+    lv_obj_t *o = box(parent, x, y, w, h);
+    lv_obj_set_style_radius(o, (lv_coord_t)(h / 2), 0);
+    lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_user_data(o, (void *)(intptr_t)arg);
+    lv_obj_add_event_cb(o, button_event, LV_EVENT_ALL, (void *)(uintptr_t)run);
+    return o;
 }
 
-void ring_create(lv_obj_t *parent)
+lv_obj_t *icon_button(lv_obj_t *parent, int x, int y, int size, const char *symbol, font_id f, uint32_t color, action run, int arg)
 {
-    picture = (lv_img_dsc_t){.header = {.cf = LV_IMG_CF_TRUE_COLOR_ALPHA, .w = 360, .h = 360}, .data_size = sizeof(pixels), .data = (const uint8_t *)pixels};
-    ring = lv_img_create(parent);
-    lv_img_set_src(ring, &picture);
-    lv_obj_add_event_cb(ring, gone, LV_EVENT_DELETE, NULL);
+    lv_obj_t *o = button(parent, x, y, size, size, run, arg);
+    icon(o, symbol, f, color);
+    return o;
 }
 
-void ring_set(const bool *longer, int done)
+lv_obj_t *solid(lv_obj_t *o, uint32_t color)
 {
-    memcpy(longer_marks, longer, sizeof(longer_marks));
-    memset(pixels, 0, sizeof(pixels));
-    for (int i = 0; i < MARKS; ++i)
-        mark(i, i <= done, false);
-    shown = done;
-    if (ring)
-        lv_obj_invalidate(ring);
+    lv_obj_set_style_bg_color(o, rgb(color), 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    return o;
 }
 
-void ring_progress(int done)
+lv_obj_t *text_button(lv_obj_t *parent, int x, int y, int w, int h, uint32_t back, uint32_t ink, const char *s, action run, int arg)
 {
-    if (!ring || done == shown)
-        return;
-    int from = done < shown ? done + 1 : shown + 1, to = done < shown ? shown : done;
-    for (int i = from < 0 ? 0 : from; i <= to && i < MARKS; ++i) {
-        /* Clear the old mark first: the two kinds differ in width. */
-        double a = i * 2 * M_PI / MARKS;
-        for (int r = 154; r <= 176; ++r)
-            for (int s = -3; s <= 3; ++s) {
-                int x = (int)(180 + sin(a) * r + cos(a) * s), y = (int)(180 - cos(a) * r + sin(a) * s);
-                pixels[y * 360 + x] = 0;
-            }
-        mark(i, i <= done, true);
-    }
-    shown = done;
+    lv_obj_t *o = button(parent, x, y, w, h, run, arg);
+    if (back != NO_COLOR)
+        solid(o, back);
+    lv_obj_center(words(o, 0, 0, w - 16, 1, F18B, ink, s));
+    return o;
+}
+
+/* ---- pictures ---- */
+
+void picture_set(picture *p, const uint32_t *data, int size, bool clear)
+{
+    lv_img_cache_invalidate_src(&p->image);
+    p->image = (lv_img_dsc_t){.header = {.cf = clear ? LV_IMG_CF_TRUE_COLOR_ALPHA : LV_IMG_CF_TRUE_COLOR, .w = (uint32_t)size & 0x7FF, .h = (uint32_t)size & 0x7FF},
+                              .data_size = (uint32_t)(size * size * 4), .data = (const uint8_t *)data};
+    if (data) {
+        lv_img_set_src(p->obj, &p->image);
+        lv_obj_clear_flag(p->obj, LV_OBJ_FLAG_HIDDEN);
+    } else
+        lv_obj_add_flag(p->obj, LV_OBJ_FLAG_HIDDEN);
+}
+
+void picture_create(picture *p, lv_obj_t *parent, int x, int y)
+{
+    p->obj = lv_img_create(parent);
+    lv_obj_set_pos(p->obj, (lv_coord_t)x, (lv_coord_t)y);
+    lv_obj_add_flag(p->obj, LV_OBJ_FLAG_HIDDEN);
 }

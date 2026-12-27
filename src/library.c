@@ -1,5 +1,6 @@
 #include "library.h"
 
+#include <ctype.h>
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,12 +9,13 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "decoder.h"
+#include "tags.h"
 #include "util.h"
 
 #define MAX_TRACKS 20000
 #define MAX_DEPTH 8
-#define INDEX_HEADER "rimakata-index 2\n"
+#define MAX_LISTS 200
+#define INDEX_HEADER "rimakata-index 4\n"
 
 static const char *const audio_ext[] = {"flac", "mp3", "wav", "m4a", "aac", "ogg", "opus", "ape", "wma", "aif", "aiff"};
 
@@ -34,6 +36,7 @@ static void track_clear(track *t)
     free(t->artist);
     free(t->album);
     free(t->album_artist);
+    free(t->genre);
 }
 
 void library_free(library *lib)
@@ -42,9 +45,52 @@ void library_free(library *lib)
         return;
     for (int i = 0; i < lib->track_count; ++i)
         track_clear(&lib->tracks[i]);
+    for (int i = 0; i < lib->list_count; ++i)
+        free(lib->lists[i]);
+    free(lib->lists);
     free(lib->tracks);
     free(lib->albums);
     free(lib);
+}
+
+/* ---- names ---- */
+
+static const char *without_the(const char *s)
+{
+    return !strncasecmp(s, "the ", 4) && s[4] ? s + 4 : s;
+}
+
+/* 0 letters, 1 other scripts, 2 digits and signs */
+static int name_class(const char *s)
+{
+    unsigned char c = (unsigned char)*s;
+    return isalpha(c) ? 0 : c >= 0x80 ? 1 : 2;
+}
+
+int library_compare_names(const char *a, const char *b)
+{
+    a = without_the(a);
+    b = without_the(b);
+    if (!*a || !*b)
+        return !*a - !*b;
+    int c = name_class(a) - name_class(b);
+    return c ? c : strcasecmp(a, b);
+}
+
+void library_letter(const char *name, char out[8])
+{
+    name = without_the(name);
+    int kind = name_class(name);
+    size_t n = 0;
+    if (kind == 0)
+        out[n++] = (char)toupper((unsigned char)*name);
+    else if (kind == 2)
+        out[n++] = '#';
+    else
+        do
+            out[n] = name[n];
+        while (++n < 5 && (name[n] & 0xC0) == 0x80);
+    out[n] = '\0';
 }
 
 int library_find(const library *lib, const char *path)
@@ -79,13 +125,16 @@ static int compare_track(const void *pa, const void *pb)
     return c ? c : strcmp(a->path, b->path);
 }
 
-static library *finish(track *tracks, int count)
+static library *finish(track *tracks, int count, char **lists, int list_count)
 {
     library *lib = calloc(1, sizeof(*lib));
     album *albums = malloc(sizeof(*albums) * (size_t)(count ? count : 1));
     if (!lib || !albums) {
         for (int i = 0; i < count; ++i)
             track_clear(&tracks[i]);
+        for (int i = 0; i < list_count; ++i)
+            free(lists[i]);
+        free(lists);
         free(tracks);
         free(albums);
         free(lib);
@@ -104,11 +153,133 @@ static library *finish(track *tracks, int count)
     lib->track_count = count;
     lib->albums = albums;
     lib->album_count = groups;
+    lib->lists = lists;
+    lib->list_count = list_count;
     return lib;
 }
 
+/* ---- artists and genres ---- */
+
+typedef struct {
+    char *name;
+    int track;
+} entry;
+
+static int compare_entry(const void *pa, const void *pb)
+{
+    const entry *a = pa, *b = pb;
+    int c = library_compare_names(a->name, b->name);
+    if (!c)
+        c = strcasecmp(a->name, b->name);
+    return c ? c : a->track - b->track;
+}
+
+/* The next name in a tag, or NULL. "/" and "&" stay: "Pop/Rock", "Simon & Garfunkel". */
+static char *next_name(char **rest)
+{
+    char *s = *rest;
+    if (!s)
+        return NULL;
+    char *end = strchr(s, ';');
+    *rest = end ? end + 1 : NULL;
+    if (end)
+        *end = '\0';
+    while (*s == ' ')
+        ++s;
+    for (size_t n = strlen(s); n && s[n - 1] == ' ';)
+        s[--n] = '\0';
+    return s;
+}
+
+groups library_groups(const library *lib, group_kind kind)
+{
+    groups g = {0};
+    int count = 0, room = lib ? lib->track_count + 64 : 0;
+    entry *all = malloc(sizeof(*all) * (size_t)(room ? room : 1));
+    for (int i = 0; lib && all && i < lib->track_count; ++i) {
+        char names[TEXT_MAX], *rest = names, *name;
+        const track *t = &lib->tracks[i];
+        snprintf(names, sizeof(names), "%s", kind == BY_GENRE ? t->genre : *t->artist ? t->artist : t->album_artist);
+        static const char *const guests[] = {" feat. ", " feat ", " ft. ", " (feat", " featuring "};
+        for (size_t k = 0; kind == BY_ARTIST && k < ARRAY_LEN(guests); ++k) {
+            char *guest = strcasestr(names, guests[k]);
+            if (guest && guest != names)
+                *guest = '\0';
+        }
+        for (int parts = 0; parts < 6 && (name = next_name(&rest));) {
+            if (!*name && (parts || rest))
+                continue;
+            if (count == room) {
+                entry *more = realloc(all, sizeof(*all) * (size_t)(room *= 2));
+                if (!more)
+                    break;
+                all = more;
+            }
+            if ((all[count].name = text_dup(name)))
+                all[count++].track = i;
+            ++parts;
+        }
+    }
+    if (count)
+        qsort(all, (size_t)count, sizeof(*all), compare_entry);
+    g.list = calloc((size_t)(count ? count : 1), sizeof(*g.list));
+    for (int i = 0; g.list && i < count;) {
+        int end = i;
+        while (end < count && !strcasecmp(all[end].name, all[i].name))
+            ++end;
+        group *one = &g.list[g.count];
+        one->tracks = malloc(sizeof(int) * (size_t)(end - i));
+        if (!one->tracks)
+            break;
+        for (int k = i; k < end; ++k)
+            if (!one->count || one->tracks[one->count - 1] != all[k].track)
+                one->tracks[one->count++] = all[k].track;
+        one->name = all[i].name;
+        all[i].name = NULL;
+        ++g.count;
+        i = end;
+    }
+    for (int i = 0; all && i < count; ++i)
+        free(all[i].name);
+    free(all);
+    return g;
+}
+
+void groups_free(groups *g)
+{
+    for (int i = 0; i < g->count; ++i) {
+        free(g->list[i].name);
+        free(g->list[i].tracks);
+    }
+    free(g->list);
+    *g = (groups){0};
+}
+
+static const library *title_context;
+static int compare_title(const void *pa, const void *pb)
+{
+    int a = *(const int *)pa, b = *(const int *)pb;
+    int c = library_compare_names(title_context->tracks[a].title, title_context->tracks[b].title);
+    return c ? c : a - b;
+}
+
+int *library_by_title(const library *lib)
+{
+    int *out = malloc(sizeof(int) * (size_t)(lib->track_count ? lib->track_count : 1));
+    for (int i = 0; out && i < lib->track_count; ++i)
+        out[i] = i;
+    title_context = lib; /* only the UI asks */
+    if (out)
+        qsort(out, (size_t)lib->track_count, sizeof(int), compare_title);
+    return out;
+}
+
+/* ---- scan ---- */
+
 typedef struct {
     track *tracks;
+    char **lists;
+    int list_count;
     int count, room;
     const library *known;
     int *by_path; /* known tracks sorted by path */
@@ -149,7 +320,7 @@ static bool add(scan *s, const track *t)
         s->tracks = more;
         s->room = room;
     }
-    if (!t->path || !t->title || !t->artist || !t->album || !t->album_artist)
+    if (!t->path || !t->title || !t->artist || !t->album || !t->album_artist || !t->genre)
         return false;
     s->tracks[s->count++] = *t;
     if (s->found)
@@ -166,13 +337,14 @@ static void add_file(scan *s, const char *path, const struct stat *st)
         t.artist = text_dup(old->artist);
         t.album = text_dup(old->album);
         t.album_artist = text_dup(old->album_artist);
+        t.genre = text_dup(old->genre);
         t.disc = old->disc;
         t.track = old->track;
         t.duration_ms = old->duration_ms;
     } else {
-        /* A file that can't be read stays in the list: tapping it explains what is wrong. */
+        /* A file without tags is listed by its own and its folder's name. */
         track_info info;
-        decoder_info(path, &info, false);
+        tags_read(path, &info);
         char stem[1024], dir[1024], name[TEXT_MAX];
         path_stem(stem, sizeof(stem), path);
         path_dir(dir, sizeof(dir), path);
@@ -182,13 +354,23 @@ static void add_file(scan *s, const char *path, const struct stat *st)
         text_clean(name, sizeof(name), path_name(dir));
         t.album = text_dup(info.album[0] ? info.album : name);
         t.album_artist = text_dup(info.album_artist);
+        t.genre = text_dup(info.genre);
         t.disc = info.disc;
         t.track = info.track;
         t.duration_ms = info.duration_ms;
-        usleep(1000); /* let playback take the decoder */
     }
     if (!add(s, &t))
         track_clear(&t);
+}
+
+static void add_list(scan *s, const char *path)
+{
+    char **more = s->list_count < MAX_LISTS ? realloc(s->lists, sizeof(char *) * (size_t)(s->list_count + 1)) : NULL;
+    if (!more)
+        return;
+    s->lists = more;
+    if ((s->lists[s->list_count] = text_dup(path)))
+        ++s->list_count;
 }
 
 static void walk(scan *s, const char *dir, int depth)
@@ -209,22 +391,43 @@ static void walk(scan *s, const char *dir, int depth)
             walk(s, path, depth + 1);
         else if (S_ISREG(st.st_mode) && library_is_audio(e->d_name))
             add_file(s, path, &st);
+        else if (S_ISREG(st.st_mode) && (has_ext(path, "m3u") || has_ext(path, "m3u8")))
+            add_list(s, path);
     }
     closedir(d);
+}
+
+static int *sort_by_path(const library *lib)
+{
+    int *order = malloc(sizeof(int) * (size_t)(lib->track_count + 1));
+    for (int i = 0; order && i < lib->track_count; ++i)
+        order[i] = i;
+    sort_context = lib; /* scans run one at a time, and renumbering comes after the scan */
+    if (order && lib->track_count)
+        qsort(order, (size_t)lib->track_count, sizeof(int), compare_known);
+    return order;
+}
+
+int *library_renumber(const library *old, const library *fresh)
+{
+    scan s = {.known = fresh, .by_path = sort_by_path(fresh)};
+    int *out = s.by_path ? malloc(sizeof(int) * (size_t)(old->track_count + 1)) : NULL;
+    for (int i = 0; out && i < old->track_count; ++i) {
+        const track *t = known_track(&s, old->tracks[i].path);
+        out[i] = t ? (int)(t - fresh->tracks) : -1;
+    }
+    free(s.by_path);
+    return out;
 }
 
 library *library_scan(const char *root, const library *known, atomic_int *found, atomic_bool *stop)
 {
     scan s = {.known = known, .found = found, .stop = stop};
-    if (known && known->track_count && (s.by_path = malloc(sizeof(int) * (size_t)known->track_count))) {
-        for (int i = 0; i < known->track_count; ++i)
-            s.by_path[i] = i;
-        sort_context = known; /* scans run one at a time */
-        qsort(s.by_path, (size_t)known->track_count, sizeof(int), compare_known);
-    }
+    if (known && known->track_count)
+        s.by_path = sort_by_path(known);
     walk(&s, root, 0);
     free(s.by_path);
-    return finish(s.tracks, s.count);
+    return finish(s.tracks, s.count, s.lists, s.list_count);
 }
 
 bool library_save(const library *lib, const char *index_path)
@@ -237,9 +440,11 @@ bool library_save(const library *lib, const char *index_path)
     fputs(INDEX_HEADER, f);
     for (int i = 0; i < lib->track_count; ++i) {
         const track *t = &lib->tracks[i];
-        fprintf(f, "%s\t%lld\t%lld\t%d\t%d\t%d\t%s\t%s\t%s\t%s\n", t->path, (long long)t->size, (long long)t->mtime,
-                t->disc, t->track, (int)t->duration_ms, t->title, t->artist, t->album, t->album_artist);
+        fprintf(f, "%s\t%lld\t%lld\t%d\t%d\t%d\t%s\t%s\t%s\t%s\t%s\n", t->path, (long long)t->size, (long long)t->mtime,
+                t->disc, t->track, (int)t->duration_ms, t->title, t->artist, t->album, t->album_artist, t->genre);
     }
+    for (int i = 0; i < lib->list_count; ++i)
+        fprintf(f, "@%s\n", lib->lists[i]);
     bool ok = fclose(f) == 0 && write_file(index_path, data, length);
     free(data);
     return ok;
@@ -259,21 +464,26 @@ library *library_load(const char *index_path)
         if (!end)
             break; /* cut-off last line */
         *end = '\0';
-        char *field[10];
+        if (row[0] == '@' && row[1] == '/') {
+            add_list(&s, row + 1);
+            row = end + 1;
+            continue;
+        }
+        char *field[11];
         int n = 0;
-        for (char *p = row; p && n < 10; ++n) {
+        for (char *p = row; p && n < 11; ++n) {
             field[n] = p;
             if ((p = strchr(p, '\t')))
                 *p++ = '\0';
         }
-        if (n == 10 && field[0][0] == '/') {
-            char clean[4][TEXT_MAX];
-            for (int i = 0; i < 4; ++i)
+        if (n == 11 && field[0][0] == '/') {
+            char clean[5][TEXT_MAX];
+            for (int i = 0; i < 5; ++i)
                 text_clean(clean[i], TEXT_MAX, field[6 + i]);
             track t = {.path = text_dup(field[0]), .size = atoll(field[1]), .mtime = atoll(field[2]),
                        .disc = atoi(field[3]), .track = atoi(field[4]), .duration_ms = atoi(field[5]),
                        .title = text_dup(clean[0]), .artist = text_dup(clean[1]),
-                       .album = text_dup(clean[2]), .album_artist = text_dup(clean[3])};
+                       .album = text_dup(clean[2]), .album_artist = text_dup(clean[3]), .genre = text_dup(clean[4])};
             if (t.duration_ms < 0)
                 t.duration_ms = 0;
             if (!add(&s, &t))
@@ -283,8 +493,11 @@ library *library_load(const char *index_path)
     }
     free(data);
     if (!s.count) {
+        for (int i = 0; i < s.list_count; ++i)
+            free(s.lists[i]);
+        free(s.lists);
         free(s.tracks);
         return NULL;
     }
-    return finish(s.tracks, s.count);
+    return finish(s.tracks, s.count, s.lists, s.list_count);
 }

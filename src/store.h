@@ -8,10 +8,14 @@ typedef struct {
     char path[1024];
     int32_t position_ms;
     bool playing, on_lyrics;
-    int volume;
-    int seek_unit;
-    bool key_release; /* the side keys report being let go */
+    int volume, far_volume; /* sockets, Bluetooth */
+    int eq;                 /* -1 as on the Disc, 0 off, or a preset */
+    char bluetooth[18]; /* the headphones in use, or empty */
     char lang[12]; /* empty: follow the system */
+    bool shuffle;
+    int repeat;       /* 0 off, 1 all, 2 one */
+    int source;       /* what the queue was made from, and its name */
+    char source_name[1024];
 } saved_state;
 
 /* Folder for settings. Falls back to memory only when it can't be written. */

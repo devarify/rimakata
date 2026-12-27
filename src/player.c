@@ -6,10 +6,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "audio_out.h"
 #include "decoder.h"
+#include "eq.h"
 #include "util.h"
 
 #define BLOCK 2048
@@ -38,7 +42,7 @@ static int32_t seen_limit_ms;
 
 /* Owned by the player thread. */
 static struct {
-    int handle;
+    bool open;
     unsigned int rate, out_rate, step; /* step: whole-number upsampling for unusual rates */
     int64_t base, written;             /* frames at out_rate */
     float gain;
@@ -46,7 +50,7 @@ static struct {
     int32_t *recent; /* what is still in the output buffer, to play again after a pause */
     unsigned int recent_size, recent_at, replay;
     bool done;
-} song = {.handle = -1};
+} song;
 
 static void publish(player_state state, bool with_position)
 {
@@ -72,9 +76,8 @@ static void publish(player_state state, bool with_position)
 
 static void close_song(void)
 {
-    if (song.handle >= 0)
-        decoder_close(song.handle);
-    song.handle = -1;
+    decoder_close();
+    song.open = false;
     song.replay = 0;
 }
 
@@ -91,7 +94,7 @@ static unsigned int output_rate(unsigned int rate)
 static int next_block(int32_t *out)
 {
     static int32_t in[BLOCK * 2];
-    int n = decoder_read(song.handle, in, BLOCK / (int)song.step);
+    int n = decoder_read(in, BLOCK / (int)song.step);
     if (n <= 0)
         return n;
     int32_t *o = out;
@@ -108,48 +111,22 @@ static int next_block(int32_t *out)
         song.last[0] = in[i * 2];
         song.last[1] = in[i * 2 + 1];
     }
+    eq_run(out, (unsigned int)n * song.step);
     return n * (int)song.step;
 }
 
-static bool urgent(void)
+/* fresh: just opened, so already at the start. Not every format takes a jump well, so none is made then. */
+static void go_to(int32_t position_ms, bool fresh)
 {
-    pthread_mutex_lock(&lock);
-    bool yes = ask.quit || ask.play || ask.seek;
-    pthread_mutex_unlock(&lock);
-    return yes;
-}
-
-static void go_to(int32_t position_ms)
-{
-    int64_t target = (int64_t)position_ms * song.out_rate / 1000;
     song.replay = 0;
     song.recent_at = 0;
     song.done = false;
     song.written = 0;
     song.last[0] = song.last[1] = 0;
-    if (position_ms <= 0 || decoder_seek(song.handle, position_ms)) {
-        song.base = position_ms > 0 ? target : 0;
-        if (position_ms <= 0)
-            decoder_seek(song.handle, 0);
-        return;
-    }
-    /* No usable seek: decode up to the target without playing it. */
-    static int32_t skip[BLOCK * 2];
-    song.base = 0;
-    int empty = 0;
-    while (song.base < target && !urgent()) {
-        int n = next_block(skip);
-        if (n < 0 || (n == 0 && ++empty > 200))
-            break;
-        song.base += n;
-    }
-}
-
-static bool rewind_song(const char *path)
-{
-    decoder_close(song.handle);
-    song.handle = decoder_open(path);
-    return song.handle >= 0;
+    eq_reset();
+    song.base = position_ms > 0 ? (int64_t)position_ms * song.out_rate / 1000 : 0;
+    if (position_ms > 0 || !fresh)
+        decoder_seek(position_ms > 0 ? position_ms : 0);
 }
 
 static bool remember(unsigned int frames)
@@ -169,20 +146,19 @@ static bool remember(unsigned int frames)
 static player_state open_song(const char *path, int32_t position_ms)
 {
     close_song();
-    track_info info;
-    if (!decoder_info(path, &info, false))
+    decoder_info info;
+    if (!decoder_open(path, &info))
         return PLAYER_BAD_FILE;
+    song.open = true;
     unsigned int out = output_rate((unsigned int)info.rate);
-    if (!out)
+    if (!out) {
+        note("song failed: %s | no output for %d Hz", path_name(path), info.rate);
         return PLAYER_BAD_FILE;
-    if (decoder_seek_unit() == SEEK_UNKNOWN)
-        decoder_set_seek_unit(decoder_measure_seek(path, &info));
-    song.handle = decoder_open(path);
-    if (song.handle < 0)
-        return PLAYER_BAD_FILE;
+    }
     song.rate = (unsigned int)info.rate;
     song.out_rate = out;
     song.step = out / song.rate;
+    eq_rate(out);
     song.gain = info.gain_db != 0 ? powf(10, info.gain_db / 20) : 1;
     /* Never push a loud song into clipping. */
     if (song.gain > 1 && song.gain * (info.peak > 0 ? info.peak : 1) > 1)
@@ -192,10 +168,13 @@ static player_state open_song(const char *path, int32_t position_ms)
     pthread_mutex_lock(&lock);
     if (!ask.play)
         seen.duration_ms = info.duration_ms;
+    seen.out_rate = (int)out;
+    seen.raised = (int)song.step;
+    seen.gain_db = song.gain == 1 ? 0 : 20 * log10f(song.gain);
     pthread_mutex_unlock(&lock);
     if (!ao_open(out) || !remember(ao_buffer()))
         return PLAYER_BAD_AUDIO;
-    go_to(position_ms);
+    go_to(position_ms, true);
     return PLAYER_PLAYING;
 }
 
@@ -237,6 +216,9 @@ static bool replay(void)
 static void *run(void *unused)
 {
     (void)unused;
+    /* Sound goes before drawing and scanning, but not before everything: a real-time thread could hold up the system. */
+    if (setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -12))
+        note("the player runs at normal priority");
     static int32_t block[BLOCK * 2];
     static char path[1024];
     player_state state = PLAYER_IDLE;
@@ -278,13 +260,14 @@ static void *run(void *unused)
                 state = PLAYER_PAUSED;
             quiet_since = now_ms();
             publish(state, state == PLAYER_PLAYING || state == PLAYER_PAUSED);
-        } else if (seek && (state == PLAYER_PLAYING || state == PLAYER_PAUSED || state == PLAYER_ENDED) && song.handle >= 0) {
+        } else if (seek && (state == PLAYER_PLAYING || state == PLAYER_PAUSED || state == PLAYER_ENDED) && song.open) {
             ao_stop();
-            seek_unit u = decoder_seek_unit();
-            if (u != SEEK_SECONDS && u != SEEK_MILLISECONDS && !rewind_song(path))
+            decoder_info again;
+            bool ended = state == PLAYER_ENDED;
+            if (ended && !decoder_open(path, &again)) /* what is left after the end can't be trusted to jump */
                 state = PLAYER_BAD_FILE;
             else {
-                go_to(position);
+                go_to(position, ended);
                 empty = 0;
                 state = paused ? PLAYER_PAUSED : PLAYER_PLAYING;
                 if (!paused) {
@@ -352,7 +335,6 @@ static void *run(void *unused)
     ao_close();
     free(song.recent);
     memset(&song, 0, sizeof(song));
-    song.handle = -1;
     return NULL;
 }
 

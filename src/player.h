@@ -10,6 +10,9 @@ typedef struct {
     player_state state;
     int32_t position_ms, duration_ms;
     unsigned int serial; /* which player_play call this answers */
+    int out_rate;        /* what goes to the DAC or the headphones, 0 when nothing is open */
+    int raised;          /* 2 when every frame became two, 1 when nothing was added */
+    float gain_db;       /* from ReplayGain, as really used */
 } player_status;
 
 bool player_start(void (*changed)(void));

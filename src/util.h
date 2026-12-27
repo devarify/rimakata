@@ -1,6 +1,7 @@
 #ifndef RK_UTIL_H
 #define RK_UTIL_H
 
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -14,6 +15,8 @@ char *read_file(const char *path, size_t max, size_t *length);
 /* Replaces the file in one step, so a power cut leaves either the old or the new content. */
 bool write_file(const char *path, const void *data, size_t length);
 bool file_exists(const char *path);
+/* Memory that can still be had without the system getting into trouble, in bytes. */
+double memory_free(void);
 bool make_dirs(const char *path);
 char *text_dup(const char *text);
 /* Copies valid UTF-8 only: control characters become spaces, broken bytes become '?'. */
@@ -22,6 +25,12 @@ const char *path_name(const char *path);
 void path_dir(char *out, size_t size, const char *path);
 /* Path without its extension. */
 void path_stem(char *out, size_t size, const char *path);
+/* Remembers what went wrong, for the report; also goes to stderr. */
+void note(const char *format, ...) __attribute__((format(printf, 1, 2)));
+/* Everything remembered, oldest first; caller frees. */
+char *notes(void);
 bool has_ext(const char *path, const char *ext);
+/* Runs "sh script command argument" and collects what it prints. Returns its exit code, -1 on time-out or stop. */
+int run_script(const char *script, const char *command, const char *argument, char *out, size_t size, int limit_ms, atomic_bool *stop);
 
 #endif

@@ -8,7 +8,7 @@ export R
 tool() { printf '#!/bin/bash\n%s\n' "$2" > "$R/bin/$1"; chmod +x "$R/bin/$1"; }
 tool rfkill 'exit 0'
 tool pidof 'exit 1'
-tool wpa_supplicant '[ "$$" ] && touch "$R/radio"; trap "rm -f $R/radio; exit 0" TERM; while :; do sleep 0.05; done'
+tool wpa_supplicant 'while [ $# -gt 0 ]; do case $1 in -c) cp "$2" "$R/dipakai.conf";; -c*) cp "${1#-c}" "$R/dipakai.conf";; esac; shift; done; [ "$$" ] && touch "$R/radio"; trap "rm -f $R/radio; exit 0" TERM; while :; do sleep 0.05; done'
 tool wpa_cli 'while [ "${1#-}" != "$1" ]; do shift 2; done
 case $1 in ping) [ -f "$R/radio" ] && echo PONG;; scan) echo OK;; reconnect) echo -n u >> "$R/ups"; echo OK;; reconfigure) echo OK;;
 status) [ -f "$R/salah" ] && echo wpa_state=SCANNING || echo wpa_state=COMPLETED;;

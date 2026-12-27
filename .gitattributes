@@ -1,5 +1,9 @@
 * text=auto eol=lf
 *.png binary
 *.ttf binary
+*.zip binary
 *.so.1 binary
 dist/apps/rimakata/rimakata binary
+*.otf binary
+*.jpg binary
+tests/contoh/** binary

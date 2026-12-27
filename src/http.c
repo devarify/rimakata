@@ -146,7 +146,7 @@ int http_get(const http_server *server, const char *path, char **body, atomic_bo
     while ((result = mbedtls_ssl_handshake(&ssl)) && again(result, fd, end, stop))
         ;
     if (result || !trusted(&ssl)) {
-        fprintf(stderr, "TLS with %s: %d, certificate flags 0x%x\n", server->host, result,
+        note("TLS with %s: %d, certificate flags 0x%x", server->host, result,
                 (unsigned)mbedtls_ssl_get_verify_result(&ssl));
         goto done;
     }

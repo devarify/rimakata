@@ -4,125 +4,122 @@
 
 #include <dlfcn.h>
 #include <math.h>
-#include <pthread.h>
-#include <stdatomic.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <unistd.h>
 
+#include "tags.h"
 #include "util.h"
+
+#define FRAMES 512 /* what the SDK example asks for at a time */
 
 static struct {
     void *library;
     __typeof__(wzInitAllFileHandle) *init;
     __typeof__(WzCloseAllFileHandle) *shutdown;
     __typeof__(GetAudioMediaInfo) *info;
-    __typeof__(GetAudioMediaInfoSimple) *info_simple;
     __typeof__(AudioCodecOpen) *open;
     __typeof__(AudioCodecRead) *read;
     __typeof__(AudioCodecSeek) *seek;
     __typeof__(AudioCodecClose) *close;
-    __typeof__(AudioCodecGetPicBytesNew) *picture;
 } api;
-static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static _Atomic seek_unit unit = SEEK_UNKNOWN;
 
-bool decoder_init(void)
+static struct {
+    bool started;
+    int handle;
+    /* The header doesn't say whether a mono song comes as one or two channels, so the sound tells. */
+    enum { STEREO, MONO, MONO_UNSURE } layout;
+    int32_t block[FRAMES * 2];
+    int have, at;
+} now = {.handle = -1};
+
+bool decoder_load(void)
 {
     const char *path = getenv("RIMAKATA_DECODER");
     void *l = dlopen(path ? path : "/usr/lib/libfiio_decoder.so", RTLD_NOW | RTLD_LOCAL);
     if (!l) {
-        fprintf(stderr, "Decoder: %s\n", dlerror());
+        note("decoder: %s", dlerror());
         return false;
     }
     api.init = dlsym(l, "wzInitAllFileHandle");
     api.shutdown = dlsym(l, "WzCloseAllFileHandle");
     api.info = dlsym(l, "GetAudioMediaInfo");
-    api.info_simple = dlsym(l, "GetAudioMediaInfoSimple");
     api.open = dlsym(l, "AudioCodecOpen");
     api.read = dlsym(l, "AudioCodecRead");
     api.seek = dlsym(l, "AudioCodecSeek");
     api.close = dlsym(l, "AudioCodecClose");
-    api.picture = dlsym(l, "AudioCodecGetPicBytesNew");
     /* Without the Simple call this is the old library, whose MediaInfo has another layout. */
-    if (!api.init || !api.shutdown || !api.info || !api.info_simple || !api.open || !api.read ||
-        !api.seek || !api.close) {
-        fprintf(stderr, "Decoder: this firmware has an older decoder library\n");
+    if (!api.init || !api.shutdown || !api.info || !api.open || !api.read || !api.seek || !api.close || !dlsym(l, "GetAudioMediaInfoSimple")) {
+        note("decoder: this firmware has an older decoder library");
         dlclose(l);
         return false;
     }
     api.library = l;
-    api.init();
     return true;
 }
 
-void decoder_shutdown(void)
+void decoder_unload(void)
 {
-    pthread_mutex_lock(&lock);
+    decoder_close();
     if (api.library)
+        dlclose(api.library);
+    memset(&api, 0, sizeof(api));
+}
+
+void decoder_close(void)
+{
+    if (now.handle >= 0)
+        api.close(now.handle);
+    if (now.started)
         api.shutdown();
-    api.library = NULL;
-    pthread_mutex_unlock(&lock);
+    now.handle = -1;
+    now.started = false;
+    now.have = now.at = 0;
 }
 
-static int number(const char *text)
+/* Fills the block. >0 frames, 0 nothing yet, -1 end, other values below 0 are what the decoder said. */
+static int fill(void)
 {
-    int n = text ? atoi(text) : 0;
-    return n > 0 && n < 10000 ? n : 0;
-}
-
-/* Seconds or milliseconds: pick whichever is closer to what size and bit rate suggest. */
-static int32_t duration_ms(const struct MediaInfo *m, const char *path)
-{
-    if (m->duration <= 0)
-        return 0;
-    struct stat st;
-    double bits = m->bitRate > 0 ? m->bitRate : 0;
-    if (bits > 0 && bits < 20000)
-        bits *= 1000; /* given in kbit/s */
-    if (bits > 0 && stat(path, &st) == 0 && st.st_size > 0) {
-        double guess = (double)(st.st_size - (m->picSize > 0 && m->picSize < st.st_size ? m->picSize : 0)) * 8 / bits;
-        if (guess > 0.5) {
-            double as_s = fabs(log(m->duration / guess)), as_ms = fabs(log(m->duration / 1000.0 / guess));
-            if (as_s < as_ms && m->duration < 2000000)
-                return m->duration * 1000;
-            return m->duration;
+    int size = now.layout == STEREO ? 8 : 4;
+    int bytes = api.read(now.handle, (char *)now.block, FRAMES * size);
+    if (bytes <= 0)
+        return bytes;
+    if (bytes > FRAMES * size || bytes % size)
+        return -100000 - bytes;
+    int samples = bytes / 4;
+    if (now.layout == MONO_UNSURE) {
+        bool sound = false, pairs = samples % 2 == 0;
+        for (int i = 0; i + 1 < samples; i += 2) {
+            sound |= now.block[i] || now.block[i + 1];
+            pairs &= now.block[i] == now.block[i + 1];
         }
+        if (sound)
+            now.layout = pairs ? STEREO : MONO;
     }
-    return m->duration < 10000 ? m->duration * 1000 : m->duration;
+    if (now.layout != STEREO) {
+        for (int i = samples - 1; i >= 0; --i)
+            now.block[i * 2] = now.block[i * 2 + 1] = now.block[i];
+        return samples;
+    }
+    return samples / 2;
 }
 
-bool decoder_info(const char *path, track_info *out, bool with_lyrics)
+static bool try_open(const char *path, decoder_info *out)
 {
     memset(out, 0, sizeof(*out));
+    decoder_close();
+    api.init();
+    now.started = true;
     struct MediaInfo *m = NULL;
-    pthread_mutex_lock(&lock);
-    int result = api.library ? (with_lyrics ? api.info : api.info_simple)((char *)path, &m) : -1;
-    pthread_mutex_unlock(&lock);
-    bool ok = result > 0 && m && m->sampleRate > 0 && (m->channels == 1 || m->channels == 2);
-    if (ok) {
-        text_clean(out->title, TEXT_MAX, m->title);
-        text_clean(out->artist, TEXT_MAX, m->artist);
-        text_clean(out->album, TEXT_MAX, m->album);
-        text_clean(out->album_artist, TEXT_MAX, m->album_artist);
-        out->disc = number(m->disc);
-        out->track = number(m->track);
+    int result = api.info((char *)path, &m);
+    if (result > 0 && m) {
         out->rate = m->sampleRate;
         out->channels = m->channels;
-        out->duration_ms = duration_ms(m, path);
+        out->duration_ms = m->duration <= 0 ? 0 : m->duration < 10000 ? m->duration * 1000 : m->duration; /* seconds or ms */
         if (isfinite(m->replaygain_track_gain) && fabsf(m->replaygain_track_gain) < 30)
             out->gain_db = m->replaygain_track_gain;
         if (isfinite(m->replaygain_track_peak) && m->replaygain_track_peak > 0 && m->replaygain_track_peak < 10)
             out->peak = m->replaygain_track_peak;
-        if (with_lyrics && m->lrc && m->lrc_size > 0 && m->lrc_size < 1000000) {
-            size_t n = strnlen(m->lrc, (size_t)m->lrc_size);
-            if ((out->lyrics = malloc(n + 1))) {
-                memcpy(out->lyrics, m->lrc, n);
-                out->lyrics[n] = '\0';
-            }
-        }
     }
     if (m) {
         free(m->title);
@@ -137,106 +134,66 @@ bool decoder_info(const char *path, track_info *out, bool with_lyrics)
         free(m->cue_sheet);
         free(m);
     }
-    return ok;
-}
-
-int decoder_open(const char *path)
-{
-    pthread_mutex_lock(&lock);
-    int handle = api.library ? api.open((char *)path, NULL, NULL, 0) : -1;
-    pthread_mutex_unlock(&lock);
-    return handle;
-}
-
-void decoder_close(int handle)
-{
-    pthread_mutex_lock(&lock);
-    if (api.library && handle >= 0)
-        api.close(handle);
-    pthread_mutex_unlock(&lock);
-}
-
-int decoder_read(int handle, int32_t *frames, int count)
-{
-    int bytes = count * 8;
-    pthread_mutex_lock(&lock);
-    int n = api.library ? api.read(handle, (char *)frames, bytes) : -1;
-    pthread_mutex_unlock(&lock);
-    if (n < 0 || n > bytes || n % 8)
-        return -1;
-    return n / 8;
-}
-
-static void raw_seek(int handle, double position)
-{
-    pthread_mutex_lock(&lock);
-    if (api.library)
-        api.seek(handle, position);
-    pthread_mutex_unlock(&lock);
-}
-
-bool decoder_seek(int handle, int32_t position_ms)
-{
-    if (unit != SEEK_SECONDS && unit != SEEK_MILLISECONDS)
-        return false;
-    raw_seek(handle, unit == SEEK_SECONDS ? position_ms / 1000.0 : position_ms);
-    return true;
-}
-
-void *decoder_picture(const char *path, size_t max, size_t *length)
-{
-    char *data = NULL;
-    pthread_mutex_lock(&lock);
-    int n = api.library && api.picture ? api.picture((char *)path, &data, (int)max) : 0;
-    pthread_mutex_unlock(&lock);
-    if (n <= 0 || (size_t)n > max || !data) {
-        free(data);
-        return NULL;
+    int said_rate = out->rate, said_channels = out->channels;
+    /* The file itself knows its length and shape best. */
+    static track_info file;
+    if (tags_read(path, &file)) {
+        if (file.duration_ms > 0)
+            out->duration_ms = file.duration_ms;
+        if (out->rate <= 0)
+            out->rate = file.rate;
+        if (out->channels <= 0)
+            out->channels = file.channels;
     }
-    *length = (size_t)n;
-    return data;
-}
-
-void decoder_set_seek_unit(seek_unit value)
-{
-    unit = value;
-}
-
-seek_unit decoder_seek_unit(void)
-{
-    return unit;
-}
-
-/* Jump to 5 s before the end and count what is left. */
-static bool leaves_five_seconds(const char *path, const track_info *info, double target)
-{
-    int handle = decoder_open(path);
-    if (handle < 0)
-        return false;
-    raw_seek(handle, target);
-    static int32_t block[1024 * 2];
-    int64_t frames = 0;
-    int empty = 0;
-    while (frames < (int64_t)info->rate * 9) {
-        int n = decoder_read(handle, block, 1024);
-        if (n < 0 || (n == 0 && ++empty > 50))
-            break;
-        if (n == 0)
-            usleep(2000);
-        frames += n;
+    int first = 0;
+    if (out->rate > 0 && (out->channels == 1 || out->channels == 2)) {
+        now.handle = api.open((char *)path, NULL, NULL, 0);
+        now.layout = out->channels == 1 ? MONO_UNSURE : STEREO;
+        for (int i = 0; now.handle >= 0 && i < 100 && (first = fill()) == 0; ++i)
+            usleep(5000);
+        if (first > 0) {
+            now.have = first;
+            return true;
+        }
     }
-    decoder_close(handle);
-    return frames > info->rate * 2 && frames < (int64_t)info->rate * 9;
+    note("song failed: %s | info %d rate %d channels %d | file rate %d channels %d | open %d read %d", path_name(path), result, said_rate,
+         said_channels, file.rate, file.channels, now.handle, first);
+    decoder_close();
+    return false;
 }
 
-seek_unit decoder_measure_seek(const char *path, const track_info *info)
+bool decoder_open(const char *path, decoder_info *info)
 {
-    if (info->duration_ms < 30000 || info->rate <= 0)
-        return SEEK_UNKNOWN;
-    double target = info->duration_ms - 5000;
-    if (leaves_five_seconds(path, info, target / 1000))
-        return SEEK_SECONDS;
-    if (leaves_five_seconds(path, info, target))
-        return SEEK_MILLISECONDS;
-    return SEEK_NONE;
+    if (!api.library || !file_exists(path))
+        return false;
+    return try_open(path, info) || try_open(path, info);
+}
+
+int decoder_read(int32_t *frames, int count)
+{
+    int done = 0;
+    while (now.handle >= 0 && done < count) {
+        if (now.at == now.have) {
+            now.at = now.have = 0;
+            int n = fill();
+            if (n < -1)
+                note("read said %d", n);
+            if (n <= 0)
+                return done ? done : n < 0 ? -1 : 0;
+            now.have = n;
+        }
+        int n = now.have - now.at < count - done ? now.have - now.at : count - done;
+        memcpy(frames + done * 2, now.block + now.at * 2, (size_t)n * 8);
+        now.at += n;
+        done += n;
+    }
+    return done ? done : -1;
+}
+
+/* Milliseconds: with seconds the decoder starts over (seen on real devices by the Disc Albums project). */
+void decoder_seek(int32_t position_ms)
+{
+    now.have = now.at = 0;
+    if (now.handle >= 0)
+        api.seek(now.handle, position_ms);
 }

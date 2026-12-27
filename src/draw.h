@@ -4,8 +4,9 @@
 #include <lvgl/lvgl.h>
 
 #include "cover.h"
+#include "icons.h"
 
-typedef enum { F16, F18, F18B, F21X, F22X, F25X, F30X, F40X, F_COUNT } font_id;
+typedef enum { F16, F18, F18B, F21X, F22X, F25X, F30X, F40X, I20, I26, I34, I44, F_COUNT } font_id;
 
 /* cjk: the firmware's font for letters that Red Hat Display lacks. */
 void draw_init(const char *cjk);
@@ -13,22 +14,40 @@ void draw_free(void);
 const lv_font_t *font(font_id id);
 
 extern palette colors;
+extern const palette plain_colors; /* the library; players take the colours of the album */
+#define SURFACE 0x241B20
+#define NO_COLOR UINT32_MAX
 lv_color_t rgb(uint32_t c);
 
 lv_obj_t *box(lv_obj_t *parent, int x, int y, int w, int h);
 lv_obj_t *filled(lv_obj_t *parent, int x, int y, int w, int h, int radius, uint32_t color);
 /* Breaks text into lines of about the same length. LVGL alone would also break inside "a.lrc" and "1:01". */
 void fold(char *out, size_t size, const char *in, const lv_font_t *f, int width);
+/* How many lines that would be. */
+int fold_lines(const char *in, const lv_font_t *f, int width);
 /* Centred text. rows > 0: at most that many lines, then "...". */
 lv_obj_t *words(lv_obj_t *parent, int x, int y, int w, int rows, font_id f, uint32_t color, const char *s);
-lv_obj_t *icon(lv_obj_t *parent, const char *symbol, uint32_t color);
+/* I20 to I44 with the signs of icons.h */
+lv_obj_t *icon(lv_obj_t *parent, const char *symbol, font_id size, uint32_t color);
 /* Only touches the label when the text is new, so nothing is redrawn for free. */
 void set_words(lv_obj_t *label, const char *s);
 
-/* The ring on the edge: 120 marks, longer where a line of lyrics starts. */
-#define MARKS 120
-void ring_create(lv_obj_t *parent);
-void ring_set(const bool *longer, int done);
-void ring_progress(int done);
+typedef void (*action)(int);
+/* The furthest the finger went since it came down. More than this is a swipe and presses nothing. */
+extern int travel;
+#define TAP_TRAVEL 18
+lv_obj_t *button(lv_obj_t *parent, int x, int y, int w, int h, action run, int arg);
+lv_obj_t *icon_button(lv_obj_t *parent, int x, int y, int size, const char *symbol, font_id f, uint32_t color, action run, int arg);
+/* back may be NO_COLOR. */
+lv_obj_t *text_button(lv_obj_t *parent, int x, int y, int w, int h, uint32_t back, uint32_t ink, const char *s, action run, int arg);
+lv_obj_t *solid(lv_obj_t *o, uint32_t color);
+
+typedef struct {
+    lv_obj_t *obj;
+    lv_img_dsc_t image;
+} picture;
+void picture_create(picture *p, lv_obj_t *parent, int x, int y);
+/* data stays with the caller; NULL hides it. clear: has see-through parts. */
+void picture_set(picture *p, const uint32_t *data, int size, bool clear);
 
 #endif

@@ -9,12 +9,16 @@ typedef struct {
     char hex[65];        /* the real name */
     int signal;
     bool open, usable, saved;
+    bool disc;           /* known from the Disc's own Settings */
 } wifi_net;
 
 typedef enum { WIFI_OK, WIFI_NO_NETWORK, WIFI_FAILED } wifi_result;
 
 /* Everything here blocks, so it runs on the network thread. The radio is only on between up/scan and down. */
-void wifi_init(const char *script);
+/* disc: the Disc's own network file. Its networks are used as they are and never changed. */
+void wifi_init(const char *script, const char *disc);
+/* How many of them there are. */
+int wifi_from_disc(void);
 bool wifi_has_saved(void);
 int wifi_scan(wifi_net *list, int max, atomic_bool *stop);
 wifi_result wifi_up(atomic_bool *stop);

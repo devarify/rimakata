@@ -5,9 +5,9 @@
 #include <unistd.h>
 
 #include "check.h"
-#include "decoder.h"
 #include "lyrics.h"
 #include "store.h"
+#include "fake_song.h"
 #include "util.h"
 
 static const char *root;
@@ -83,9 +83,9 @@ int main(int argc, char **argv)
     root = argv[1];
     char *ca = read_file(argv[3], 100000, NULL);
     http_server server = {"localhost", argv[2], ca};
-    if (!decoder_init() || !ca) return 2;
+    if (!true || !ca) return 2;
     store_init(at("data"));
-    wifi_init("src/wifi.sh");
+    wifi_init("src/wifi.sh", at("disc.conf"));
     names();
     lyrics_start(NULL, &server);
     answers();
@@ -94,7 +94,7 @@ int main(int argc, char **argv)
 
     /* Without the Wi-Fi: every local source, in order, and never the radio. */
     lyrics_song a = make("Ada", "X", "Y", 200000);
-    put("musik/Ada.flac", "FAKE\nms=200000\nlyrics=[00:01.00]tanam|[00:02.00]b|[00:03.00]c\n");
+    if (!fake_song(at("musik/Ada.flac"), "FAKE\nms=200000\nlyrics=[00:01.00]tanam|[00:02.00]b|[00:03.00]c\n")) exit(2);
     CHECK(ask1(a, false, false, &n) == LYR_READY && n == 3);
     put("musik/Ada.lrc", "[00:01.00]samping\n[00:02.00]b");
     CHECK(ask1(a, false, false, &n) == LYR_READY && n == 2);
@@ -186,7 +186,27 @@ int main(int argc, char **argv)
     CHECK(wifi_has_saved());
     put("data/wifi.conf", "network={\n\tssid=zz\n\tssid=abc\n");
     CHECK(!wifi_has_saved());
-    decoder_shutdown();
+    /* Networks that the Disc knows already. */
+    unlink(at("data/wifi.conf")); store_init(at("data"));
+    CHECK(!wifi_has_saved() && wifi_from_disc() == 0);
+    put("disc.conf", "ctrl_interface=/var/run/x\nupdate_config=1\ncountry=ID\n\nnetwork={\n\tssid=\"Rumah\"\n\tpsk=\"sandi } rumah\"\n\tdisabled=1\n}\nnetwork={\n\tssid=436166c3a9\n\tkey_mgmt=NONE\n}\nnetwork={\n\tssid=P\"A\\\\B\"\n\tpsk=\"terpotong");
+    CHECK(wifi_from_disc() == 3 && wifi_has_saved(), "%d", wifi_from_disc());
+    CHECK(wifi_save("4b616e746f72", "12345678"));
+    unlink(at("salah")); unlink(at("dipakai.conf"));
+    CHECK(wifi_up(&stop) == WIFI_OK);
+    char *all = read_file(at("dipakai.conf"), 9999, NULL), *entry = all;
+    int entries = 0, ends = 0;
+    while (entry && (entry = strstr(entry, "network={"))) ++entries, ++entry;
+    for (char *row = all; row && (row = strstr(row, "\n}")); ++row) ++ends;
+    CHECK(all && entries == 4 && ends == 4 && strstr(all, "sandi } rumah") && strstr(all, "country=ID") && !strstr(all, "disabled") && !strstr(all, "/var/run/x") && strstr(all, "4b616e746f72"), "%d %d\n%s", entries, ends, all ? all : "-");
+    free(all);
+    CHECK(!flag("data/wifi-semua.conf")); /* the passwords are not left behind */
+    static wifi_net seen[8]; int found = wifi_scan(seen, 8, &stop);
+    CHECK(found == 4 && seen[0].saved && seen[0].disc && !strcmp(seen[0].name, "Rumah"), "%d", found);
+    for (int i = 0; i < found; ++i) CHECK(seen[i].disc == (strcmp(seen[i].name, "Kantor") != 0), "%s", seen[i].name);
+    wifi_down(); CHECK(!flag("radio"));
+    char *kept = read_file(at("disc.conf"), 9999, NULL); CHECK(kept && strstr(kept, "disabled=1") && !strstr(kept, "4b616e")); free(kept); /* only read */
+    srand(4); for (int i = 0; i < 300; ++i) { char junk[200]; for (int k = 0; k < 199; ++k) junk[k] = "ssid=\"\\xP{}\n\tnetwork"[rand() % 21]; junk[199] = 0; put("disc.conf", junk); wifi_from_disc(); }
     free(ca);
     return CHECK_DONE("lirik dan jaringan");
 }

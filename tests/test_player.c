@@ -1,10 +1,15 @@
 /* The player on the pretend DAC. Every heard sample is checked. argv[1] picks a part, so parts run side by side. */
+#include <dlfcn.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
+#include "audio_out.h"
 #include "check.h"
 #include "decoder.h"
+#include "eq.h"
+#include "fake_song.h"
 #include "fake_hw.h"
 #include "player.h"
 #include "util.h"
@@ -18,7 +23,7 @@ static const char *song(const char *name, const char *fields)
     char text[600];
     snprintf(p[i], sizeof(p[i]), "%s/%s", dir, name);
     snprintf(text, sizeof(text), "FAKE\n%s\n", fields);
-    if (!write_file(p[i], text, strlen(text))) exit(2);
+    if (!fake_song(p[i], text)) exit(2);
     return p[i];
 }
 static bool wait_state(player_state s, int ms)
@@ -118,21 +123,35 @@ static void part_storm(void)
 static void part_units(void)
 {
     const char *a = song("a.flac", "ms=200000"), *up = song("u.flac", "ms=60000\nrate=22050"), *loud = song("k.flac", "ms=60000\ngain=6");
-    const char *want = getenv("FAKE_SEEK");
     player_play(a, 90000, false); CHECK(wait_state(PLAYER_PLAYING, 4000));
-    seek_unit u = decoder_seek_unit();
-    CHECK(u == (!want ? SEEK_SECONDS : !strcmp(want, "ms") ? SEEK_MILLISECONDS : SEEK_NONE), "%d", u);
-    rest(200); CHECK(near(hw.heard[1000], 90 * 48000 + 1000, want && !strcmp(want, "none") ? 2048 : 10), "%d", hw.heard[1000]);
+    rest(200); CHECK(near(hw.heard[1000], 90 * 48000 + 1000, 10), "%d", hw.heard[1000]);
     long long from = hw.frames; player_seek(30000); rest(400); CHECK(near(player_get().position_ms, 30300, 200), "%d", player_get().position_ms);
     CHECK(hw.frames > from);
     player_play(up, 0, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(500);
     CHECK(near(player_get().position_ms, 500, 120), "%d", player_get().position_ms);
+    /* The ways a healthy song was refused, or could be, on a real Disc. */
+    const char *odd[] = {song("tanpa-laju.flac", "ms=60000\nnorate=1"), song("mogok.flac", "ms=60000\nflaky=1"), song("awal.flac", "ms=60000\nstart=1"),
+                         song("mono.flac", "ms=60000\nchannels=1"), song("mono2.flac", "ms=60000\nchannels=1\npairs=1"), song("hires.flac", "ms=60000\nrate=192000")};
+    for (int i = 0; i < 6; ++i) {
+        player_pause(true); wait_state(PLAYER_PAUSED, 700); rest(30);
+        long long start = hw.frames;
+        player_play(odd[i], 0, false); CHECK(wait_state(PLAYER_PLAYING, 1500), "%d", i); rest(400);
+        CHECK(near(player_get().position_ms, 400, 120) && player_get().duration_ms == 60000, "%d: %d", i, player_get().position_ms);
+        if (hw.heard && start + 5000 < hw.heard_room) CHECK(near(hw.heard[start + 5000], 5000, 0) || i == 5, "%d: %d", i, hw.heard[start + 5000]);
+    }
     player_play(loud, 0, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(100); /* no peak known: never louder than the file */
     CHECK(player_get().state == PLAYER_PLAYING);
 }
 static void part_sleep(void)
 {
     const char *a = song("a.flac", "ms=200000");
+    /* The position must follow the sound also when the driver can't tell what is waiting. */
+    hw.no_delay = 1; player_play(a, 0, false); wait_state(PLAYER_PLAYING, 1500); rest(1500);
+    for (int i = 0; i < 5; ++i) { int p = player_get().position_ms, h = (int)(hw.frames / 48); CHECK(near(p, h, 60), "%d, terdengar %d", p, h); rest(97); }
+    player_seek(40000); rest(900); { long long h0 = hw.frames; int p0 = player_get().position_ms; rest(500); CHECK(hw.frames > h0 + 20000 && near(player_get().position_ms - p0, 500, 60)); CHECK(near(p0, 40900, 150), "%d", p0); }
+    hw.no_delay = 0;
+    /* A PCM that swallows everything at once is noticed and opened again. */
+    int opens = hw.pcm_opens; hw.runaway = 1; rest(500); hw.runaway = 0; rest(400); CHECK(hw.pcm_opens > opens && player_get().state == PLAYER_PLAYING);
     player_play(a, 5000, false); wait_state(PLAYER_PLAYING, 1500); rest(300);
     CHECK(hw.dac_powered == 1);
     player_pause(true); wait_state(PLAYER_PAUSED, 700); int32_t at = player_get().position_ms;
@@ -143,17 +162,59 @@ static void part_sleep(void)
     player_pause(true); wait_state(PLAYER_PAUSED, 700); rest(3500); CHECK(hw.dac_powered == 0); /* and again */
 }
 
+/* What was set on the Disc, and the equalizer. */
+static void part_tune(void)
+{
+    const char *a = song("a.flac", "ms=200000");
+    ao_tune(&(ao_tuning){.balance = 6, .filter = 4, .dre = 1}); ao_set_volume(100);
+    player_play(a, 0, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(150);
+    CHECK(hw.percent_left == 6 && hw.percent_right == 0 && hw.filter == 4 && hw.dre == 1, "%d %d", hw.percent_left, hw.percent_right);
+    ao_set_volume(0); rest(50); CHECK(hw.percent_left == 255 && hw.percent_right == 255);
+    player_pause(true); wait_state(PLAYER_PAUSED, 700);
+    ao_tune(&(ao_tuning){.balance = -99, .filter = 77, .dre = -1}); hw.filter = hw.dre = -5; ao_set_volume(100);
+    player_play(a, 0, false); wait_state(PLAYER_PLAYING, 1500); rest(150); CHECK(hw.percent_left == 0 && hw.percent_right == 20 && hw.filter == -5 && hw.dre == -5, "%d %d", hw.percent_right, hw.filter);
+    player_pause(true); wait_state(PLAYER_PAUSED, 700); eq_set(&(eq_curve){.preamp = -20 * log10(2), .count = 1, .bands = {{1000, 0, 1}}});
+    long long from = hw.frames; player_play(a, 10000, false); wait_state(PLAYER_PLAYING, 1500); rest(300); int want = 10 * 48000 + 5000; CHECK(near(hw.heard[from + 5000], want / 2, 3), "%d, seharusnya %d", hw.heard[from + 5000], want / 2);
+    eq_set(NULL);
+}
+/* Bluetooth headphones instead of the sockets. */
+static void part_bluetooth(void)
+{
+    if (!getenv("RIMAKATA_ALSA")) { printf("tanpa RIMAKATA_ALSA\n"); exit(2); }
+    ao_alsa_library = getenv("RIMAKATA_ALSA");
+    void *lib = dlopen(ao_alsa_library, RTLD_NOW); if (!lib) exit(2);
+    int *gone = dlsym(lib, "fake_alsa_gone"), *late = dlsym(lib, "fake_alsa_late"), *open = dlsym(lib, "fake_alsa_open"), *peak = dlsym(lib, "fake_alsa_peak"); long long *far = dlsym(lib, "fake_alsa_frames");
+    const char *a = song("a.flac", "ms=200000"), *hires = song("h.flac", "ms=60000\nrate=96000");
+    ao_set_volume(100); ao_set_far_volume(100); player_play(a, 0, false); wait_state(PLAYER_PLAYING, 1500); rest(300); CHECK(hw.dac_powered);
+    ao_route("AA:BB:CC:00:00:01"); *late = 2; player_play(a, 20000, false); CHECK(wait_state(PLAYER_PLAYING, 4000)); rest(400);
+    long long local = hw.frames, f0 = *far; int32_t p0 = player_get().position_ms; rest(1000);
+    CHECK(hw.frames == local && !hw.dac_powered && near((int)(*far - f0), 48000, 4000) && near(player_get().position_ms - p0, 1000, 80), "%lld %d", *far - f0, player_get().position_ms - p0);
+    player_seek(90000); rest(700); CHECK(near(player_get().position_ms, 90600, 300), "%d", player_get().position_ms);
+    ao_set_far_volume(0); rest(500); *peak = 0; rest(300); CHECK(*peak == 0, "%d", *peak); ao_set_far_volume(100); rest(500); *peak = 0; rest(1200); int full = *peak; CHECK(full > 0);
+    ao_set_far_volume(50); rest(500); *peak = 0; rest(1200); CHECK(*peak > full * 0.2 && *peak < full * 0.5, "%d dari %d", *peak, full); /* half as loud, not gone */
+    ao_set_volume(0); rest(500); *peak = 0; rest(700); CHECK(*peak > full * 0.2); ao_set_volume(100); ao_set_far_volume(100); /* the sockets have their own */
+    player_pause(true); CHECK(wait_state(PLAYER_PAUSED, 700)); p0 = player_get().position_ms; rest(200); f0 = *far; rest(300); CHECK(*far == f0 && player_get().position_ms == p0); player_pause(false); CHECK(wait_state(PLAYER_PLAYING, 2000));
+    player_play(hires, 0, false); CHECK(wait_state(PLAYER_PLAYING, 2000)); p0 = player_get().position_ms; rest(800); CHECK(near(player_get().position_ms - p0, 800, 100), "%d", player_get().position_ms - p0);
+    *gone = 1; uint64_t t0 = now_ms(); while (player_get().state == PLAYER_PLAYING && now_ms() - t0 < 6000) rest(20); CHECK(player_get().state != PLAYER_PLAYING && hw.frames == local, "%d", player_get().state); /* never out loud by itself */
+    ao_route(""); player_play(a, 5000, false); CHECK(wait_state(PLAYER_PLAYING, 2000)); rest(300); CHECK(hw.frames > local && hw.dac_powered && !*open);
+    *gone = 0; ao_alsa_library = "/tidak/ada.so"; ao_route("AA:BB:CC:00:00:01"); player_play(a, 0, false); rest(300); player_pause(true); rest(100); player_pause(false); rest(300);
+    ao_route(""); dlclose(lib);
+}
+
 int main(int argc, char **argv)
 {
     const char *part = argc > 1 ? argv[1] : "basic";
     hw.heard_room = 48000 * 40; hw.heard = calloc((size_t)hw.heard_room, sizeof(int));
-    if (!mkdtemp(dir) || !decoder_init() || !player_start(NULL)) return 2;
+    if (!mkdtemp(dir) || !decoder_load() || !player_start(NULL)) return 2;
     if (!strcmp(part, "basic")) part_basic();
     else if (!strcmp(part, "bad")) part_bad();
     else if (!strcmp(part, "storm")) part_storm();
     else if (!strcmp(part, "units")) part_units();
+    else if (!strcmp(part, "tune")) part_tune();
+    else if (!strcmp(part, "bluetooth")) part_bluetooth();
     else part_sleep();
-    player_stop(); decoder_shutdown();
+    CHECK(hw.silent == 0, "%lld bagian dikirim ke jalur bisu", hw.silent); /* everything sent was heard */
+    player_stop(); decoder_unload();
     CHECK(hw.dac_powered == 0);
     free(hw.heard);
     char cmd[100]; snprintf(cmd, sizeof(cmd), "rm -rf '%s'", dir); if (system(cmd)) return 2;

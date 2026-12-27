@@ -3,7 +3,7 @@
 
 #include <stdbool.h>
 
-typedef enum { USE_PAUSED, USE_PLAYING, USE_READING } screen_use;
+typedef enum { USE_PAUSED, USE_PLAYING, USE_READING, USE_PHOTO } screen_use;
 
 void power_init(void);
 /* Dims and switches off when nothing was touched for a while. Returns ms until it wants to be asked again. */

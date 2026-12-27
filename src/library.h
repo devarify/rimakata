@@ -6,7 +6,7 @@
 #include <stdint.h>
 
 typedef struct {
-    char *path, *title, *artist, *album, *album_artist;
+    char *path, *title, *artist, *album, *album_artist, *genre;
     int disc, track;
     int32_t duration_ms;
     int64_t size, mtime;
@@ -19,14 +19,37 @@ typedef struct {
 
 /* Tracks sorted by album, disc, track number. A snapshot never changes once published. */
 typedef struct {
-    int track_count, album_count;
+    int track_count, album_count, list_count;
     track *tracks;
     album *albums;
+    char **lists; /* paths of .m3u and .m3u8 files */
 } library;
 
 void library_free(library *lib);
 int library_find(const library *lib, const char *path);
+
+typedef enum { BY_ARTIST, BY_GENRE } group_kind;
+typedef struct {
+    char *name; /* empty: the songs that don't say */
+    int *tracks, count;
+} group;
+typedef struct {
+    group *list;
+    int count;
+} groups;
+/* Sorted by name, the unnamed group last. A song by "A feat. B" counts for A and "A; B" for both. */
+groups library_groups(const library *lib, group_kind kind);
+void groups_free(groups *g);
+/* All songs by title; caller frees. */
+int *library_by_title(const library *lib);
+/* Orders names the way people look for them: letters before signs, case and a leading "The" don't matter. */
+int library_compare_names(const char *a, const char *b);
+/* The group letter for the quick scroll: "A" to "Z", "#", or the first letter of another script. */
+void library_letter(const char *name, char out[8]);
 bool library_is_audio(const char *name);
+
+/* For each song of `old` its number in `fresh`, or -1; caller frees. */
+int *library_renumber(const library *old, const library *fresh);
 
 /* Loads the index of the last scan, or NULL. */
 library *library_load(const char *index_path);

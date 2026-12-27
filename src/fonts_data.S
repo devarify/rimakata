@@ -10,4 +10,5 @@
     font rk_font_medium, "assets/fonts/rhd-medium.ttf"
     font rk_font_bold, "assets/fonts/rhd-bold.ttf"
     font rk_font_black, "assets/fonts/rhd-black.ttf"
+    font rk_font_icons, "assets/fonts/ikon.otf"
     .section .note.GNU-stack,"",%progbits
