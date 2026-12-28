@@ -27,7 +27,7 @@ Pemutar musik lengkap dengan lirik berjalan untuk Snowsky Disc (dual CS43131), d
 | Bagikan | Satu menu, tiga kartu tanpa tombol untuk difoto: album, info lagu, dan lirik. Geser ke samping untuk berpindah; dari layar lirik, kartu lirik tampil dulu. Kartu lirik mencari liriknya sendiri bila belum ada. Bila dibuka untuk lagu yang sedang diputar, kartunya ikut berganti dengan lagu; kartu lagu lain tetap. Layar terang 3 menit; ketuk untuk kembali. |
 | Timer tidur | 15, 30, 45, 60, 90 menit, atau akhir lagu |
 | Warna menu | Delapan warna melingkar mengikuti layar bulat, dengan contoh di tengah |
-| Pengaturan | Bluetooth, USB Audio, isi baterai (hanya di mode USB Audio tanpa DAC), equalizer, Wi-Fi, Setelan dari Disc, jaga telinga, lanjut otomatis, warna menu, bahasa, cek perangkat, keluar |
+| Pengaturan | Bluetooth, USB Audio, isi baterai (hanya di mode USB Audio tanpa DAC), equalizer, Wi-Fi, Setelan dari Disc, jaga telinga, lanjut otomatis, warna menu, bahasa, kunci layar, privasi, cek perangkat, keluar |
 
 Bilah kecil di bawah layar koleksi menunjukkan lagu yang sedang diputar. Baris daftar menyempit mengikuti tepi bulat, sehingga tidak ada teks yang terpotong. Di baris yang sempit, judul didahulukan dan keterangan kanan disembunyikan.
 
@@ -44,6 +44,7 @@ Bilah kecil di bawah layar koleksi menunjukkan lagu yang sedang diputar. Baris d
 - **Layar redup:** sentuhan pertama menerangkan layar. Tombol tetap bekerja, tetapi garis waktu dan baris lirik tidak, supaya lagu tidak meloncat hanya karena layarnya ingin dilihat.
 - **Tombol volume:** sekali, dua kali, dan tahan mengikuti pilihan di Settings Disc. Bila dipakai mengganti lagu, Vol+ = sebelumnya dan Vol− = berikutnya.
 - **Tombol daya:** layar mati atau menyala, musik tetap berjalan. Ditahan 3 detik: keluar.
+- **Kunci layar:** sentuhan yang membangunkan layar hanya menampilkan sampul, judul, dan gembok. Tidak ada yang bisa ditekan; geser ke atas (80 piksel, dua kali lebih tegak daripada mendatar) membukanya. Gesekan kain tidak memperpanjang nyala layar: setelah 8 detik layar dan panel sentuhnya tidur, dan hanya tombol daya yang membangunkannya. Tombol daya selalu langsung membuka, karena menekannya disengaja.
 
 ## Warna dan huruf
 Koleksi memakai dasar hitam, huruf putih, dan satu aksen pilihan pengguna: Koral `#FF86A5` (awal), Jingga, Madu, Limau, Mint, Langit, Lavender, atau Perak. Warna petak dan abu-abunya dihitung dari aksen itu (`draw_theme`). Layar putar mengambil warna dari sampul. Layar lirik memakai warna sampul yang lebih pekat sebagai latar, dengan kontras yang tetap terjaga. Hurufnya Red Hat Display, ikonnya Material Icons Round, dan aksara Asia memakai huruf milik firmware.
@@ -52,7 +53,7 @@ Koleksi memakai dasar hitam, huruf putih, dan satu aksen pilihan pengguna: Koral
 - **Lirik**, urutan sumber: pilihan pengguna, `.lrc` di samping lagu, lirik di dalam file, lalu LRCLIB lewat Wi-Fi. Judul, artis, dan durasi (selisih kurang dari 3 detik) harus cocok. Hasil unduhan disimpan sebagai `.lrc` di samping lagu dan tidak pernah menimpa file yang ada.
 - **Tanpa Wi-Fi:** tawarkan sambung Wi-Fi (utama) atau buka file `.lrc`.
 - **Sinkron:** satu posisi untuk waktu, garis waktu, dan lirik, dihitung dari suara yang benar-benar sudah keluar. Bila pengguna menggulir lirik, layar menunggu 3 detik sebelum kembali ke baris yang dinyanyikan.
-- **Pengatur waktu lirik:** langkah 0,5 detik sampai ±10 detik, disimpan per lagu. Hanya kata-katanya yang bergeser; suara tidak pernah disentuh.
+- **Pengatur waktu lirik:** langkah 0,5 detik sampai ±10 detik, disimpan per lagu. Lewat Bluetooth ada geseran kedua per headphone, dengan langkah 0,1 detik, yang dijumlahkan dengan geseran lagunya. Hanya kata-katanya yang bergeser; suara tidak pernah disentuh.
 - **Buka/tutup:** lagu, posisi, layar, dan perangkat Bluetooth terakhir dipulihkan. Antrean disusun ulang dari sumbernya. Data rusak diabaikan.
 - **Suara:** setiap berhenti atau pindah posisi, PCM ditutup dan disiapkan dari awal. PCM yang sudah dihentikan tidak boleh dipakai lagi.
 - **Tanpa jeda:** antarmuka memberi tahu pemutar lagu berikutnya. Begitu lagu habis dibaca, suaranya masih menunggu di penyangga (500 ms; lewat Bluetooth 200 ms; lewat USB pada sample rate tinggi 80 sampai 200 ms); pada saat itu decoder ditutup dan dibuka untuk lagu berikutnya. PCM tidak pernah berhenti. Judul dan lirik baru berganti saat lagu barunya benar-benar terdengar. Bila sample rate berbeda atau filenya gagal dibuka, lagu selesai seperti biasa.
@@ -60,6 +61,10 @@ Koleksi memakai dasar hitam, huruf putih, dan satu aksen pilihan pengguna: Koral
 - **Pencarian** (`src/search.c`): semua kata harus ada di judul, artis, atau album. Awal kata didahulukan, lalu judul sebelum artis sebelum album. Aksen, tanda baca, dan spasi diabaikan.
 - **Mengetuk lagu yang sedang diputar atau dijeda** melanjutkannya dari tempatnya. Kalau diketuk di daftar lain, daftar itu yang menjadi antreannya.
 - **Bluetooth putus atau kabel DAC dicabut:** lagu dijeda, tidak dilanjutkan lewat colokan. Pemberitahuan yang datang saat layar mati ditampilkan begitu layar menyala.
+- **Menyambung ulang Bluetooth** (`src/bt.c`): tiap 3 detik daftar sambungan ditanyakan langsung ke kernel, tanpa menjalankan program lain. Kalau headphone hilang dua kali berturut-turut, sambungannya dianggap putus, lalu dicoba lagi tujuh kali dengan jeda dari 3 detik sampai semenit. Setelah itu Rimakata tidak lagi memanggil, tetapi tetap menerima headphone yang menyambung sendiri. Lagu tetap dijeda sampai pengguna menekan putar. Memutus dari halaman Bluetooth menghentikan semuanya.
+- **Gangguan suara Bluetooth** tidak memutus headphone: aliran yang kehabisan data disiapkan ulang, dan kalau jalurnya hilang, jalur itu diminta lagi pada sambungan yang sama.
+- **Dibuka dengan headphone Bluetooth terakhir:** lagu menunggu sampai headphone tersambung, atau berlanjut lewat colokan bila percobaan pertama gagal.
+- **Privasi:** gabungan jaringan Wi-Fi hanya ditulis ke RAM. Lirik online dan Wi-Fi dari Disc bisa dimatikan. Rinciannya di [privasi](privasi.md).
 - **USB Audio** (`src/port.c`): Rimakata tidak pernah menyalakan daya 5 V ke luar dan tidak mengubah arah port sendiri. Bila Disc sudah di mode USB Audio, portnya dibiarkan, lalu kartu suara `USB-Audio` dipakai begitu muncul. Volume awal 25; di 100 tanpa equalizer, ReplayGain, dan balance, setiap bit sama dengan isi file.
 - **Mengisi baterai:** `power_manage: "n"` membuat aplikasi bertanggung jawab atas pengisian. Di mode selain USB Audio, Rimakata mengirim perintah yang sama dengan pengawas firmware, termasuk batas 80%. Seperti di layar pengisian firmware, baterai hanya diisi pada 0 sampai 55 °C. Di mode USB Audio port memberi daya, jadi tidak ada yang diisi. Arahnya hanya dibalik bila pengguna memilih **Isi baterai** dan menyetujui pertanyaannya, dengan dua perintah yang juga dipakai pengawas firmware; membaliknya kembali diserahkan ke player bawaan, karena perintahnya tidak diketahui. Colokan baru diperiksa sedetik setelah dibuka, karena sesaat setelah dibalik masih ada sisa 5 V dari Disc sendiri. Kalau Disc masih memakai pendaftaran lama (`"y"`), Rimakata tidak menyentuhnya.
 - **Volume:** tombol memunculkan papan kecil yang tidak bisa digeser, supaya tidak terpencet. Ketukan di papan itu, atau `•••` → Volume, membuka halaman dengan penggeser. Volume mengikuti jarak geser jari, bukan tempat yang disentuh, jadi ketukan tak sengaja tidak pernah mengeraskan suara. Batas volume Disc dan batas 40 untuk USB tetap berlaku.
@@ -83,7 +88,7 @@ Rimakata membaca setelan player bawaan supaya tidak ada yang diatur dua kali. **
 | Playlist | Tampil, tidak bisa diubah |
 | Perangkat Bluetooth | Yang sudah dipasangkan langsung dikenal |
 
-Setelan Disc yang belum diikuti: gain, ReplayGain, gapless, dan lama layar menyala. Rimakata sendiri selalu menerapkan ReplayGain bila tag-nya ada, dan selalu menyambung lagu tanpa jeda. Letak datanya berasal dari catatan komunitas: [snowsky-disc-qemu](https://github.com/eudj1n/snowsky-disc-qemu/blob/2.x/emulator/docs/settings.md) dan [diskOS](https://github.com/b0hemia/diskOS/blob/main/docs/RE_CATALOGUE.md). Cara Bluetooth mengikuti [panduan SDK FiiO](https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application). Tabel setelan dan Bluetooth sudah terbukti di Disc; favorit, playlist, kurva equalizer, dan jaringan Wi-Fi milik Disc baru diuji dengan tiruan.
+Setelan Disc yang belum diikuti: gain, ReplayGain, gapless, lama layar menyala, layar kunci, dan mati otomatis. Layar kunci bawaan digambar oleh player bawaan, yang dihentikan firmware selama Rimakata terbuka, jadi yang bisa diambil hanya setelannya. Rimakata sendiri selalu menerapkan ReplayGain bila tag-nya ada, dan selalu menyambung lagu tanpa jeda. Letak datanya berasal dari catatan komunitas: [snowsky-disc-qemu](https://github.com/eudj1n/snowsky-disc-qemu/blob/2.x/emulator/docs/settings.md) dan [diskOS](https://github.com/b0hemia/diskOS/blob/main/docs/RE_CATALOGUE.md). Cara Bluetooth mengikuti [panduan SDK FiiO](https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application). Tabel setelan dan Bluetooth sudah terbukti di Disc; favorit, playlist, kurva equalizer, dan jaringan Wi-Fi milik Disc baru diuji dengan tiruan.
 
 ## Baterai
 | Keadaan | Redup | Mati |
@@ -92,6 +97,7 @@ Setelan Disc yang belum diikuti: gain, ReplayGain, gapless, dan lama layar menya
 | Memutar | 15 detik | 25 detik |
 | Mengetik, USB Audio, cek perangkat, pertanyaan | 30 detik | 60 detik |
 | Lirik berjalan | 20 detik | 5 menit |
+| Terkunci | 5 detik | 8 detik, sentuhan langsung ditidurkan |
 
 - Sentuhan ditidurkan 60 detik setelah layar mati sendiri, atau langsung bila dimatikan dengan tombol daya.
 - DAC ditidurkan 20 detik setelah jeda, dan tidak dipakai selama Bluetooth.

@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "http.h"
@@ -16,12 +17,24 @@
 
 static char script_path[600], stock_conf[600];
 static bool is_up;
+static atomic_bool use_disc = true;
+
+/* In memory only, like everything in /tmp: the file has the passwords of the Disc's own networks in it. */
+#define RAM_DIR "/tmp/rimakata-wifi"
 
 void wifi_init(const char *script, const char *disc)
 {
     snprintf(stock_conf, sizeof(stock_conf), "%s", disc ? disc : "");
     snprintf(script_path, sizeof(script_path), "%s", script);
     is_up = false;
+    use_disc = true;
+    char old[600];
+    unlink(store_path("wifi-semua.conf", old, sizeof(old))); /* up to 1.2.1 it was made there, and a power cut could leave it */
+}
+
+void wifi_use_disc(bool on)
+{
+    use_disc = on;
 }
 
 /* The file for wpa_supplicant: our own networks first, then those of the Disc's Settings as they are there.
@@ -29,7 +42,7 @@ void wifi_init(const char *script, const char *disc)
 static bool make_config(char *path, size_t size)
 {
     char own[600], *mine = read_file(store_path("wifi.conf", own, sizeof(own)), 8192, NULL), *data = NULL;
-    char *theirs = read_file(stock_conf, 65536, NULL), *next = NULL;
+    char *theirs = use_disc ? read_file(stock_conf, 65536, NULL) : NULL, *next = NULL;
     size_t length = 0;
     FILE *f = open_memstream(&data, &length);
     bool ok = f != NULL, inside = false;
@@ -46,7 +59,9 @@ static bool make_config(char *path, size_t size)
         }
         if (inside) /* cut off: a half entry would make the whole file useless */
             fprintf(f, "}\n");
-        ok = fclose(f) == 0 && write_file(store_path("wifi-semua.conf", path, size), data, length);
+        mkdir(RAM_DIR, 0700);
+        snprintf(path, size, RAM_DIR "/semua-%d.conf", (int)getpid());
+        ok = fclose(f) == 0 && write_file(path, data, length);
     }
     free(data);
     free(mine);
@@ -137,7 +152,7 @@ static size_t unescape(const char *in, unsigned char *out)
 /* The names of the networks the Disc knows, as hex digits. */
 static int load_stock(char (*list)[65], int max)
 {
-    char *data = read_file(stock_conf, 65536, NULL), *next = NULL;
+    char *data = use_disc ? read_file(stock_conf, 65536, NULL) : NULL, *next = NULL;
     int count = 0;
     for (char *row = data ? strtok_r(data, "\r\n", &next) : NULL; row && count < max; row = strtok_r(NULL, "\r\n", &next)) {
         row += strspn(row, " \t");

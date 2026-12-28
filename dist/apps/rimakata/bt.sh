@@ -10,30 +10,44 @@ PATH=$PATH:/sbin:/usr/sbin:/bin:/usr/bin
 export LC_ALL=C
 address=$2
 
+nap() { sleep 0.2 2>/dev/null || sleep 1; }
 mine() { [ -s "$dir/$1" ] && kill -0 "$(cat "$dir/$1")" 2>/dev/null; }
 keep() { echo $! > "$dir/$1"; }
 end() {
     mine "$1" && kill "$(cat "$dir/$1")" 2>/dev/null
     n=0
-    while mine "$1" && [ $n -lt 4 ]; do n=$((n + 1)); sleep 1; done
+    while mine "$1" && [ $n -lt 20 ]; do n=$((n + 1)); nap; done
     mine "$1" && kill -9 "$(cat "$dir/$1")" 2>/dev/null
 }
 # Only the files made here, by name; the folder goes only when nothing else is in it.
 tidy() {
     [ -d /tmp/rimakata-bt ] || return 0
-    rm -f /tmp/rimakata-bt/input /tmp/rimakata-bt/paired /tmp/rimakata-bt/devices /tmp/rimakata-bt/level
+    rm -f /tmp/rimakata-bt/input /tmp/rimakata-bt/paired /tmp/rimakata-bt/devices /tmp/rimakata-bt/level /tmp/rimakata-bt/answer
     rm -f /tmp/rimakata-bt/patchram /tmp/rimakata-bt/bluetoothd /tmp/rimakata-bt/bluealsa
     rmdir /tmp/rimakata-bt 2>/dev/null
 }
 # bluetoothctl leaves when its input ends, so it gets one that never does.
 ctl() { bluetoothctl "$@" 0<>"$dir/input" 2>&1; }
+# With --timeout, bluetoothctl always stays for all of that time. Without it, it leaves as soon as it has its answer.
+# ask <seconds> <words>: ends one that gets none.
+running() { read -r _ _ life _ 2>/dev/null < "/proc/$1/stat" && [ "$life" != Z ]; }
+ask() {
+    most=$(($1 * 5)); shift
+    bluetoothctl "$@" 0<>"$dir/input" > "$dir/answer" 2>&1 &
+    asked=$!
+    m=0
+    while running $asked && [ $m -lt $most ]; do m=$((m + 1)); nap; done
+    running $asked && kill $asked 2>/dev/null
+    wait $asked 2>/dev/null
+    cat "$dir/answer"
+}
 # The way for the sound to the headphones. Being connected isn't enough: without it they stay silent.
 stream() {
     n=0
-    while [ $n -lt "$1" ]; do
+    while [ $n -lt $(($1 * 5)) ]; do
         p=$(bluealsa-cli list-pcms 2>/dev/null | grep -i "/dev_$(echo "$address" | tr : _)/a2dpsrc/sink" | head -n 1)
         [ -n "$p" ] && { echo "$p"; return 0; }
-        n=$((n + 1)); sleep 1
+        n=$((n + 1)); nap
     done
     return 1
 }
@@ -53,7 +67,7 @@ put_back() {
     bluealsa-cli volume $(cat "$dir/level") >/dev/null 2>&1
     rm -f "$dir/level"
 }
-has() { ctl --timeout 3 info "$address" | grep -q "$1: yes"; }
+has() { ask 3 info "$address" | grep -q "$1: yes"; }
 fail() { echo "$*"; exit 1; }
 
 power() {
@@ -80,26 +94,31 @@ on() {
     n=0
     until hciconfig hci0 up >/dev/null 2>&1; do
         mine patchram || fail "loader ended"
-        n=$((n + 1)); [ $n -ge 20 ] && fail "no controller"
-        sleep 1
+        n=$((n + 1)); [ $n -ge 100 ] && fail "no controller"
+        nap
     done
     "$bluez" -n --noplugin=sap --plugin=a2dp,avrcp --mode=source </dev/null >/dev/null 2>&1 &
     keep bluetoothd
     n=0
-    until ctl --timeout 3 show | grep -q '^Controller '; do
+    until ask 3 show | grep -q '^Controller '; do
         mine bluetoothd || fail "service ended"
-        n=$((n + 1)); [ $n -ge 8 ] && fail "no adapter"
-        sleep 1
+        n=$((n + 1)); [ $n -ge 40 ] && fail "no adapter"
+        nap
     done
     # First BlueALSA, then the radio: headphones that connect by themselves at once would find no way for the sound.
-    bluealsa -S --device=hci0 --profile=a2dp-source --codec=sbc --initial-volume=48 </dev/null >/dev/null 2>&1 &
+    # Headphones need about two seconds to take up a stream again. Where BlueALSA can, it holds the stream for a while
+    # after a pause or a jump.
+    hold=$(bluealsa --help 2>&1 </dev/null | sed -n 's/.*\(--\(a2dp-\)\{0,1\}keep-alive\)=.*/\1/p' | head -n 1)
+    bluealsa -S --device=hci0 --profile=a2dp-source --codec=sbc --initial-volume=48 ${hold:+$hold=20} </dev/null >/dev/null 2>&1 &
     keep bluealsa
     n=0
-    until [ $n -ge 5 ] || bluealsa-cli list-pcms >/dev/null 2>&1; do
+    until [ $n -ge 25 ] || bluealsa-cli list-pcms >/dev/null 2>&1; do
         mine bluealsa || fail "sound service ended"
-        n=$((n + 1)); sleep 1
+        n=$((n + 1)); nap
     done
-    ctl --timeout 3 power on >/dev/null
+    ask 3 power on >/dev/null
+    [ -n "$hold" ] && echo "holds the stream"
+    return 0
 }
 
 off() {
@@ -115,7 +134,7 @@ off() {
 
 # Rows of "address, tab, paired or -, tab, name"; paired ones first.
 list() {
-    ctl --timeout 3 paired-devices > "$dir/paired"
+    ask 3 paired-devices > "$dir/paired"
     known=$(sed -n 's/^Device \([^ ]*\).*/\1/p' "$dir/paired" | tr '\n' ' ')
     cat "$dir/paired" "$1" | awk -v known="$known" '
         $1 == "Device" && !seen[$2]++ {
@@ -130,18 +149,18 @@ connect() {
     if ! has Connected; then
         # A known device connects directly; only a new one is paired first.
         if ! has Paired; then
-            ctl --agent NoInputNoOutput --timeout 25 pair "$address" >/dev/null
+            ask 25 --agent NoInputNoOutput pair "$address" >/dev/null
             has Paired || fail "not paired"
-            ctl --timeout 3 trust "$address" >/dev/null
+            ask 3 trust "$address" >/dev/null
         fi
-        ctl --timeout 15 connect "$address" >/dev/null
+        ask 15 connect "$address" >/dev/null
         has Connected || fail "not connected"
     fi
     command -v bluealsa-cli >/dev/null || { echo "stream not checked"; return 0; }
     if ! p=$(stream 5); then
-        ctl --timeout 5 disconnect "$address" >/dev/null
+        ask 5 disconnect "$address" >/dev/null
         sleep 1
-        ctl --timeout 15 connect "$address" >/dev/null
+        ask 15 connect "$address" >/dev/null
         p=$(stream 8) || fail "connected, but no way for the sound"
         echo "second try"
     fi
@@ -155,10 +174,10 @@ off) off ;;
 list) list /dev/null ;;
 scan)
     ctl --timeout 9 scan on >/dev/null
-    ctl --timeout 3 devices > "$dir/devices"
+    ask 3 devices > "$dir/devices"
     list "$dir/devices"
     ;;
 connect) connect ;;
-disconnect) put_back; ctl --timeout 5 disconnect "$address" >/dev/null ;;
+disconnect) put_back; ask 5 disconnect "$address" >/dev/null ;;
 *) exit 64 ;;
 esac

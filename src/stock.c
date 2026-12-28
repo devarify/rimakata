@@ -70,7 +70,7 @@ int stock_number(const char *wanted, int fallback)
 
 void stock_describe(char *out, size_t size)
 {
-    static const char *const wanted[] = {"LANG", "MODE", "OUT", "KEY_", "EQ", "FILTER", "DRE", "VOL", "BALANCE", "BT_", "GAIN", "GAP", "SPDIF", "CHARGE"};
+    static const char *const wanted[] = {"LANG", "MODE", "OUT", "KEY_", "EQ", "FILTER", "DRE", "VOL", "BALANCE", "BT_", "GAIN", "GAP", "SPDIF", "CHARGE", "LIG", "SAVE", "LOCK", "AUTO_TIME"};
     const char *name = NULL, *value = NULL;
     size_t n = 0, v = 0, used = 0;
     snprintf(out, size, "-");

@@ -28,5 +28,7 @@ bool wifi_save(const char *hex, const char *password);
 void wifi_forget(const char *hex);
 /* First line the name, second line the password. */
 bool wifi_import(const char *path);
+/* Whether the networks of the Disc's Settings count here. They do at first. */
+void wifi_use_disc(bool on);
 
 #endif

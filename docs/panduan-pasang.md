@@ -4,7 +4,7 @@ Rimakata adalah pemutar musik dengan lirik berjalan. Aplikasinya disimpan di kar
 
 ![Beranda, layar putar, dan lirik](gambar/layar.png)
 
-> **Versi 1.2.1.** Jangan memakai 1.1.0, karena Disc bisa memulai ulang. Memutar lagu, lirik lewat Wi-Fi, headphone Bluetooth, USB Audio, pengisian baterai, dan pencarian sudah berjalan di Disc sungguhan. Tanda petir yang baru, kembalinya DAC setelah **Isi baterai**, lagu tanpa jeda, lanjut otomatis, dan timer tidur baru lulus di simulator, belum dicoba di Disc. Cadangkan isi kartu TF dulu, dan mulai mendengarkan dengan volume rendah. Aplikasi pihak ketiga di Disc berjalan dengan akses penuh ke sistem, jadi pasang hanya dari sumber yang kamu percaya.
+> **Versi 1.3.0.** Jangan memakai 1.1.0, karena Disc bisa memulai ulang. Memutar lagu, lirik lewat Wi-Fi, headphone Bluetooth, USB Audio, pengisian baterai, dan pencarian sudah berjalan di Disc sungguhan. Bluetooth yang lebih cepat dan menyambung ulang sendiri, kunci layar, tanda petir baterai, kembalinya DAC setelah **Isi baterai**, lagu tanpa jeda, lanjut otomatis, dan timer tidur baru lulus di simulator, belum dicoba di Disc. Cadangkan isi kartu TF dulu, dan mulai mendengarkan dengan volume rendah. Aplikasi pihak ketiga di Disc berjalan dengan akses penuh ke sistem, jadi pasang hanya dari sumber yang kamu percaya.
 
 ## Siapkan
 - Snowsky Disc dengan firmware terbaru. Pastikan ada menu **Settings → App management**. Kalau belum ada, [perbarui firmware](https://www.fiio.com/newsinfo/1111807.html) dulu. Aplikasi sejenis, Disc Albums, meminta V2.73 ke atas.
@@ -67,7 +67,9 @@ Kalau belum ada jaringan yang tersimpan, tombol **Sambungkan Wi-Fi** di halaman 
 
 Lirik dicari di LRCLIB dan disimpan di kartu, jadi lagu yang sama tidak perlu Wi-Fi lagi.
 
-**Malas mengetik di layar kecil?** Di komputer, buat file `wifi.txt` di folder `apps/rimakata`. Baris pertama nama Wi-Fi, baris kedua sandinya. Rimakata membacanya saat dibuka, lalu menghapusnya.
+**Malas mengetik di layar kecil?** Di komputer, buat file `wifi.txt` di folder `apps/rimakata`. Baris pertama nama Wi-Fi, baris kedua sandinya. Rimakata membacanya saat dibuka, lalu menghapusnya. Kalau muncul "wifi.txt tidak bisa dipakai", periksa isinya (sandi 8 sampai 63 huruf), lalu salin lagi.
+
+**Tidak mau memakai internet?** Matikan **Pengaturan → Privasi → Lirik online**. Yang dibaca, disimpan, dan dikirim Rimakata dijelaskan di [halaman privasi](privasi.md).
 
 **Tidak ada Wi-Fi?** Salin file `.lrc` ke samping lagu dengan nama yang sama, misalnya `Lagu.flac` dan `Lagu.lrc`.
 
@@ -77,7 +79,9 @@ Lirik dicari di LRCLIB dan disimpan di kartu, jadi lagu yang sama tidak perlu Wi
 3. Ketuk **Bluetooth** untuk menyalakan. Ini butuh beberapa detik.
 4. Ketuk nama headphone dan tunggu sampai tertulis **Tersambung**.
 
-Headphone terakhir disambungkan lagi sendiri saat Rimakata dibuka berikutnya. Kalau sambungannya putus, lagu dijeda.
+Headphone terakhir disambungkan lagi sendiri saat Rimakata dibuka berikutnya, dan lagunya menunggu sampai tersambung. Kalau sambungannya putus, lagu dijeda dan headphone dicoba lagi selama beberapa menit. Setelah tersambung, tekan putar untuk melanjutkan.
+
+**Lirik mendahului suara di headphone?** Ketuk ikon pengatur di kiri bawah layar lirik, ketuk **Untuk lagu ini** sampai menjadi **Untuk headphone ini**, lalu ketuk + beberapa kali. Ini berlaku untuk semua lagu di headphone itu.
 
 ![Bluetooth, setelan dari Disc, dan pengatur waktu lirik](gambar/disc.png)
 
@@ -85,7 +89,7 @@ Headphone terakhir disambungkan lagi sendiri saat Rimakata dibuka berikutnya. Ka
 | Setelan di Disc | Di Rimakata |
 |---|---|
 | Wi-Fi | Jaringan yang tersimpan di Disc langsung dipakai, tanpa mengetik sandi lagi |
-| Bluetooth | Headphone yang sudah dipasangkan di Disc muncul di **Pengaturan → Bluetooth** begitu Bluetooth dinyalakan di sana |
+| Bluetooth | Headphone yang sudah dipasangkan di Disc muncul di **Pengaturan → Bluetooth** begitu Bluetooth dinyalakan di sana. Yang terakhir dipakai disambungkan sendiri |
 | Equalizer | Kurva EQ yang aktif diterapkan juga. Bisa diganti khusus di Rimakata lewat **••• → Equalizer**, tanpa mengubah Disc. Preset bertanda **Mirip** memakai kurva buatan Rimakata |
 | Balance, filter DAC, DRE, volume maksimum | Diikuti |
 | Fungsi tombol volume | Diikuti |
@@ -134,7 +138,8 @@ Pertanyaan volume dan pengingat bisa dimatikan di **Pengaturan → Jaga telinga*
 | Ketuk papan volume yang muncul, atau `•••` → Volume di layar putar atau lirik | Buka halaman volume: geser untuk mengubahnya, atau ketuk − dan + untuk satu angka |
 | Tekan tombol volume sekali, dua kali, atau tahan | Volume atau ganti lagu, sesuai pilihanmu di Settings milik Disc |
 | Tombol putar | Putar atau jeda, juga saat layar mati |
-| Tombol daya | Matikan atau nyalakan layar, musik tetap berjalan |
+| Sentuh layar yang sudah mati | Layar menyala dalam keadaan terkunci, supaya tidak terpencet di saku. Geser ke atas untuk membuka. Kalau didiamkan, layar mati lagi dan setelah itu hanya tombol daya yang menyalakannya. Bisa dimatikan di **Pengaturan → Kunci layar** |
+| Tombol daya | Matikan atau nyalakan layar tanpa kunci, musik tetap berjalan |
 | Tahan tombol daya 3 detik | Keluar ke player bawaan |
 
 Kamu juga bisa keluar lewat **Pengaturan → Keluar ke player Disc**.
@@ -178,6 +183,8 @@ Lirik, playlist, dan pengaturanmu tetap ada. Setelah pembaruan, koleksi bisa dib
 | "Bluetooth gagal menyala" | Tutup dan buka lagi Rimakata, lalu coba sekali lagi. Kalau tetap gagal, kirim laporannya. |
 | Baterai tidak terisi | Pastikan versinya 1.2.0 atau lebih baru; di 1.1.4 sampai 1.1.7 pengisian tidak pernah berjalan. Lalu lihat ikon baterai di puncak beranda. **Petir dengan isi putih:** pengisian ditahan, karena batas 80% di Settings milik Disc sudah tercapai atau suhu baterai tidak cocok. **Tanpa petir:** tidak ada daya dari kabel; coba kabel atau pengisi daya lain. Di mode **USB Audio**, kabel dipakai untuk memberi daya ke DAC: cabut DAC, buka **Pengaturan → Isi baterai**, lalu colokkan pengisi daya. Kalau tetap tidak terisi, biarkan pengisi daya terpasang 15 menit dengan Rimakata terbuka, simpan laporan seperti di bawah, lalu kirim `laporan.txt` dan `jejak.txt`. Sementara itu, isi baterai dengan Rimakata tertutup. |
 | Musik terus berjalan setelah albumnya habis | Itu **Lanjut otomatis**. Matikan di **Pengaturan → Lanjut otomatis**. |
+| Layar menyala tetapi tombolnya tidak bisa diketuk, dan ada gambar gembok | Itu kunci layar. Geser ke atas, atau tekan tombol daya dua kali. Matikan di **Pengaturan → Kunci layar** kalau tidak perlu. |
+| Headphone Bluetooth tidak tersambung | Pastikan headphone menyala, dekat, dan tidak sedang tersambung ke ponsel. Rimakata mencoba beberapa kali sendiri; ketuk namanya di **Pengaturan → Bluetooth** untuk mencoba sekarang juga. |
 | Layar tidak menanggapi sentuhan setelah mati | Tekan tombol daya. Layar sentuh ikut tidur untuk menghemat baterai. |
 | Aplikasi macet | Tahan tombol daya 3 detik untuk keluar. |
 

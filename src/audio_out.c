@@ -37,6 +37,7 @@ static struct {
     int (*set_params)(void *pcm, int format, int access, unsigned int channels, unsigned int rate, int resample, unsigned int latency_us);
     long (*writei)(void *pcm, const void *frames, unsigned long count);
     int (*delay)(void *pcm, long *frames);
+    int (*prepare)(void *pcm);
     int (*drop)(void *pcm);
     int (*close)(void *pcm);
 } alsa;
@@ -288,9 +289,10 @@ static bool load_alsa(void)
     *(void **)&alsa.set_params = dlsym(l, "snd_pcm_set_params");
     *(void **)&alsa.writei = dlsym(l, "snd_pcm_writei");
     *(void **)&alsa.delay = dlsym(l, "snd_pcm_delay");
+    *(void **)&alsa.prepare = dlsym(l, "snd_pcm_prepare");
     *(void **)&alsa.drop = dlsym(l, "snd_pcm_drop");
     *(void **)&alsa.close = dlsym(l, "snd_pcm_close");
-    if (!alsa.open || !alsa.set_params || !alsa.writei || !alsa.delay || !alsa.drop || !alsa.close) {
+    if (!alsa.open || !alsa.set_params || !alsa.writei || !alsa.delay || !alsa.prepare || !alsa.drop || !alsa.close) {
         note("Bluetooth: libasound lacks something");
         dlclose(l);
         return false;
@@ -447,6 +449,12 @@ static long write_remote(const int32_t *frames, unsigned int count)
         n = alsa.writei(remote, quiet, count);
         if (n != -EPIPE && n != -EAGAIN)
             break;
+        if (n == -EPIPE && i % 5 == 0) { /* it ran dry, and takes nothing more until it is made ready again */
+            int ready = alsa.prepare(remote);
+            guard_soon("sound: Bluetooth stream prepared again: %d", ready);
+            if (ready == 0)
+                continue;
+        }
         usleep(20000);
     }
     if (n < 0) {

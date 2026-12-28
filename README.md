@@ -4,7 +4,7 @@
 
 Pemutar musik dengan lirik berjalan untuk Snowsky Disc: album, artis, genre, playlist, lagu yang disukai, antrean, dan lirik yang mengikuti lagu. Setelan Wi-Fi, Bluetooth, dan equalizer diambil dari Disc, jadi tidak perlu diatur dua kali. Dipasang dari kartu TF; firmware tidak diubah.
 
-> **Status 1.2.1:** memutar lagu, lirik lewat Wi-Fi, headphone Bluetooth, USB Audio ke AkLIAM PD6, pengisian baterai, dan pencarian sudah terbukti di Disc sungguhan pada versi sebelumnya. **Jangan memakai 1.1.0: pada percobaan pertama, Disc memulai ulang.** Versi 1.1.4 sampai 1.1.7 tidak mengisi baterai selama Rimakata terbuka. Tanda petir yang baru, kembalinya DAC setelah **Isi baterai**, lagu tanpa jeda, lanjut otomatis, dan timer tidur **baru lulus pengujian di komputer, belum dicoba di Disc**. Lihat [Yang perlu dipastikan di Disc](#yang-perlu-dipastikan-di-disc).
+> **Status 1.3.0:** memutar lagu, lirik lewat Wi-Fi, headphone Bluetooth, USB Audio ke AkLIAM PD6, pengisian baterai, dan pencarian sudah terbukti di Disc sungguhan pada versi sebelumnya. **Jangan memakai 1.1.0: pada percobaan pertama, Disc memulai ulang.** Versi 1.1.4 sampai 1.1.7 tidak mengisi baterai selama Rimakata terbuka. Yang baru di 1.3.0 (Bluetooth yang lebih cepat dan menyambung ulang sendiri, kunci layar, dan sakelar privasi), tanda petir baterai, kembalinya DAC setelah **Isi baterai**, lagu tanpa jeda, lanjut otomatis, dan timer tidur **baru lulus pengujian di komputer, belum dicoba di Disc**. Lihat [Yang perlu dipastikan di Disc](#yang-perlu-dipastikan-di-disc).
 
 ![Beranda, layar putar, dan lirik](docs/gambar/layar.png)
 
@@ -15,6 +15,8 @@ Pemutar musik dengan lirik berjalan untuk Snowsky Disc: album, artis, genre, pla
 ![Warna menu, beranda berwarna Langit, dan timer tidur](docs/gambar/warna.png)
 
 ![Cari lagu, hasilnya, dan sakelar Lanjut otomatis](docs/gambar/cari.png)
+
+![Kunci layar, privasi, dan waktu lirik untuk headphone](docs/gambar/saku.png)
 
 ## Pasang
 1. [Unduh rimakata.zip](https://github.com/devarify/rimakata/raw/main/dist/rimakata.zip), ekstrak, lalu salin folder `apps` ke bagian paling luar kartu TF. Jangan memakai tombol **Code → Download ZIP**; isinya kode sumber.
@@ -39,14 +41,15 @@ Langkah lengkap dengan gambar, cara memperbarui, menghapus, dan mengatasi masala
 | Ketuk papan volume yang muncul, atau `•••` → Volume di layar putar atau lirik | Buka halaman volume: geser untuk mengubahnya, atau ketuk − dan + untuk satu angka |
 | Tekan tombol volume sekali, dua kali, atau tahan | Volume atau ganti lagu, sesuai pilihanmu di Settings milik Disc |
 | Tombol putar | Putar atau jeda, juga saat layar mati |
-| Tombol daya | Matikan atau nyalakan layar, musik tetap berjalan |
+| Sentuh layar yang sudah mati | Layar menyala dalam keadaan terkunci, supaya tidak terpencet di saku. Geser ke atas untuk membuka. Kalau didiamkan, layar mati lagi dan setelah itu hanya tombol daya yang menyalakannya. Bisa dimatikan di **Pengaturan → Kunci layar** |
+| Tombol daya | Matikan atau nyalakan layar tanpa kunci, musik tetap berjalan |
 | Tahan tombol daya 3 detik | Keluar ke player bawaan |
 
 ## Yang diambil dari setelan Disc
 | Setelan di Disc | Di Rimakata |
 |---|---|
 | Wi-Fi | Jaringan yang tersimpan di Disc langsung dipakai, tanpa mengetik sandi lagi |
-| Bluetooth | Headphone yang sudah dipasangkan di Disc muncul di **Pengaturan → Bluetooth** begitu Bluetooth dinyalakan di sana |
+| Bluetooth | Headphone yang sudah dipasangkan di Disc muncul di **Pengaturan → Bluetooth** begitu Bluetooth dinyalakan di sana. Yang terakhir dipakai disambungkan sendiri |
 | Equalizer | Kurva EQ yang aktif diterapkan juga. Bisa diganti khusus di Rimakata lewat **••• → Equalizer**, tanpa mengubah Disc. Preset bertanda **Mirip** memakai kurva buatan Rimakata |
 | Balance, filter DAC, DRE, volume maksimum | Diikuti |
 | Fungsi tombol volume | Diikuti |
@@ -90,12 +93,15 @@ Rimakata memakai lirik pertama yang tersedia, dengan urutan ini:
 
 Judul, artis, dan durasi (selisih kurang dari 3 detik) harus cocok. Kalau meragukan, lirik tidak ditampilkan, jadi lagu dengan tag yang rapi paling mudah ditemukan. Lirik yang diunduh disimpan sebagai `.lrc` di samping lagu, sehingga berikutnya tidak perlu Wi-Fi. File yang sudah ada tidak pernah ditimpa.
 
-Lirik terlalu cepat atau lambat? Ketuk ikon pengatur di kiri bawah layar lirik, lalu − atau +. Hanya liriknya yang bergeser, musik tetap berjalan, dan pilihannya diingat untuk lagu itu. Mengetuk sebuah baris memindahkan lagu ke baris itu.
+Lirik terlalu cepat atau lambat? Ketuk ikon pengatur di kiri bawah layar lirik, lalu − atau +. Hanya liriknya yang bergeser, musik tetap berjalan, dan pilihannya diingat untuk lagu itu. Lewat Bluetooth, liriknya bisa mendahului suara di semua lagu: ketuk tulisan **Untuk lagu ini** di atas sampai menjadi **Untuk headphone ini**, lalu geser per 0,1 detik. Cukup sekali untuk tiap headphone. Mengetuk sebuah baris memindahkan lagu ke baris itu.
 
 ### Wi-Fi
-Jaringan yang sudah tersimpan di Disc dipakai langsung. Jaringan lain bisa ditambahkan di Rimakata. Bila lebih mudah mengetik di PC, buat `apps/rimakata/wifi.txt`: baris pertama nama Wi-Fi, baris kedua sandinya. File itu dihapus setelah dibaca.
+Jaringan yang sudah tersimpan di Disc dipakai langsung. Jaringan lain bisa ditambahkan di Rimakata. Bila lebih mudah mengetik di PC, buat `apps/rimakata/wifi.txt`: baris pertama nama Wi-Fi, baris kedua sandinya. File itu dihapus begitu Rimakata dibuka, juga kalau isinya tidak bisa dipakai.
 
-Wi-Fi hanya menyala saat mencari lirik atau memilih jaringan. Yang dikirim ke LRCLIB hanya judul, artis, album, dan durasi lagu yang diputar dan sampai 5 lagu berikutnya di antrean, serta nama dan versi aplikasi. Jaringan khusus WPA3 dan Wi-Fi kantor yang meminta nama pengguna belum didukung.
+Wi-Fi hanya menyala saat mencari lirik atau memilih jaringan. Yang dikirim ke LRCLIB hanya judul, artis, album, dan durasi lagu yang diputar dan sampai 5 lagu berikutnya di antrean, serta nama dan versi aplikasi. Mau tanpa internet sama sekali? Matikan **Pengaturan → Privasi → Lirik online**. Jaringan khusus WPA3 dan Wi-Fi kantor yang meminta nama pengguna belum didukung.
+
+## Privasi
+Rimakata tidak punya akun, iklan, atau pelacakan. Sandi Wi-Fi dibaca dari Disc hanya untuk menyambung, tidak pernah dikirim, dan salinan sementaranya hanya ada di RAM. **Pengaturan → Privasi** punya dua sakelar: **Lirik online**, dan **Wi-Fi dari Disc**. Daftar lengkap yang dibaca, disimpan, dan dikirim, beserta cara memeriksanya sendiri, ada di [docs/privasi.md](docs/privasi.md).
 
 ## Info lagu dan Bagikan
 **••• → Info lagu** menampilkan yang biasa dicari audiophile: format dan resolusi (misalnya FLAC 24/96), bitrate, sample rate, bit depth, kanal, rasio kompresi, durasi, dan ukuran file. Untuk lagu yang sedang diputar ada juga sample rate yang dikirim ke DAC, dan apa saja yang mengubah suaranya (equalizer, ReplayGain, balance, volume USB, atau penggandaan sample rate). Angkanya dibaca dari file lagu.
@@ -126,7 +132,8 @@ Layar tetap terang selama 3 menit. Ketuk untuk kembali.
 - **ReplayGain** diterapkan bila tag-nya ada di lagu. Info lagu menunjukkannya.
 - **Sampul:** JPEG sampai kira-kira 8.000 × 8.000 piksel bisa dipakai. PNG di atas kira-kira 1.500 × 1.500 piksel tidak dibuka, supaya memori Disc tidak habis; albumnya memakai gambar pengganti.
 - **Mode aman:** kalau Rimakata terputus dalam menit pertamanya, pembukaan berikutnya tidak langsung memutar lagu dan tidak membaca sampul baru. Setelah satu menit berjalan baik, atau ditutup seperti biasa, semuanya kembali normal.
-- **Bluetooth terputus:** lagu dijeda, tidak dilanjutkan lewat colokan headphone. Kalau layar sedang mati, pemberitahuannya muncul saat layar dinyalakan.
+- **Bluetooth terputus:** lagu dijeda, tidak dilanjutkan lewat colokan headphone, lalu headphone dicoba disambungkan lagi selama beberapa menit. Setelah tersambung, tekan putar untuk melanjutkan. Kalau layar sedang mati, pemberitahuannya muncul saat layar dinyalakan.
+- **Membuka Rimakata dengan headphone Bluetooth:** lagu yang sedang diputar menunggu sampai headphone tersambung, jadi awalnya tidak terlewat. Kalau headphone tidak menjawab, lagu berlanjut lewat colokan. Tekan putar kalau tidak mau menunggu.
 - **Player bawaan berhenti** selama Rimakata terbuka dan kembali saat Rimakata ditutup. Ini aturan firmware: hanya satu yang bisa memakai layar dan suara. Untuk kembali, tahan tombol daya 3 detik atau pilih **Pengaturan → Keluar ke player Disc**.
 - **Melanjutkan:** lagu dan posisi terakhir diingat saat aplikasi dibuka lagi. Antreannya disusun ulang dari album atau playlist yang sama; lagu dari **Putar setelah ini** atau **Lanjut otomatis** tidak ikut.
 - **Mengisi baterai:** selama Rimakata terbuka, Rimakata yang mengatur pengisian, dengan perintah yang sama seperti firmware. Petir di ikon baterai berarti pengisi daya terpasang:
@@ -146,6 +153,9 @@ Pada pemakaian pertama, mulai dengan volume rendah dan periksa:
 - [x] halaman volume dengan penggeser (1.1.7)
 - [x] di mode USB Audio, baterai terisi lewat **Isi baterai** selama Rimakata terbuka (1.2.0)
 - [x] pencarian menemukan lagu (1.2.0)
+- [ ] headphone Bluetooth tersambung lebih cepat daripada sekitar 27 detik di versi sebelumnya (1.3.0)
+- [ ] headphone yang dimatikan lalu dinyalakan lagi tersambung sendiri, dan lagunya tetap dijeda (1.3.0)
+- [ ] sentuhan pada layar yang mati hanya menampilkan layar kunci (1.3.0)
 - [ ] petir di ikon baterai muncul begitu pengisi daya dipasang, dan hilang begitu dicabut (1.2.1)
 - [ ] di mode lain, misalnya Pure Music, baterai terisi begitu pengisi daya dipasang
 - [ ] DAC kembali terbaca setelah **Isi baterai** dan Rimakata dibuka lagi
@@ -177,7 +187,7 @@ bash tests/mips.sh ~/rimakata-dev/sdk dist/apps/rimakata/rimakata \
   ~/rimakata-dev/qemu/root/usr/bin/qemu-mipsel-static ~/rimakata-dev/build/mips
 ```
 
-Perintah terakhir memeriksa biner dan menjalankan kode inti serta pemutar sebagai kode MIPS. Rancangannya ada di [docs/rancangan.md](docs/rancangan.md), dan perjalanan pengerjaannya di [docs/catatan-pengembangan.md](docs/catatan-pengembangan.md).
+Perintah terakhir memeriksa biner dan menjalankan kode inti serta pemutar sebagai kode MIPS. Hasilnya selalu sama untuk kode yang sama; bandingkan dengan [dist/SHA256SUMS](dist/SHA256SUMS). Rancangannya ada di [docs/rancangan.md](docs/rancangan.md), dan perjalanan pengerjaannya di [docs/catatan-pengembangan.md](docs/catatan-pengembangan.md).
 
 ## Lisensi
 Kode Rimakata berlisensi [MIT](LICENSE). Karya pihak lain yang dipakai tetap mengikuti lisensinya masing-masing, lihat [LISENSI.txt](LISENSI.txt). `libdisc_hw.so.1` disertakan sesuai petunjuk [SDK Snowsky Disc](https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application) untuk aplikasi yang dibagikan; SDK itu sendiri belum mencantumkan lisensi. Rimakata bukan produk resmi FiiO.

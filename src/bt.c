@@ -5,22 +5,70 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <time.h>
+#include <unistd.h>
 
 #include "guard.h"
 #include "util.h"
 
 static pthread_t thread;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t wake = PTHREAD_COND_INITIALIZER;
+static pthread_cond_t wake;
 static void (*tell)(void);
 static char script[600];
 static bool running;
 static atomic_bool quit, interrupt;
 static bt_status now;
 static struct {
-    bool on, scan, drop;
+    bool on, scan, drop, again;
     char address[18];
 } want;
+
+/* What the thread knows. */
+#define MAX_LINKS 8
+static struct {
+    bool on;
+    char linked[18];
+    bool seen;         /* the system showed that link, so it can also show that it is gone */
+    int missed;
+    char tried[18];    /* the last one that was asked for, connected or not */
+    char keep[18];     /* to come back to */
+    int tries;
+    uint64_t next_try;
+    char avoid[18];    /* connected, but it takes no sound: left alone until it goes and comes back */
+} my;
+/* In looks, so 3 s each at first. */
+static const int patience[] = {1, 3, 6, 10, 15, 20, 20};
+
+/* The kernel's own list of connections. Asking for it costs next to nothing, unlike starting bluetoothctl. */
+static int kernel_links(char (*list)[18], int max)
+{
+    struct {
+        uint16_t device, count;
+        struct {
+            uint16_t handle;
+            uint8_t address[6], type, outgoing;
+            uint16_t state;
+            uint32_t mode;
+        } link[MAX_LINKS];
+    } all = {.count = MAX_LINKS};
+    int fd = socket(AF_BLUETOOTH, SOCK_RAW | SOCK_CLOEXEC, 1 /* HCI */), n = 0;
+    if (fd < 0)
+        return -1;
+    bool ok = ioctl(fd, _IOR('H', 212, int), &all) == 0;
+    close(fd);
+    for (int i = 0; ok && i < all.count && i < MAX_LINKS && n < max; ++i) {
+        const uint8_t *a = all.link[i].address;
+        if (all.link[i].state == 1) /* fully connected */
+            snprintf(list[n++], 18, "%02X:%02X:%02X:%02X:%02X:%02X", a[5], a[4], a[3], a[2], a[1], a[0]);
+    }
+    return ok ? n : -1;
+}
+
+int (*bt_links)(char (*list)[18], int max) = kernel_links;
+int bt_look_ms = 3000;
 
 bool bt_is_address(const char *s)
 {
@@ -80,81 +128,196 @@ static void list(const char *command, int limit_ms)
     pthread_mutex_unlock(&lock);
 }
 
+static bool is_paired(const char *address)
+{
+    for (int i = 0; i < now.count; ++i) /* only this thread writes the list */
+        if (now.list[i].paired && !strcasecmp(now.list[i].address, address))
+            return true;
+    return false;
+}
+
+static void try_later(void)
+{
+    my.next_try = now_ms() + (uint64_t)(patience[my.tries] * bt_look_ms);
+}
+
+/* Also when it was given up halfway: the link could still come about. */
+static void unlink_now(void)
+{
+    char out[200];
+    if (my.tried[0])
+        run("disconnect", my.tried, out, sizeof(out), 10000);
+    my.linked[0] = my.tried[0] = '\0';
+}
+
+static void switch_radio(void)
+{
+    char out[200];
+    uint64_t from = now_ms();
+    if (my.on) {
+        memset(&my, 0, sizeof(my));
+        show(BT_OFF, BT_FINE, "");
+        turn_off();
+        return;
+    }
+    memset(&my, 0, sizeof(my));
+    show(BT_STARTING, BT_FINE, "");
+    int code = run("on", "", out, sizeof(out), 60000);
+    my.on = code == 0;
+    out[strcspn(out, "\n")] = '\0';
+    guard_soon("bluetooth: on %d in %d ms, %.120s", code, (int)(now_ms() - from), out);
+    if (my.on)
+        list("list", 8000);
+    else {
+        turn_off();
+        pthread_mutex_lock(&lock);
+        bool still = want.on;
+        want.on = false;
+        pthread_mutex_unlock(&lock);
+        if (still)
+            note("Bluetooth start: code %d, %.120s", code, out);
+    }
+    show(my.on ? BT_READY : BT_OFF, my.on || interrupt ? BT_FINE : BT_NO_START, "");
+}
+
+static void join(const char *address, bool by_itself)
+{
+    char out[200], to[18];
+    snprintf(to, sizeof(to), "%s", address);
+    if (strcasecmp(my.tried, to))
+        unlink_now();
+    snprintf(my.tried, sizeof(my.tried), "%s", to);
+    my.linked[0] = '\0';
+    my.seen = false;
+    my.missed = 0;
+    show(BT_CONNECTING, BT_FINE, to);
+    uint64_t from = now_ms();
+    int code = run("connect", to, out, sizeof(out), 110000);
+    bool given_up = interrupt;
+    for (char *c = out; *c; ++c)
+        *c = *c == '\n' ? ' ' : *c;
+    guard_soon("bluetooth: connect%s %d in %d ms, %.120s", by_itself ? " by itself" : "", code, (int)(now_ms() - from), out);
+    if (code == 0) {
+        snprintf(my.linked, sizeof(my.linked), "%s", to);
+        snprintf(my.keep, sizeof(my.keep), "%s", to);
+        my.tries = 0;
+        my.avoid[0] = '\0';
+        pthread_mutex_lock(&lock);
+        ++now.joins;
+        pthread_mutex_unlock(&lock);
+        show(BT_CONNECTED, BT_FINE, to);
+    } else if (!given_up) {
+        note("Bluetooth connect: code %d, %.120s", code, out);
+        snprintf(my.avoid, sizeof(my.avoid), "%s", to);
+    }
+    if (!given_up)
+        list("list", 8000); /* new ones are known now */
+    if (code == 0) {
+        tell();
+        return;
+    }
+    if (!by_itself) {
+        snprintf(my.keep, sizeof(my.keep), "%s", !given_up && is_paired(to) ? to : "");
+        my.tries = 0;
+        try_later();
+    } else if (++my.tries < (int)ARRAY_LEN(patience))
+        try_later();
+    show(BT_READY, given_up ? BT_FINE : BT_NO_LINK, "");
+}
+
+/* Now and then, while nothing is asked for: is the link still there, or did it come back? */
+static void look(void)
+{
+    char list[MAX_LINKS][18];
+    int n = bt_links(list, MAX_LINKS);
+    const char *came = NULL;
+    bool there = false, avoided = false;
+    for (int i = 0; i < n; ++i) {
+        there |= !strcasecmp(list[i], my.linked);
+        if (!strcasecmp(list[i], my.avoid))
+            avoided = true;
+        else if (!strcasecmp(list[i], my.keep) || (!came && is_paired(list[i])))
+            came = list[i];
+    }
+    if (n >= 0 && !avoided)
+        my.avoid[0] = '\0';
+    if (my.linked[0]) {
+        if (there) {
+            if (!my.seen)
+                guard_soon("bluetooth: the system shows the link");
+            my.seen = true;
+            my.missed = 0;
+        } else if (n >= 0 && my.seen && ++my.missed >= 2) {
+            guard_soon("bluetooth: the link is gone");
+            my.linked[0] = '\0';
+            my.tries = 0;
+            try_later();
+            show(BT_READY, BT_LOST, "");
+        }
+    } else if (came)
+        join(came, true);
+    else if (my.keep[0] && my.tries < (int)ARRAY_LEN(patience) && now_ms() >= my.next_try)
+        join(my.keep, true);
+}
+
 static void *work(void *unused)
 {
-    (void)unused;
-    char out[200], linked[18] = "", address[18] = "";
-    bool on = false;
+    memset(&my, 0, sizeof(my));
     for (;;) {
+        char address[18];
+        struct timespec until;
+        clock_gettime(CLOCK_MONOTONIC, &until);
+        until.tv_sec += bt_look_ms / 1000;
+        until.tv_nsec += bt_look_ms % 1000 * 1000000L;
+        until.tv_sec += until.tv_nsec / 1000000000;
+        until.tv_nsec %= 1000000000;
+        bool idle = false;
         pthread_mutex_lock(&lock);
-        while (!quit && want.on == on && !(on && (want.scan || want.drop || want.address[0])))
-            pthread_cond_wait(&wake, &lock);
-        bool turn = want.on != on, scan = false, drop = false;
+        while (!quit && !idle && want.on == my.on && !(my.on && (want.scan || want.drop || want.again || want.address[0]))) {
+            if (!my.on)
+                pthread_cond_wait(&wake, &lock);
+            else
+                idle = pthread_cond_timedwait(&wake, &lock, &until) != 0;
+        }
+        bool turn = want.on != my.on, scan = false, drop = false, again = false;
         address[0] = '\0';
         if (!turn) {
             scan = want.scan;
             drop = want.drop;
+            again = want.again;
             memcpy(address, want.address, sizeof(address));
-            want.scan = want.drop = false;
+            want.scan = want.drop = want.again = false;
             want.address[0] = '\0';
         }
         interrupt = quit;
         pthread_mutex_unlock(&lock);
         if (quit)
             break;
-        if (turn && on) {
-            on = false;
-            linked[0] = '\0';
-            show(BT_OFF, BT_FINE, "");
-            turn_off();
-        } else if (turn) {
-            show(BT_STARTING, BT_FINE, "");
-            int code = run("on", "", out, sizeof(out), 60000);
-            on = code == 0;
-            guard_soon("bluetooth: on %d, %.120s", code, on ? "" : out);
-            if (on)
-                list("list", 8000);
-            else {
-                turn_off();
-                pthread_mutex_lock(&lock);
-                bool still = want.on;
-                want.on = false;
-                pthread_mutex_unlock(&lock);
-                if (still)
-                    note("Bluetooth start: code %d, %.120s", code, out);
-            }
-            show(on ? BT_READY : BT_OFF, on || interrupt ? BT_FINE : BT_NO_START, "");
-        } else if (drop) {
-            if (linked[0])
-                run("disconnect", linked, out, sizeof(out), 10000);
-            linked[0] = '\0';
+        if (turn)
+            switch_radio();
+        else if (drop) {
+            /* The system may show the link a little longer: that is not them coming back. */
+            snprintf(my.avoid, sizeof(my.avoid), "%s", my.tried);
+            unlink_now();
+            my.keep[0] = '\0';
             show(BT_READY, BT_FINE, "");
-        } else if (address[0]) {
-            if (linked[0] && strcasecmp(linked, address))
-                run("disconnect", linked, out, sizeof(out), 10000);
-            linked[0] = '\0';
-            show(BT_CONNECTING, BT_FINE, address);
-            int code = run("connect", address, out, sizeof(out), 110000);
-            bool given_up = interrupt;
-            for (char *c = out; *c; ++c)
-                *c = *c == '\n' ? ' ' : *c;
-            guard_soon("bluetooth: connect %d, %.120s", code, out);
-            if (code == 0)
-                snprintf(linked, sizeof(linked), "%s", address);
-            else if (!given_up)
-                note("Bluetooth connect: code %d, %.120s", code, out);
-            if (!given_up)
-                list("list", 8000);
-            show(code == 0 ? BT_CONNECTED : BT_READY, code == 0 || given_up ? BT_FINE : BT_NO_LINK, linked);
+        } else if (address[0])
+            join(address, false);
+        else if (again && my.linked[0]) {
+            guard_soon("bluetooth: no more sound, connecting again");
+            snprintf(address, sizeof(address), "%s", my.linked);
+            my.tries = 0;
+            join(address, true);
         } else if (scan) {
             show(BT_SCANNING, BT_FINE, NULL);
             list("scan", 25000);
-            show(linked[0] ? BT_CONNECTED : BT_READY, BT_FINE, NULL);
-        }
+            show(my.linked[0] ? BT_CONNECTED : BT_READY, BT_FINE, NULL);
+        } else if (idle)
+            look();
     }
-    if (on)
+    if (my.on)
         turn_off();
-    return NULL;
+    return unused;
 }
 
 bool bt_start(const char *path, void (*changed)(void))
@@ -164,6 +327,11 @@ bool bt_start(const char *path, void (*changed)(void))
     memset(&now, 0, sizeof(now));
     memset(&want, 0, sizeof(want));
     quit = interrupt = false;
+    pthread_condattr_t steady; /* the clock of the Disc may be set while this waits */
+    pthread_condattr_init(&steady);
+    pthread_condattr_setclock(&steady, CLOCK_MONOTONIC);
+    pthread_cond_init(&wake, &steady);
+    pthread_condattr_destroy(&steady);
     return running = pthread_create(&thread, NULL, work, NULL) == 0;
 }
 
@@ -176,6 +344,7 @@ void bt_stop(void)
     pthread_cond_signal(&wake);
     pthread_mutex_unlock(&lock);
     pthread_join(thread, NULL);
+    pthread_cond_destroy(&wake);
     running = false;
 }
 
@@ -212,8 +381,8 @@ void bt_connect(const char *address)
         return;
     pthread_mutex_lock(&lock);
     snprintf(want.address, sizeof(want.address), "%s", address);
-    want.drop = false;
-    if (now.state == BT_SCANNING)
+    want.drop = want.again = false;
+    if (now.state == BT_SCANNING || (now.state == BT_CONNECTING && strcasecmp(now.linked, address)))
         interrupt = true;
     pthread_cond_signal(&wake);
     pthread_mutex_unlock(&lock);
@@ -223,9 +392,18 @@ void bt_disconnect(void)
 {
     pthread_mutex_lock(&lock);
     want.drop = true;
+    want.again = false;
     want.address[0] = '\0';
     if (now.state == BT_CONNECTING)
         interrupt = true;
+    pthread_cond_signal(&wake);
+    pthread_mutex_unlock(&lock);
+}
+
+void bt_again(void)
+{
+    pthread_mutex_lock(&lock);
+    want.again = true;
     pthread_cond_signal(&wake);
     pthread_mutex_unlock(&lock);
 }

@@ -202,6 +202,10 @@ static void part_bluetooth(void)
     ao_set_volume(0); rest(500); *peak = 0; rest(700); CHECK(*peak > full * 0.2); ao_set_volume(100); ao_set_far_volume(100); /* the sockets have their own */
     player_pause(true); CHECK(wait_state(PLAYER_PAUSED, 700)); p0 = player_get().position_ms; rest(200); f0 = *far; rest(300); CHECK(*far == f0 && player_get().position_ms == p0); player_pause(false); CHECK(wait_state(PLAYER_PLAYING, 2000));
     player_play(hires, 0, false); CHECK(wait_state(PLAYER_PLAYING, 2000)); p0 = player_get().position_ms; rest(800); CHECK(near(player_get().position_ms - p0, 800, 100), "%d", player_get().position_ms - p0);
+    /* A stream that ran dry goes on, without stopping the music or starting the headphones anew. */
+    int *dry = dlsym(lib, "fake_alsa_ran_dry"), *prepared = dlsym(lib, "fake_alsa_prepared"), *times = dlsym(lib, "fake_alsa_opens"); int before = *times; *prepared = 0;
+    for (int i = 0; i < 3; ++i) { *dry = 1; f0 = *far; rest(900); CHECK(!*dry && *prepared == i + 1 && *far - f0 > 20000 && player_get().state == PLAYER_PLAYING, "%d %d %lld", *dry, *prepared, *far - f0); }
+    CHECK(*times == before, "%d", *times - before);
     /* From song to song the headphones stay connected to the same stream: starting one takes them a moment. */
     const char *one = song("satu.flac", "ms=1500"), *two = song("dua.flac", "ms=1400"); int *opens = dlsym(lib, "fake_alsa_opens"); player_play(one, 0, false); player_next(two); CHECK(wait_state(PLAYER_PLAYING, 2000)); int o = *opens; CHECK(wait_turn(1, 3000)); CHECK(*opens == o && player_get().song == hash_text(two) && player_get().position_ms < 150); CHECK(wait_state(PLAYER_ENDED, 3000)); CHECK(*opens == o);
     player_play(hires, 0, false); CHECK(wait_state(PLAYER_PLAYING, 2000));
@@ -247,7 +251,7 @@ static void part_gapless(void)
     unsigned int turned;
     const char *a = song("a.flac", "ms=1500"), *b = song("b.flac", "ms=1300"), *c = song("c.flac", "ms=900\nrate=44100"), *tiny = song("t.flac", "ms=30"), *half = song("h.flac", "ms=1200\nrate=24000");
     long long from = hw.frames; player_play(a, 0, false); player_next(b); CHECK(wait_state(PLAYER_PLAYING, 1500)); int opens = hw.pcm_opens; int32_t last = 0; bool back = false, over = false;
-    while (player_get().turns == 0 && hw.frames - from < 200000 && player_get().state == PLAYER_PLAYING) { player_status p = player_get(); if (p.turns) break; back |= p.position_ms < last; over |= p.position_ms > 1500 || p.duration_ms != 1500 || p.song != hash_text(a); last = p.position_ms; usleep(1000); }
+    while (player_get().turns == 0 && hw.frames - from < 200000 && player_get().state == PLAYER_PLAYING) { player_status p = player_get(); if (p.turns) break; back |= p.position_ms < last - 20; /* told ahead by the clock, then put right by what was heard */ over |= p.position_ms > 1500 || p.duration_ms != 1500 || p.song != hash_text(a); last = p.position_ms; usleep(1000); }
     player_status p = player_get(); CHECK(!back && !over && p.turns == 1 && p.song == hash_text(b) && p.duration_ms == 1300 && p.position_ms < 120 && near(last, 1500, 40) && hw.underruns == 0, "%d %d %d", p.position_ms, p.duration_ms, last);
     CHECK(wait_state(PLAYER_ENDED, 2500)); CHECK(hw.pcm_opens == opens && near((int)(hw.frames - from), 72000 + 62400, 600), "%lld", hw.frames - from); CHECK(breaks(from, 72000, 62400) == 0, "%d", breaks(from, 72000, 62400)); CHECK(player_get().turns == 1);
     /* Paused and resumed while the end of one and the beginning of the other wait side by side. */

@@ -10,7 +10,7 @@ for p in baca rusak jejak; do job "gambar-$p" "$B/test_cover" tests/gambar $p; d
 for p in basic bad storm units sleep tune bluetooth usb charge gapless clocks; do job "pemutar-$p" "$B/test_player" $p; done
 job bluetooth bash tests/bt.sh
 job jaringan bash tests/net.sh "$B/test_net"
-for p in shots play lyrics browse disc resume card net power careful info share moment silent rim eq shareweb usb warna tidur baterai isi telinga volume cari lanjut silang tambahan; do job "layar-$p" bash tests/ui.sh "$B/sim" $p 0 "$SHOTS"; done
+for p in shots play lyrics browse disc resume card net power careful info share moment silent rim eq shareweb usb warna tidur baterai isi telinga volume cari lanjut silang tambahan nirkabel privasi kunci; do job "layar-$p" bash tests/ui.sh "$B/sim" $p 0 "$SHOTS"; done
 for s in 1 2; do job "layar-acak-$s" bash tests/ui.sh "$B/sim" wild $s; done
 wait
 bad=0

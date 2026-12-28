@@ -14,7 +14,7 @@ W
 cat > "$R/app/bt.sh" <<W
 case \$1 in on) sleep 0.3; [ ! -f "$R/bt-rusak" ] && touch "$R/bt-nyala";; off) rm -f "$R/bt-nyala";;
 list|scan) [ \$1 = scan ] && sleep 0.5; printf 'AA:BB:CC:00:00:01\tpaired\tHeadphone Biru\nbukan alamat\t-\tx\n'; [ \$1 = scan ] && printf 'AA:BB:CC:00:00:02\t-\tSpeaker Baru\n'; exit 0;;
-connect) sleep 0.3; echo \$2 >> "$R/bt-sambung"; [ \$2 = AA:BB:CC:00:00:01 ];; esac
+connect) sleep 0.3; echo \$2 >> "$R/bt-sambung"; [ \$2 = AA:BB:CC:00:00:01 ] && [ ! -f "$R/bt-jauh" ];; disconnect) echo \$2 >> "$R/bt-lepas";; esac
 W
 mkdir -p "$R/stok"; python3 -I "$here/make_stock.py" "$R/stok" "$R/musik"
 export PATH="$here/alat:$PATH"; [ -x "$here/alat/sqlite3" ] || chmod +x "$here/alat/sqlite3"

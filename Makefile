@@ -6,7 +6,10 @@ DEPS ?= $(HOME)/rimakata-dev
 SDK ?= $(DEPS)/sdk
 MBEDTLS ?= $(DEPS)/mbedtls
 BUILD ?= $(DEPS)/build/make
-VERSION := 1.2.1
+VERSION := 1.3.0
+# Waktu rilis, dipasang tetap supaya kode yang sama selalu menghasilkan program yang sama. Naikkan bersama VERSION:
+# date -u -d 2026-12-28 +%s
+BUILD_TIME := 1798416000
 
 T := $(SDK)/third_party
 CROSS ?= $(SDK)/toolchain/bin/mips-linux-gnu-
@@ -18,7 +21,7 @@ INCLUDES := -Isrc -Ithird_party -I$(MBEDTLS)/include -I$(SDK)/include -I$(T)/fii
     -I$(T)/tinyalsa/include/tinyalsa -I$(T)/lvgl/include -I$(T)/lvgl/include/lvgl/src -I$(T)/freetype/include/freetype2
 # 64 bit: tanpa ini, map di kartu tertentu terbaca kosong dan file di atas 2 GB terlewat.
 DEFINES := -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE \
-    '-DMBEDTLS_CONFIG_FILE=<mbedtls_config.h>' '-DRK_VERSION="$(VERSION)"' -DRK_BUILD_TIME=$(shell date +%s)
+    '-DMBEDTLS_CONFIG_FILE=<mbedtls_config.h>' '-DRK_VERSION="$(VERSION)"' -DRK_BUILD_TIME=$(BUILD_TIME)
 WARN := -std=gnu11 -Wall -Wextra -Werror -Wno-format-truncation -MMD -MP
 
 # ---- Disc ----
@@ -31,21 +34,23 @@ TLS_SRC := $(wildcard $(MBEDTLS)/library/*.c)
 .PHONY: all package zip test clean
 all: $(O)/rimakata
 
+# Tanpa build ID: nomor itu ikut berubah dengan nama folder tempat membangunnya.
 $(O)/rimakata: $(DISC_OBJ) $(O)/libmbed.a
-	$(CROSS)gcc -no-pie -Wl,--dynamic-linker=/lib/ld-linux-mipsn8.so.1 -Wl,--gc-sections -Wl,-rpath,'$$ORIGIN' -Wl,-z,now \
+	$(CROSS)gcc -no-pie -Wl,--dynamic-linker=/lib/ld-linux-mipsn8.so.1 -Wl,--gc-sections -Wl,-rpath,'$$ORIGIN' -Wl,-z,now -Wl,--build-id=none \
 	    $^ $(T)/lvgl/lib/liblvgl.a $(T)/freetype/lib/libfreetype.a $(SDK)/lib/libdisc_hw.so.1 $(T)/tinyalsa/lib/libtinyalsa.so \
 	    -pthread -lm -ldl -o $@
 
 $(O)/main.o: WARN += $(DRIVER)
 $(O)/%.o: src/%.c Makefile | $(O)
 	$(CROSS)gcc $(WARN) $(DISC_FLAGS) -c $< -o $@
-$(O)/cJSON.o: third_party/cJSON.c | $(O)
+# Semua bergantung pada Makefile juga: objek dari opsi lama membuat hasilnya beda dengan bangun dari awal.
+$(O)/cJSON.o: third_party/cJSON.c Makefile | $(O)
 	$(CROSS)gcc $(DISC_FLAGS) -c $< -o $@
 $(O)/fonts_data.o: src/fonts_data.S $(wildcard assets/fonts/*.?tf) | $(O)
 	$(CROSS)gcc -c $< -o $@
-$(O)/fbdev.o: $(T)/lv_drivers/display/fbdev.c | $(O)
+$(O)/fbdev.o: $(T)/lv_drivers/display/fbdev.c Makefile | $(O)
 	$(CROSS)gcc $(DISC_FLAGS) $(DRIVER) -c $< -o $@
-$(O)/tls/%.o: $(MBEDTLS)/library/%.c src/mbedtls_config.h | $(O)
+$(O)/tls/%.o: $(MBEDTLS)/library/%.c src/mbedtls_config.h Makefile | $(O)
 	$(CROSS)gcc $(DISC_FLAGS) -c $< -o $@
 $(O)/libmbed.a: $(TLS_SRC:$(MBEDTLS)/library/%.c=$(O)/tls/%.o)
 	$(CROSS)ar rcs $@ $^
@@ -76,11 +81,11 @@ $(H)/%.o: tests/%.c Makefile | $(H)
 	gcc $(WARN) $(PC_FLAGS) -Wno-sign-compare -Wno-missing-field-initializers -Wno-misleading-indentation -c $< -o $@
 $(H)/fast_player.o: src/player.c Makefile | $(H)
 	gcc $(WARN) $(PC_FLAGS) -DSLEEP_AFTER_MS=2000 -c $< -o $@
-$(H)/cJSON.o: third_party/cJSON.c | $(H)
+$(H)/cJSON.o: third_party/cJSON.c Makefile | $(H)
 	gcc $(PC_FLAGS) -c $< -o $@
 $(H)/fonts_data.o: src/fonts_data.S $(wildcard assets/fonts/*.?tf) | $(H)
 	gcc -c $< -o $@
-$(H)/tls/%.o: $(MBEDTLS)/library/%.c src/mbedtls_config.h | $(H)
+$(H)/tls/%.o: $(MBEDTLS)/library/%.c src/mbedtls_config.h Makefile | $(H)
 	gcc -O1 -w $(INCLUDES) $(DEFINES) -c $< -o $@
 $(H)/libmbed.a: $(TLS_SRC:$(MBEDTLS)/library/%.c=$(H)/tls/%.o)
 	ar rcs $@ $^

@@ -94,8 +94,10 @@ bool report_save(const report_facts *f)
     /* Only how the tables are built, never what is in them: enough to check that its favourites and playlists are read right. */
     copy_command(out, "tables of the Disc's song list", "sqlite3 -readonly /usr/data/fiio/db/song.db .schema 2>/dev/null");
     copy_command(out, "tables of the Disc's settings", "sqlite3 -readonly /usr/data/fiio/db/sysconfig.db .schema 2>/dev/null");
+    copy_command(out, "the Disc's own lock screen, without the picture's place", "sqlite3 -readonly /usr/data/fiio/db/theme.db 'SELECT POS_ID, TYPE, ALPHA, LOCK_TIME, LOCK_DATE, LOCK_BATTERY, LOCK_ID3, FRONT_COLOR, IS_SYSTEM, USE, length(PATH) FROM CUSTOM_THEME' 2>/dev/null");
+    copy_command(out, "clock", "date '+%Y-%m-%d %H:%M %Z %z'; ls -l /etc/localtime /etc/TZ 2>/dev/null");
     copy_command(out, "equalizer presets that can be read", "sqlite3 -readonly " STOCK_SONGS " 'SELECT STYLE_PRESET, MASTER_GAIN, length(PARAMS_JSON) FROM PEQ' 2>/dev/null");
-    copy_command(out, "Bluetooth programs", "for p in bluealsa bluetoothctl brcm_patchram_plus hciconfig; do echo $p: $(command -v $p); done; cat /sys/class/rfkill/rfkill*/name 2>/dev/null");
+    copy_command(out, "Bluetooth programs", "for p in bluealsa bluetoothctl brcm_patchram_plus hciconfig; do echo $p: $(command -v $p); done; bluealsa --version 2>&1 | head -n 1; bluealsa --help 2>&1 | grep -i alive; bluetoothctl --version 2>&1 | head -n 1; cat /sys/class/rfkill/rfkill*/name 2>/dev/null");
     /* Whether the sound could leave through USB-C, to another player that acts as a DAC. Only looked at. */
     copy_command(out, "USB", "for f in /sys/class/usb_role/*/role /sys/class/typec/port*/*_role /sys/class/typec/port*/port_type /sys/class/udc/*/state "
                              "/sys/bus/usb/devices/*/product /sys/class/power_supply/*/online /sys/class/power_supply/*/capacity /sys/class/power_supply/*/status /proc/asound/cards /proc/asound/pcm /proc/asound/card[1-9]/stream0; do "

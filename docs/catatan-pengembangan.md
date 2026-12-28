@@ -2,12 +2,12 @@
 
 Untuk siapa pun yang melanjutkan Rimakata. Isinya: alasan di balik keputusan, apa yang terjadi saat dicoba di Disc sungguhan, perilaku perangkat yang tidak tertulis di dokumentasi, dan cara menguji serta mencari kesalahan.
 
-Dokumen lain: [rancangan](rancangan.md) (aturan perilaku dan susunan kode), [panduan pasang](panduan-pasang.md) (untuk pengguna), [README](../README.md) (cara membangun).
+Dokumen lain: [rancangan](rancangan.md) (aturan perilaku dan susunan kode), [panduan pasang](panduan-pasang.md) (untuk pengguna), [privasi](privasi.md) (yang dibaca, disimpan, dan dikirim), [README](../README.md) (cara membangun).
 
-**Keadaan saat ditulis (27 Desember 2026):**
+**Keadaan saat ditulis (28 Desember 2026):**
 - **1.1.0** membuat Disc memulai ulang pada pembukaan pertama. Versi ini tidak boleh dipakai.
 - **Sudah terbukti di Disc:** memasang dan membuka, memutar lagu, Wi-Fi dan lirik (1.0.1), headphone Bluetooth (1.1.3), USB Audio ke AkLIAM PD6 (sejak 1.1.4), halaman volume (1.1.7), serta pengisian baterai, **Isi baterai**, dan pencarian (1.2.0).
-- **1.2.1** memperbaiki ikon baterai yang tidak berubah saat pengisi daya dipasang. Versi ini **belum pernah dijalankan di Disc**. Yang baru diuji dengan tiruan tercantum di [bagian 6](#6-yang-belum-diketahui-dan-langkah-berikutnya).
+- **1.2.1** memperbaiki ikon baterai yang tidak berubah saat pengisi daya dipasang, dan **1.3.0** mempercepat Bluetooth, menambah kunci layar, dan merapikan privasi. Keduanya **belum terbukti di Disc**. Yang baru diuji dengan tiruan tercantum di [bagian 6](#6-yang-belum-diketahui-dan-langkah-berikutnya).
 
 ## 1. Tujuan, batas, dan keputusan
 
@@ -227,6 +227,41 @@ Yang baru: menu Equalizer (perubahan terdengar tanpa menghentikan lagu, dengan p
 | Celah di sekeliling petir memakai warna rata-rata sampul di belakangnya | Celah hitam terlihat seperti garis tebal di atas sampul |
 | "Pengisian ditunda: suhu" muncul seperti "Pengisian dibatasi 80%" | Tanpa itu, baterai yang terlalu panas atau dingin terlihat seperti pengisian yang gagal |
 
+### 1.3.0
+Tiga pemicu: Bluetooth terasa lambat, ada komentar di forum yang curiga kodenya mengambil data keamanan, dan layar mudah terpencet di saku.
+
+**Bluetooth.** Dari `jejak.txt` 1.1.3 sampai 1.2.0, menyambung selalu butuh sekitar 27 detik, berhasil atau gagal. Dua kali terakhir gagal dan tidak pernah diulang. Setiap mulai memutar ada senyap sekitar 1,9 detik.
+
+| Sebab | Perbaikan |
+|---|---|
+| `bluetoothctl --timeout N` di BlueZ 5.54 selalu menunggu N detik penuh, walau jawabannya sudah ada. Satu kali menyambung memakai lima perintah seperti itu | Tanpa `--timeout`, program itu keluar begitu selesai. Skrip menjaga batas waktunya sendiri (`ask` di `bt.sh`) dan memeriksa tiap 0,2 detik |
+| "Tersambung" baru tampil setelah daftar perangkat dibaca ulang | Ditampilkan dulu, daftarnya menyusul |
+| Hanya sekali mencoba, dan tidak pernah memeriksa apakah headphone masih ada | Daftar sambungan ditanyakan ke kernel tiap 3 detik; yang hilang dicoba lagi |
+| Gangguan suara beberapa detik membuat Rimakata sendiri yang memutus headphone | Aliran disiapkan ulang (`snd_pcm_prepare`), atau jalurnya diminta lagi tanpa memutus sambungan |
+| Headphone butuh sekitar 2 detik untuk memulai aliran lagi setelah jeda atau pindah posisi | BlueALSA diminta menahan alirannya 20 detik, bila versinya punya pilihan itu |
+
+Pengujian sebagai kode MIPS menemukan akibat sampingan dari sambungan otomatis itu: headphone yang diketuk tepat saat sedang tersambung sendiri malah diputus dan dilupakan, karena ketukan pada headphone yang tersambung berarti "putuskan". Sekarang ketukan dalam 1,5 detik pertama sambungan otomatis diabaikan. Headphone yang sengaja diputus juga tidak dipanggil lagi selama sistem masih menampilkan sambungan lamanya.
+
+Dengan program tiruan yang meniru waktu tunggu BlueZ, skrip lama butuh 26,5 detik untuk menyambung, sama dengan di Disc. Skrip baru harus selesai di bawah 9 detik pada pengujian yang sama, dengan headphone yang menjawab dalam 2 detik.
+
+**Privasi.** Tidak ditemukan pengiriman data selain pencarian lirik, tetapi beberapa kebiasaan pantas dicurigai:
+
+| Sebelumnya | Sekarang |
+|---|---|
+| Gabungan jaringan Wi-Fi, termasuk sandi milik Disc, sempat ditulis ke memori tetap | Hanya di `/tmp` (RAM), dihapus setelah tiap perintah; sisa versi lama dibersihkan |
+| `wifi.txt` yang salah isi tetap tertinggal di kartu | Selalu dihapus, dengan pemberitahuan |
+| Lirik online dan Wi-Fi milik Disc tidak bisa ditolak | Dua sakelar di **Pengaturan → Privasi** |
+| Jam pembuatan ikut tertanam, jadi paket tidak bisa dicocokkan dengan kodenya | Waktunya tetap (`BUILD_TIME` di `Makefile`), tanpa build ID, dan `dist/SHA256SUMS` disertakan. Sudah dicoba: bangun dari awal di folder lain menghasilkan zip yang sama persis |
+
+**Kunci layar.** Pengguna bertanya apakah screensaver bawaan bisa dipakai. Programnya tidak bisa: layar itu digambar player bawaan, yang dihentikan firmware selama aplikasi pihak ketiga terbuka. Setelannya bisa dibaca dari `/usr/data/fiio/db/theme.db` dan `sysconfig.db`, tetapi bentuknya belum pernah dilihat di Disc. Jadi 1.3.0 memakai layar kunci sendiri dengan sampul lagu, dan `laporan.txt` mencatat susunan layar kunci bawaan, jam, dan zona waktunya untuk langkah berikutnya.
+
+| Keputusan | Alasan |
+|---|---|
+| Hanya sentuhan yang mengunci, tombol daya tidak | Yang ingin memakai Disc cukup menekan satu tombol; kain di saku tidak bisa menekannya semudah menyentuh layar |
+| Layar kunci tidak menampilkan jam | Zona waktu Disc belum diketahui; jam yang salah lebih buruk daripada tidak ada |
+| Lama layar menyala dari Disc belum diikuti | Dari angka `LIGTH_ON_TIME` baru dua yang diketahui artinya: 3 = 2 menit, 7 = tidak pernah |
+| Mati otomatis (`POWER_SAVE`) belum ditiru | Player bawaan yang menjalankannya ikut berhenti. Mematikan Disc dari aplikasi belum pernah dicoba, dan kartu bisa rusak bila daya putus sebelum datanya selesai ditulis |
+
 ## 3. Yang dipelajari tentang Disc
 
 **Pasti** berarti terlihat langsung di Disc atau tertulis di SDK. **Kuat** berarti beberapa petunjuk sejalan, tetapi belum dibuktikan langsung.
@@ -283,6 +318,9 @@ Driver sendiri yang membedakan ketiga gerakan. Karena itu `ui_key` hanya memakai
 | Sesaat setelah port dibalik menjadi penerima, sisa 5 V dari Disc sendiri masih terbaca (1771); sedetik kemudian hilang (47). | `jejak.txt` 1.2.0 | Pasti |
 | `current_now` dalam µA dan negatif saat baterai dipakai: −136000 dengan layar menyala, sekitar 800 dengan pengisi daya terpasang tetapi pengisian belum dinyalakan. | `jejak.txt` 1.2.0 | Kuat |
 | `CHARGE_PROTECT` di tabel `SYSCONFIG`: 1 berarti pengisian berhenti di 80%. | Catatan komunitas; 1 terlihat di Disc | Kuat |
+| BlueZ 5.54: `bluetoothctl --timeout N` selalu menunggu N detik penuh. | Kode BlueZ 5.54 dan `jejak.txt` 1.1.3 sampai 1.2.0 | Pasti |
+| `/tmp` adalah tmpfs yang kosong setiap kali Disc dinyalakan. | Catatan snowsky-disc-qemu | Kuat |
+| `POWER_SAVE`: mati otomatis dalam detik, 0 berarti tidak. `LIGTH_ON_TIME` (begitu ejaannya): 3 = 2 menit, 7 = tidak pernah. | Catatan snowsky-disc-qemu dan diskOS | Kuat |
 | Disc Albums meminta firmware V2.73 ke atas. | Disc Albums | Belum diketahui apakah berlaku untuk Rimakata |
 
 ### Data player bawaan
@@ -297,6 +335,7 @@ Berasal dari catatan komunitas. Tabel setelan sudah terbaca di Disc sungguhan (1
 | Balans | `BALANCE_VOL`: byte rendah 0–20 dalam setengah dB, bit 8 berarti ke kanan |
 | Tombol volume | `KEY_SINGLE_CLICK_SLE`, `KEY_DOUBLE_CLICK_SLE`, `KEY_LONG_PRESS_SLE`: 0 ganti lagu, 1 volume |
 | Jaringan Wi-Fi | `/usr/data/wpa_supplicant.conf` |
+| Layar kunci | `/usr/data/fiio/db/theme.db`, tabel `CUSTOM_THEME`; baris dengan `USE` 1 yang dipakai |
 
 Preset bawaan mungkin tidak punya kurva di `PEQ`. Dalam hal itu Rimakata memakai kurvanya sendiri dan menulis "Mirip".
 
@@ -335,7 +374,7 @@ bash tests/mips.sh ~/rimakata-dev/sdk dist/apps/rimakata/rimakata \
 
 Basis data Disc dibuat oleh `tests/make_stock.py`; `tests/alat/sqlite3` menggantikan perintah `sqlite3` firmware.
 
-**Hasil 1.2.1:** sekitar 7.100 pemeriksaan di PC dalam 47 bagian yang berjalan bersamaan (jumlahnya sedikit berubah karena bagian ketukan acak), dan sekitar 6.200 sebagai kode MIPS: inti, pemutar, sampul, dan tujuh bagian layar. Semuanya lulus.
+**Hasil 1.3.0:** sekitar 7.300 pemeriksaan di PC dalam 50 bagian yang berjalan bersamaan (jumlahnya sedikit berubah karena bagian ketukan acak), dan sekitar 6.300 sebagai kode MIPS: inti, pemutar termasuk Bluetooth, sampul, dan tujuh bagian layar. Semuanya lulus. ThreadSanitizer tidak menunjuk satu pun kode di `src/`.
 
 Pengujian PC memakai AddressSanitizer dan UBSan. Tangkapan layar simulator disimpan bila `SHOTS=<folder>` diisi.
 
@@ -401,7 +440,8 @@ File ini ada di `apps/rimakata/` pada kartu TF. Rimakata menulisnya sendiri saat
 - **USB Audio**: penjaga volumenya, sample rate di atas 96 kHz, dan DAC selain PD6. Suaranya sudah terbukti di 1.1.4.
 - **Lagu tanpa jeda, lanjut otomatis, dan timer tidur.**
 - **Pengisian baterai**: ikon 1.2.1, pengisian yang lama (yang tercatat baru 7 detik, dari 79 ke 80%), pengisian di mode selain USB Audio, penundaan karena suhu, dan apakah DAC kembali terbaca setelah **Isi baterai**.
-- **Bluetooth**: ketepatan liriknya. Suaranya sudah terbukti di 1.1.3.
+- **Bluetooth 1.3.0**: waktu menyambung, menyambung ulang, membaca daftar sambungan dari kernel, dan apakah BlueALSA di Disc bisa menahan aliran. Suaranya sudah terbukti di 1.1.3; ketepatan liriknya belum diukur.
+- **Kunci layar** di saku sungguhan.
 
 **Harus dibuktikan di Disc:**
 - Suara tetap ada setelah pindah posisi, ganti lagu, dan jeda lama, dengan PCM yang ditutup dan dibuka ulang.
@@ -411,4 +451,4 @@ File ini ada di `apps/rimakata/` pada kartu TF. Rimakata menulisnya sendiri saat
 - Perilaku di mode selain Pure Music.
 - Pemakaian baterai dibanding player bawaan. Belum pernah diukur.
 
-**Langkah berikutnya:** pasang 1.2.1, buka beranda, lalu colok dan cabut pengisi daya untuk melihat apakah petirnya muncul dan hilang seketika. Setelah itu biarkan mengisi 15 menit dengan baterai jauh di bawah 80%, dan lihat baris `while charging` di `jejak.txt`: `current` yang positif dan besar berarti arus benar-benar masuk ke baterai. Kalau pengisian berjalan baik, coba setiap butir di atas, lalu simpan laporan dari **Pengaturan → Cek perangkat**. Laporan itu memuat susunan tabel, preset equalizer yang terbaca, dan program Bluetooth yang tersedia. Setiap perbedaan dengan tiruan dijadikan aturan baru di pengujian.
+**Langkah berikutnya:** pasang 1.3.0, buka dengan headphone Bluetooth, matikan headphone selama 10 detik, lalu nyalakan lagi. Baris `bluetooth:` di `jejak.txt` mencatat lamanya tiap langkah, `holds the stream` bila alirannya bisa ditahan, dan `the system shows the link` bila kernel menunjukkan sambungannya. Berikutnya baterai: buka beranda, lalu colok dan cabut pengisi daya untuk melihat apakah petirnya muncul dan hilang seketika. Setelah itu biarkan mengisi 15 menit dengan baterai jauh di bawah 80%, dan lihat baris `while charging` di `jejak.txt`: `current` yang positif dan besar berarti arus benar-benar masuk ke baterai. Kalau pengisian berjalan baik, coba setiap butir di atas, lalu simpan laporan dari **Pengaturan → Cek perangkat**. Laporan itu memuat susunan tabel, preset equalizer yang terbaca, dan program Bluetooth yang tersedia. Setiap perbedaan dengan tiruan dijadikan aturan baru di pengujian.

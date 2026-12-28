@@ -37,7 +37,7 @@
 #include "util.h"
 
 typedef enum { S_HOME, S_ALBUMS, S_ARTISTS, S_GENRES, S_LISTS, S_TRACKS, S_PLAYER, S_LYRICS, S_QUEUE, S_MENU, S_INFO, S_SHARE, S_ADD, S_FILES, S_BAD_LRC,
-               S_DELETE, S_SETTINGS, S_BLUETOOTH, S_USB, S_DISC, S_EQ, S_LANGUAGE, S_COLOR, S_NAP, S_WIFI, S_KEYS, S_CHECK, S_EARS, S_LOUD, S_VOLUME, S_CHARGE } screen_id;
+               S_DELETE, S_SETTINGS, S_BLUETOOTH, S_USB, S_DISC, S_EQ, S_LANGUAGE, S_COLOR, S_NAP, S_WIFI, S_KEYS, S_CHECK, S_EARS, S_LOUD, S_VOLUME, S_CHARGE, S_PRIVACY } screen_id;
 typedef enum { FINE, BAD_SONG, NO_CARD, NO_SOUND } trouble_id;
 typedef enum { FROM_ALL, FROM_ALBUM, FROM_ARTIST, FROM_GENRE, FROM_LIST, FROM_LIKES, FROM_SEARCH } source_kind;
 
@@ -79,8 +79,10 @@ static uint64_t saved_at, card_checked;
 
 static lrc *lines;
 static lyrics_state lyric_state = LYR_WAITING;
-static int shift;
-static bool tuning;            /* the timing row is open on the lyrics */
+static int shift, far_shift;   /* of this song, and of the Bluetooth headphones */
+static enum { TUNE_NOT, TUNE_SONG, TUNE_FAR } tuning; /* the timing row is open on the lyrics, for one of them */
+static bool lock_on, locked;      /* whether a touch that wakes the screen leaves it locked, and whether it is */
+static bool online_on, disc_wifi; /* allowed to look for lyrics on the internet, and to use the Disc's networks */
 
 static place trail[12];        /* the way back; the last one is on the screen */
 static int depth;
@@ -108,6 +110,10 @@ static int eq_choice = -1; /* as on the Disc, 0 off, or a preset */
 static int chosen_lang = -1, system_lang = -1;
 static char settings_seen[2000];
 static char routed[18], last_bt[18]; /* headphones or AO_USB in use; headphones to connect again the next time */
+static bool bt_let_go; /* the listener wanted the headphones off, so nothing broke */
+static uint64_t bt_came; /* when they began to connect without being asked to */
+static bool bt_asked;    /* the next time is on request */
+static bool bt_first;  /* the app was opened: the music waits for the headphones of the last visit */
 
 static struct { /* the sleep timer */
     uint64_t until, length; /* 0: none by the clock */
@@ -172,8 +178,16 @@ static struct {
 bool ui_touch(bool down, int x, int y)
 {
     if (down) {
-        bool dim = power_screen_dim(), lit = power_touch();
+        bool dim = power_screen_dim();
+        /* On a locked screen, cloth that rubs over it must not keep the light on. */
+        bool lit = locked ? !power_screen_off() : power_touch();
+        if (locked && !lit && !hand.down) /* what still lies on it when it goes dark is no new touch */
+            power_touch();
         if (!hand.down) {
+            if (!lit && lock_on && !locked) {
+                locked = dirty = true;
+                guard_soon("locked: a touch woke the screen");
+            }
             hand.swallowed = !lit;
             hand.on_dim = dim;
             hand.from_x = x;
@@ -192,7 +206,7 @@ bool ui_touch(bool down, int x, int y)
         hand.dy = hand.y - hand.from_y;
         hand.swiped = now_ms() - hand.since < 1500;
     }
-    bool pass = !hand.swallowed;
+    bool pass = !hand.swallowed && !locked;
     hand.down = down;
     if (!down)
         hand.swallowed = false;
@@ -372,8 +386,8 @@ static const char *album_of(const char *s) { return *s ? s : text(T_NO_ALBUM); }
 
 static void save(void)
 {
-    saved_state s = {.position_ms = position(), .playing = playing, .on_lyrics = screen == S_LYRICS, .volume = volumes[0], .far_volume = volumes[1], .usb_volume = ear.remembered ? ear.wanted : volumes[2], .color = color_choice, .ears = ears, .eq = eq_choice,
-                     .shuffle = queue_shuffle(), .carry_on = carries, .repeat = (int)queue_repeat(), .source = (int)playing_from.kind};
+    saved_state s = {.position_ms = position(), .playing = playing || bt_first, .on_lyrics = screen == S_LYRICS, .volume = volumes[0], .far_volume = volumes[1], .usb_volume = ear.remembered ? ear.wanted : volumes[2], .color = color_choice, .ears = ears, .eq = eq_choice,
+                     .shuffle = queue_shuffle(), .carry_on = carries, .lock = lock_on, .online = online_on, .disc_wifi = disc_wifi, .repeat = (int)queue_repeat(), .source = (int)playing_from.kind};
     snprintf(s.path, sizeof(s.path), "%s", song.path);
     snprintf(s.source_name, sizeof(s.source_name), "%s", playing_from.name);
     snprintf(s.bluetooth, sizeof(s.bluetooth), "%s", last_bt);
@@ -495,6 +509,7 @@ static cover_job job_for(int t)
 
 static void fetch_lyrics(bool online, bool again)
 {
+    online = online && online_on;
     static lyrics_song ahead[AHEAD];
     int count = 1;
     ahead[0] = song;
@@ -516,6 +531,28 @@ static void fetch_lyrics(bool online, bool again)
 
 static void sheet_close(void);
 
+/* Words that are late in the headphones are late for every song, so that is remembered for the headphones. */
+static const char *far_name(void)
+{
+    static char name[40];
+    snprintf(name, sizeof(name), "bluetooth:%s", routed);
+    return name;
+}
+
+static int timing(void)
+{
+    return shift + (way() == 1 ? far_shift : 0);
+}
+
+static void keep_timing(void)
+{
+    if (tuning == TUNE_SONG)
+        store_set_shift(song.path, shift);
+    else if (tuning == TUNE_FAR && way() == 1)
+        store_set_shift(far_name(), far_shift);
+    tuning = TUNE_NOT;
+}
+
 static void take_lines(lrc *l)
 {
     sheet_close(); /* the page still shows the old words until it is built again */
@@ -529,8 +566,7 @@ static void take_song(int i, int32_t at, bool start)
 {
     const track *t = &lib->tracks[i];
     if (tuning) /* another song while the timing row is open: what was set stays with the song it was set for */
-        store_set_shift(song.path, shift);
-    tuning = false;
+        keep_timing();
     current = i;
     snprintf(song.path, sizeof(song.path), "%s", t->path);
     snprintf(song.title, sizeof(song.title), "%s", t->title);
@@ -551,6 +587,7 @@ static void play_track(int i, int32_t at, bool start)
     if (!lib || i < 0 || i >= lib->track_count)
         return;
     take_song(i, at, start);
+    bt_first &= !start;
     serial = player_play(song.path, at, !start);
     turns = player_get().turns;
     told[0] = '\0';
@@ -666,6 +703,7 @@ static void toggle(int unused)
     if (current < 0)
         return;
     playing = !playing;
+    bt_first = false;
     if (trouble || player_get().state == PLAYER_ENDED)
         play_track(current, position(), playing);
     else
@@ -821,21 +859,33 @@ static report_facts facts(void)
                           opt.app, system_lang};
 }
 
+/* The headphones or the DAC are gone: wait for the listener instead of playing out loud. */
+static void lost(void)
+{
+    int32_t at = position();
+    bool cable = way() == 2;
+    if (cable)
+        ear_gone();
+    if (tuning == TUNE_FAR)
+        keep_timing();
+    routed[0] = '\0';
+    ao_route("");
+    if (current >= 0 && !trouble)
+        play_track(current, at, false);
+    toast_kept(text(cable ? T_USB_LOST : T_BT_LOST));
+    dirty = true;
+}
+
 static void fail(trouble_id what)
 {
     static uint64_t reported;
-    if (what == NO_SOUND && (way() == 1 || (way() == 2 && port_dac(NULL, 0) < 0))) {
-        /* the headphones or the DAC are gone: wait for the listener instead of playing out loud */
-        int32_t at = player_get().position_ms;
-        bool cable = way() == 2;
-        if (cable)
-            ear_gone();
-        routed[0] = '\0';
-        ao_route("");
-        if (!cable)
-            bt_disconnect();
-        play_track(current, at, false);
-        toast_kept(text(cable ? T_USB_LOST : T_BT_LOST));
+    if (what == NO_SOUND && way() == 1) {
+        lost();
+        bt_again();
+        return;
+    }
+    if (what == NO_SOUND && way() == 2 && port_dac(NULL, 0) < 0) {
+        lost();
         return;
     }
     if ((what == BAD_SONG || what == NO_SOUND) && (!reported || now_ms() - reported > 10000)) {
@@ -965,7 +1015,7 @@ static void go(screen_id s)
     }
     trail[++depth] = (place){.id = s};
     guard_soon("page %d", (int)s);
-    tuning = false;
+    tuning = TUNE_NOT;
     dirty = true;
     if (s == S_LYRICS && !lines && lyric_state == LYR_WAITING)
         fetch_lyrics(true, false);
@@ -998,7 +1048,7 @@ static void go_back(int unused)
     leave(was);
     --depth;
     guard_soon("back to page %d", (int)screen);
-    tuning = false;
+    tuning = TUNE_NOT;
     dirty = true;
     if (was == S_LYRICS)
         save();
@@ -2239,6 +2289,24 @@ static void show_player(void)
     icon_button(page, 196, 306, 48, IC_QUEUE_MUSIC, I26, 0xFFFFFF, open_page, S_QUEUE);
 }
 
+/* What a touch in the pocket gets to see: nothing on it can be pressed. */
+static void show_lock(void)
+{
+    const cover *c = current >= 0 ? big_cover(current) : NULL;
+    colors = c ? c->colors : plain_colors;
+    lv_obj_set_style_bg_color(page, rgb(c ? colors.ground : 0x000000), 0);
+    picture_create(&back_picture, page, 0, 0);
+    picture_set(&back_picture, c ? c->full : NULL, COVER_FULL, false);
+    status_line(16, c ? c->full : NULL);
+    if (current >= 0) {
+        words(page, 50, 222, 260, 1, F25X, 0xFFFFFF, title_of(song.title));
+        words(page, 60, 254, 240, 1, F18, 0xD5CCD0, artist_of(song.artist));
+    }
+    int y = current >= 0 ? 288 : 164;
+    lv_obj_align(icon(page, IC_LOCK, I20, 0xFFFFFF), LV_ALIGN_TOP_MID, 0, (lv_coord_t)y);
+    words(page, 90, y + 24, 180, 1, F16, 0xD5CCD0, text(T_LOCK_OPEN));
+}
+
 /* ---- lyrics ---- */
 
 #define SHEET_LABELS 10
@@ -2312,7 +2380,7 @@ static void sheet_tapped(lv_event_t *e)
     int k = (int)(intptr_t)lv_event_get_user_data(e);
     if (!sheet.top || travel > TAP_TRAVEL || hand.on_dim)
         return;
-    int64_t at = (int64_t)lines->lines[sheet.shows[k]].at_ms + shift;
+    int64_t at = (int64_t)lines->lines[sheet.shows[k]].at_ms + timing();
     player_seek(at < 0 ? 0 : (int32_t)at);
     sheet.touched = 0;
 }
@@ -2327,7 +2395,7 @@ static void sheet_follow(int i, bool smooth)
 
 static int line_now(void)
 {
-    return lrc_index(lines, position() - shift + LEAD_MS);
+    return lrc_index(lines, position() - timing() + LEAD_MS);
 }
 
 static void sheet_open(void)
@@ -2383,34 +2451,46 @@ static void search_again(int unused)
 
 static void shift_text(char *out, size_t size)
 {
-    int a = abs(shift);
+    int ms = tuning == TUNE_FAR ? far_shift : shift, a = abs(ms);
     char s[20];
-    snprintf(s, sizeof(s), "%s%d%c%d", shift > 0 ? "+" : shift < 0 ? "−" : "", a / 1000, text_lang() == LANG_ID ? ',' : '.', a % 1000 / 100);
+    snprintf(s, sizeof(s), "%s%d%c%d", ms > 0 ? "+" : ms < 0 ? "−" : "", a / 1000, text_lang() == LANG_ID ? ',' : '.', a % 1000 / 100);
     snprintf(out, size, text(T_SECOND), s);
 }
 
-/* Only the words move; the music isn't touched. */
-static void move_shift(int by)
+/* Only the words move; the music isn't touched. Headphones are only a little late, so they get smaller steps. */
+static void move_shift(int way_to)
 {
-    shift += by;
-    shift = shift > 10000 ? 10000 : shift < -10000 ? -10000 : shift;
+    int *ms = tuning == TUNE_FAR ? &far_shift : &shift;
+    *ms += way_to * (tuning == TUNE_FAR ? 100 : 500);
+    *ms = *ms > 10000 ? 10000 : *ms < -10000 ? -10000 : *ms;
     char s[40];
     shift_text(s, sizeof(s));
     set_words(view.shift, s);
     sheet.touched = 0;
 }
 
-static void open_tuning(int on)
+static void open_tuning(int what)
 {
-    tuning = on;
-    if (!on)
-        store_set_shift(song.path, shift);
+    keep_timing();
+    tuning = what;
     dirty = true;
 }
 
 /* Why there are no words, and what can be done about it. */
+static void allow_online(int unused)
+{
+    (void)unused;
+    online_on = true;
+    save();
+    search_again(0);
+}
+
 static void lyrics_message(void)
 {
+    if (!online_on && lyric_state != LYR_SEARCHING) {
+        message(M_ONLINE_OFF, NULL, allow_online, 0, open_page, S_FILES, 72, 232);
+        return;
+    }
     switch (lyric_state) {
     case LYR_CONNECTING: message(M_CONNECTING, NULL, NULL, 0, NULL, 0, 72, 232); break;
     case LYR_OFFLINE: message(M_OFFLINE, NULL, pick_wifi, 0, open_page, S_FILES, 72, 232); break;
@@ -2424,14 +2504,16 @@ static void lyrics_message(void)
 static void show_lyrics(void)
 {
     if (!lines) {
-        tuning = false;
+        tuning = TUNE_NOT;
         lyrics_message();
     } else
         sheet_open();
     /* The words slide under these two. */
     solid(box(page, 0, 0, 360, SHEET_TOP), colors.wash);
     icon_button(page, 150, 0, 60, IC_EXPAND_MORE, I34, 0xFFFFFF, go_back, 0);
-    if (tuning)
+    if (tuning && way() == 1) /* a tap changes between the two */
+        text_button(page, 80, 37, 200, 34, raised_color, 0xFFFFFF, text(tuning == TUNE_FAR ? T_SHIFT_FAR : T_SHIFT_SONG), open_tuning, tuning == TUNE_FAR ? TUNE_SONG : TUNE_FAR);
+    else if (tuning)
         words(page, 70, 44, 220, 1, F16, 0xE6DFE2, text(T_SHIFT_HINT));
     else
         words(page, 88, 44, 184, 1, F16, 0xE6DFE2, title_of(song.title));
@@ -2442,13 +2524,13 @@ static void show_lyrics(void)
     if (tuning) {
         char s[40];
         shift_text(s, sizeof(s));
-        solid(icon_button(page, 62, 260, 54, IC_REMOVE, I34, 0x000000, move_shift, -500), 0xFFFFFF);
-        solid(icon_button(page, 244, 260, 54, IC_ADD, I34, 0x000000, move_shift, 500), 0xFFFFFF);
+        solid(icon_button(page, 62, 260, 54, IC_REMOVE, I34, 0x000000, move_shift, -1), 0xFFFFFF);
+        solid(icon_button(page, 244, 260, 54, IC_ADD, I34, 0x000000, move_shift, 1), 0xFFFFFF);
         view.shift = words(page, 116, 272, 128, 1, F25X, 0xFFFFFF, s);
-        icon_button(page, 155, 308, 50, IC_CHECK, I34, 0xFFFFFF, open_tuning, false);
+        icon_button(page, 155, 308, 50, IC_CHECK, I34, 0xFFFFFF, open_tuning, TUNE_NOT);
         return;
     }
-    icon_button(page, 96, 298, 50, IC_TUNE, I26, 0xFFFFFF, open_tuning, true);
+    icon_button(page, 96, 298, 50, IC_TUNE, I26, 0xFFFFFF, open_tuning, TUNE_SONG);
     view.play = lv_obj_get_child(solid(icon_button(page, 153, 297, 54, IC_PLAY_ARROW, I34, 0x000000, toggle, 0), 0xFFFFFF), 0);
     icon_button(page, 214, 298, 50, IC_MORE_HORIZ, I26, 0xFFFFFF, menu_now, 0);
     show_playing();
@@ -2601,7 +2683,10 @@ static void move_sound(const char *address)
 {
     if (!strcmp(address, routed))
         return;
+    if (tuning == TUNE_FAR)
+        keep_timing();
     snprintf(routed, sizeof(routed), "%s", address);
+    far_shift = way() == 1 ? store_shift(far_name()) : 0;
     int32_t at = position();
     ao_route(address);
     if (current >= 0 && !trouble)
@@ -2612,6 +2697,7 @@ static void bt_switch(int on)
 {
     if (!on) {
         last_bt[0] = '\0';
+        bt_let_go = true;
         save();
     }
     bt_turn(on);
@@ -2619,12 +2705,18 @@ static void bt_switch(int on)
 
 static void bt_tap(int i)
 {
-    if (bt.state == BT_CONNECTED && !strcasecmp(bt.linked, bt.list[i].address)) {
+    bool this_one = (bt.state == BT_CONNECTED || bt.state == BT_CONNECTING) && !strcasecmp(bt.linked, bt.list[i].address);
+    if (this_one && bt_came && now_ms() - bt_came < 1500)
+        return; /* the finger was on its way to connect them, and they were faster */
+    bt_let_go = true;
+    if (this_one) {
         last_bt[0] = '\0';
         bt_disconnect();
         save();
-    } else
+    } else {
+        bt_asked = true;
         bt_connect(bt.list[i].address);
+    }
 }
 
 static void bt_look(int unused)
@@ -2639,12 +2731,12 @@ static void show_bluetooth(void)
     option(IC_BLUETOOTH, "Bluetooth", text(bt.state == BT_STARTING ? T_STARTING : on ? T_ON : T_OFF), false, bt_switch, !on);
     for (int i = 0; on && i < bt.count; ++i) {
         bool this_one = !strcasecmp(bt.linked, bt.list[i].address);
-        option(IC_HEADPHONES, bt.list[i].name, "", this_one && bt.state == BT_CONNECTED, busy && bt.state != BT_SCANNING ? NULL : bt_tap, i);
+        option(IC_HEADPHONES, bt.list[i].name, "", this_one && bt.state == BT_CONNECTED, bt.state == BT_STARTING ? NULL : bt_tap, i);
         option_sub(this_one ? text(bt.state == BT_CONNECTING ? T_CONNECTING : T_CONNECTED) : bt.list[i].paired ? text(T_SAVED) : "");
     }
     if (on && bt.state != BT_STARTING)
         option(IC_REFRESH, text(bt.state == BT_SCANNING ? T_FINDING : T_FIND_DEVICES), "", false, busy ? NULL : bt_look, 0);
-    show_options("Bluetooth", bt.problem == BT_NO_START ? text(T_BT_FAILED) : bt.problem == BT_NO_LINK ? text(T_BT_NO_LINK) : NULL);
+    show_options("Bluetooth", bt.problem == BT_NO_START ? text(T_BT_FAILED) : bt.problem == BT_NO_LINK ? text(T_BT_NO_LINK) : bt.problem == BT_LOST ? text(T_BT_LOST) : NULL);
 }
 
 static void watch_bluetooth(void)
@@ -2654,20 +2746,37 @@ static void watch_bluetooth(void)
     if (!memcmp(&fresh, &bt, sizeof(bt)))
         return;
     bt_state was = bt.state;
+    unsigned int joins = bt.joins;
+    if (fresh.state == BT_CONNECTING && (was != BT_CONNECTING || strcasecmp(fresh.linked, bt.linked))) {
+        bt_came = bt_asked ? 0 : now_ms();
+        bt_asked = false;
+    }
     bt = fresh;
     if (screen == S_BLUETOOTH || screen == S_SETTINGS)
         dirty = true;
     if (bt.state == BT_READY && was == BT_STARTING && last_bt[0])
         bt_connect(last_bt);
-    if (bt.state == BT_CONNECTED && was != BT_CONNECTED && was != BT_SCANNING) {
+    if (bt.state == BT_CONNECTED && bt.joins != joins) {
         snprintf(last_bt, sizeof(last_bt), "%s", bt.linked);
+        bt_let_go = false;
         move_sound(bt.linked);
         unseen[0] = '\0';
         toast(bt_name(bt.linked));
         save();
-    } else if (bt.state != BT_CONNECTED && bt.state != BT_SCANNING)
-        if (way() == 1)
+    } else if (bt.state != BT_CONNECTED && bt.state != BT_SCANNING && way() == 1) {
+        if (bt_let_go)
             move_sound("");
+        else
+            lost();
+    }
+    /* They are there, or they don't answer: the music that waited for them begins. */
+    if (bt_first && (bt.state == BT_CONNECTED || bt.state == BT_OFF || bt.problem != BT_FINE)) {
+        bt_first = false;
+        if (bt.state != BT_CONNECTED)
+            toast(text(bt.state == BT_OFF ? T_BT_FAILED : T_BT_NO_LINK));
+        if (current >= 0 && !trouble && !playing)
+            toggle(0);
+    }
 }
 
 /* ---- USB DAC ---- */
@@ -2714,15 +2823,8 @@ static void watch_usb(void)
         move_sound(AO_USB);
         if (!ear.ask) /* the question comes first */
             toast(name);
-    } else if (!found && way() == 2) {
-        int32_t at = position();
-        ear_gone();
-        routed[0] = '\0';
-        ao_route("");
-        if (current >= 0 && !trouble)
-            play_track(current, at, false); /* not out loud through the sockets before the listener asks for it */
-        toast_kept(text(T_USB_LOST));
-    }
+    } else if (!found && way() == 2)
+        lost();
     if (!found && !usb.told && now - usb.since > 10000) {
         usb.told = true;
         guard_soon("usb: still no DAC after 10 s");
@@ -2946,6 +3048,39 @@ static void turn_carry(int unused)
     dirty = true;
 }
 
+enum { PRIVATE_ONLINE, PRIVATE_WIFI };
+
+static void turn_private(int which)
+{
+    if (which == PRIVATE_ONLINE) {
+        online_on = !online_on;
+        if (!lines && current >= 0) /* also ends a search that is under way */
+            fetch_lyrics(false, false);
+    } else {
+        disc_wifi = !disc_wifi;
+        wifi_use_disc(disc_wifi);
+    }
+    save();
+    dirty = true;
+}
+
+static void show_privacy(void)
+{
+    option(IC_LYRICS, text(T_ONLINE), text(online_on ? T_ON : T_OFF), online_on, turn_private, PRIVATE_ONLINE);
+    option_sub(text(T_ONLINE_SENDS));
+    option(IC_WIFI, text(T_DISC_WIFI), text(disc_wifi ? T_ON : T_OFF), disc_wifi, turn_private, PRIVATE_WIFI);
+    option_sub(text(T_DISC_WIFI_NOTE));
+    show_options(text(T_PRIVACY), NULL);
+}
+
+static void turn_lock(int unused)
+{
+    (void)unused;
+    lock_on = !lock_on;
+    save();
+    dirty = true;
+}
+
 static void leave_app(int unused)
 {
     (void)unused;
@@ -2965,6 +3100,8 @@ static void show_settings(void)
     option(IC_ALL_INCLUSIVE, text(T_CARRY_ON), text(carries ? T_ON : T_OFF), false, turn_carry, 0);
     option(IC_PALETTE, text(T_COLOR), text(T_COLORS + color_choice), false, open_page, S_COLOR);
     option(IC_LANGUAGE, text(T_LANGUAGE), chosen_lang < 0 ? text(T_FOLLOW) : lang_names[chosen_lang], false, open_page, S_LANGUAGE);
+    option(IC_LOCK, text(T_LOCK), text(lock_on ? T_ON : T_OFF), false, turn_lock, 0);
+    option(IC_SHIELD, text(T_PRIVACY), "", false, open_page, S_PRIVACY);
     option(IC_MEMORY, text(T_CHECK), "", false, open_page, S_CHECK);
     option(IC_LOGOUT, text(T_EXIT), "", false, leave_app, 0);
     show_options(text(T_SETTINGS), NULL);
@@ -3199,6 +3336,10 @@ static void build(void)
         search_forget();
 
     bool music = lib && lib->track_count > 0, setup = screen >= S_SETTINGS;
+    if (locked) {
+        show_lock();
+        return;
+    }
     if (current < 0 && (screen == S_PLAYER || screen == S_LYRICS || screen == S_QUEUE || screen == S_FILES || screen == S_BAD_LRC))
         depth = 0;
     built_depth = depth;
@@ -3276,6 +3417,7 @@ static void build(void)
     case S_KEYS: show_keys(); break;
     case S_CHECK: show_check(); break;
     case S_EARS: show_ears(); break;
+    case S_PRIVACY: show_privacy(); break;
     case S_VOLUME: show_volume(); break;
     case S_LOUD: message(M_LOUD, NULL, ear_yes, 0, ear_no, 0, 56, 262); break;
     case S_CHARGE: message(M_CHARGE_ASK, NULL, charge_instead, 0, go_back, 0, 60, 252); break;
@@ -3294,6 +3436,14 @@ static void build(void)
  * From the left rim to the right leads back everywhere, as in the Disc's own player. */
 static void swipe(int dx, int dy)
 {
+    if (locked) {
+        if (dy <= -80 && -dy > abs(dx) * 2) {
+            locked = false;
+            dirty = true;
+            power_touch();
+        }
+        return;
+    }
     /* A swipe up or down may well begin on the time line; it is far from it by then, so nothing was sought. */
     bool off_line = abs(dy) >= 90 && abs(dy) * 4 > abs(dx) * 5;
     if (hand.on_volume || (hand.seeking && !off_line && !flicked()) || roll_letters() || screen == S_KEYS)
@@ -3341,6 +3491,9 @@ void ui_key(unsigned int code, int value)
     if (key == DISC_HW_KEY_POWER) {
         if (value == 1 && code != 264) /* 264 is held: the system's business */
             power_toggle();
+        /* Whoever presses this key means it, so it opens what a touch could not. */
+        dirty |= locked;
+        locked = false;
         return;
     }
     if (key == DISC_HW_KEY_PLAY) {
@@ -3421,7 +3574,7 @@ static void watch_lyrics(void)
             dirty = true;
     }
     share_watch();
-    if ((screen == S_LYRICS || share_waits()) && !lines && s == LYR_WAITING && !power_screen_off() && !trouble && current >= 0)
+    if ((screen == S_LYRICS || share_waits()) && !lines && online_on && s == LYR_WAITING && !power_screen_off() && !trouble && current >= 0)
         fetch_lyrics(true, false);
     static scan_state seen;
     int n;
@@ -3450,7 +3603,7 @@ static int follow_lines(int next)
             next = left;
     }
     if (playing && i + 1 < lines->count) {
-        int wait = lines->lines[i + 1].at_ms + shift - LEAD_MS - position() + 1;
+        int wait = lines->lines[i + 1].at_ms + timing() - LEAD_MS - position() + 1;
         next = wait < 1 ? 1 : wait < next ? wait : next;
     }
     return next;
@@ -3459,6 +3612,8 @@ static int follow_lines(int next)
 static int refresh(int next)
 {
     char s[300];
+    if (locked)
+        return next;
     if (view.now && scrub < 0)
         show_time(position());
     if (screen == S_HOME || screen == S_PLAYER) {
@@ -3535,10 +3690,10 @@ int ui_step(void)
         next = USB_LOOK_MS < next ? USB_LOOK_MS : next;
     next = watch_nap(next);
     static bool dark;
-    if (hand.down)
+    if (hand.down && !locked)
         power_touch();
     bool slow = screen == S_KEYS || screen == S_USB || screen == S_CHARGE || screen == S_LOUD || screen == S_CHECK;
-    int light = power_update(screen == S_SHARE ? USE_PHOTO : screen == S_LYRICS && playing && lines ? USE_READING : slow ? USE_SLOW : playing ? USE_PLAYING : USE_PAUSED);
+    int light = power_update(locked ? USE_LOCKED : screen == S_SHARE ? USE_PHOTO : screen == S_LYRICS && playing && lines ? USE_READING : slow ? USE_SLOW : playing ? USE_PLAYING : USE_PAUSED);
     next = light < next ? light : next;
     if (note_pill.obj && now >= note_pill.until)
         toast_hide();
@@ -3615,7 +3770,10 @@ void ui_start(const ui_options *options)
     trail[0] = (place){.id = S_HOME};
     song = (lyrics_song){0};
     playing_from = (source){0};
-    playing = tuning = false;
+    playing = false;
+    tuning = TUNE_NOT;
+    bt_first = bt_let_go = bt_asked = false;
+    bt_came = 0;
     turns = 0;
     told[0] = '\0';
     trouble = FINE;
@@ -3652,6 +3810,10 @@ void ui_start(const ui_options *options)
     color_choice = s.color;
     ears = s.ears;
     carries = s.carry_on;
+    online_on = s.online;
+    lock_on = s.lock;
+    locked = false;
+    disc_wifi = s.disc_wifi;
     draw_theme(theme_colors[color_choice]);
     use_eq();
     ao_route("");
@@ -3674,8 +3836,10 @@ void ui_start(const ui_options *options)
     snprintf(path, sizeof(path), "%s/wifi.sh", opt.app);
     wifi_init(path, opt.stock_wifi);
     snprintf(path, sizeof(path), "%s/wifi.txt", opt.app);
-    if (wifi_import(path))
-        unlink(path); /* the password is stored as a key now and must not stay readable on the card */
+    wifi_use_disc(disc_wifi);
+    /* The password is stored as a key now and must not stay readable on the card, whether it could be used or not. */
+    bool bad_wifi = file_exists(path) && !wifi_import(path);
+    unlink(path);
     snprintf(path, sizeof(path), "%s/sampul", opt.app);
     covers_start(path, careful, wake);
     player_start(wake);
@@ -3709,7 +3873,8 @@ void ui_start(const ui_options *options)
             queue_set(tracks, count, last - lib->albums[lib->tracks[last].group].first);
         }
         free(tracks);
-        play_track(last, s.position_ms, s.playing);
+        bt_first = s.playing && last_bt[0] && !usb.found;
+        play_track(last, s.position_ms, s.playing && !bt_first);
         go(S_PLAYER);
         if (s.on_lyrics)
             go(S_LYRICS);
@@ -3724,16 +3889,22 @@ void ui_start(const ui_options *options)
     } else if (port_feeds() && !port_ours()) {
         toast(text(M_USB_AGAIN));
         note_pill.until += 2500;
+    } else if (bad_wifi) {
+        toast(text(T_WIFI_BAD));
+        note_pill.until += 2500;
     } else if (usb.found)
         toast(usb.name);
+    else if (bt_first) {
+        toast(text(T_CONNECTING));
+        note_pill.until += 2500;
+    }
     guard_step("started");
 }
 
 void ui_stop(void)
 {
     if (current >= 0) {
-        if (tuning)
-            store_set_shift(song.path, shift);
+        keep_timing();
         save();
     }
     player_stop();

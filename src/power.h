@@ -3,8 +3,9 @@
 
 #include <stdbool.h>
 
-/* USE_SLOW: a page that takes a while to read or to fill in. */
-typedef enum { USE_PAUSED, USE_PLAYING, USE_SLOW, USE_READING, USE_PHOTO } screen_use;
+/* USE_SLOW: a page that takes a while to read or to fill in.
+ * USE_LOCKED: a touch woke it, but nobody opened it. It soon goes dark again, and then only the power key wakes it. */
+typedef enum { USE_PAUSED, USE_PLAYING, USE_SLOW, USE_READING, USE_PHOTO, USE_LOCKED } screen_use;
 
 void power_init(void);
 /* Dims and switches off when nothing was touched for a while. Returns ms until it wants to be asked again. */

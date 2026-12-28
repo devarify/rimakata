@@ -53,4 +53,6 @@
 #define IC_HEARING "\xEE\x80\xA3"
 #define IC_SEARCH "\xEE\xA2\xB6"
 #define IC_ALL_INCLUSIVE "\xEE\xAC\xBD"
+#define IC_LOCK "\xEE\xA2\x97"
+#define IC_SHIELD "\xEE\xA7\xA0"
 #endif

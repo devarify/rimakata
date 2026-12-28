@@ -182,6 +182,7 @@ int main(int argc, char **argv)
     CHECK(wifi_import(at("wifi.txt")) && !wifi_import("/tidak/ada"));
     put("wifi.txt", "Kantor\r\n123\r\n");
     CHECK(!wifi_import(at("wifi.txt")));
+    put("data/wifi-semua.conf", "sisa versi lama"); wifi_init("src/wifi.sh", at("disc.conf")); CHECK(!flag("data/wifi-semua.conf"));
     for (int i = 0; i < 20; ++i) { char h[5]; sprintf(h, "%04x", 0x4100 + i); CHECK(wifi_save(h, "12345678")); }
     CHECK(wifi_has_saved());
     put("data/wifi.conf", "network={\n\tssid=zz\n\tssid=abc\n");
@@ -200,11 +201,17 @@ int main(int argc, char **argv)
     for (char *row = all; row && (row = strstr(row, "\n}")); ++row) ++ends;
     CHECK(all && entries == 4 && ends == 4 && strstr(all, "sandi } rumah") && strstr(all, "country=ID") && !strstr(all, "disabled") && !strstr(all, "/var/run/x") && strstr(all, "4b616e746f72"), "%d %d\n%s", entries, ends, all ? all : "-");
     free(all);
-    CHECK(!flag("data/wifi-semua.conf")); /* the passwords are not left behind */
+    /* The passwords are not left behind: not in the lasting memory, and in /tmp only while they are needed. */
+    CHECK(!flag("data/wifi-semua.conf")); char ram[60]; snprintf(ram, 60, "/tmp/rimakata-wifi/semua-%d.conf", (int)getpid()); CHECK(access(ram, F_OK) != 0);
+    char *from = read_file(at("dari"), 200, NULL); CHECK(from && !strncmp(from, ram, strlen(ram)), "%s", from ? from : "-"); free(from);
+    struct stat box; CHECK(stat("/tmp/rimakata-wifi", &box) == 0 && (box.st_mode & 0777) == 0700, "%o", box.st_mode & 0777);
     static wifi_net seen[8]; int found = wifi_scan(seen, 8, &stop);
     CHECK(found == 4 && seen[0].saved && seen[0].disc && !strcmp(seen[0].name, "Rumah"), "%d", found);
     for (int i = 0; i < found; ++i) CHECK(seen[i].disc == (strcmp(seen[i].name, "Kantor") != 0), "%s", seen[i].name);
     wifi_down(); CHECK(!flag("radio"));
+    /* The Disc's networks can be left out. */
+    wifi_use_disc(false); CHECK(wifi_from_disc() == 0 && wifi_has_saved()); unlink(at("dipakai.conf")); CHECK(wifi_up(&stop) == WIFI_OK); wifi_down();
+    all = read_file(at("dipakai.conf"), 9999, NULL); CHECK(all && !strstr(all, "sandi } rumah") && strstr(all, "4b616e746f72")); free(all); wifi_use_disc(true); CHECK(wifi_from_disc() == 3);
     char *kept = read_file(at("disc.conf"), 9999, NULL); CHECK(kept && strstr(kept, "disabled=1") && !strstr(kept, "4b616e")); free(kept); /* only read */
     srand(4); for (int i = 0; i < 300; ++i) { char junk[200]; for (int k = 0; k < 199; ++k) junk[k] = "ssid=\"\\xP{}\n\tnetwork"[rand() % 21]; junk[199] = 0; put("disc.conf", junk); wifi_from_disc(); }
     free(ca);

@@ -19,6 +19,9 @@ typedef struct {
     char bluetooth[18]; /* the headphones in use, or empty */
     char lang[12]; /* empty: follow the system */
     bool shuffle;
+    bool online;      /* look for lyrics on the internet; on at first */
+    bool disc_wifi;   /* use the networks the Disc knows; on at first */
+    bool lock;        /* a touch that woke the screen opens nothing; on at first */
     bool carry_on;    /* songs like the last one follow when the queue is over; on at first */
     int repeat;       /* 0 off, 1 all, 2 one */
     int source;       /* what the queue was made from, and its name */
@@ -31,7 +34,7 @@ const char *store_path(const char *name, char *out, unsigned long size);
 saved_state store_load(void);
 void store_save(const saved_state *state);
 
-/* Lyric timing per song, in ms, kept within 10 s. */
+/* Lyric timing per song, in ms, kept within 10 s. Headphones have one too, under a name that no song has. */
 int store_shift(const char *song);
 void store_set_shift(const char *song, int ms);
 

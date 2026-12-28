@@ -12,6 +12,7 @@
 #include "stb_image_write.h"
 
 #include "audio_out.h"
+#include "bt.h"
 #include "check.h"
 #include "decoder.h"
 #include "fake_hw.h"
@@ -50,9 +51,10 @@ static void flush(lv_disp_drv_t *d, const lv_area_t *a, lv_color_t *c)
 static void read_hand(lv_indev_drv_t *d, lv_indev_data_t *data)
 { ++hand_read;
     (void)d;
-    bool pass = ui_touch(hand.down, hand.x, hand.y);
+    bool down = hand.down && hw.touch; /* a panel that sleeps tells nothing */
+    bool pass = ui_touch(down, hand.x, hand.y);
     data->point.x = (lv_coord_t)hand.x; data->point.y = (lv_coord_t)hand.y;
-    data->state = hand.down && pass ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    data->state = down && pass ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 static int loops;
 static void run(int ms)
@@ -349,10 +351,99 @@ static void part_disc(void)
     home(); tap(150, 310); run(80); up(); run(100); player_seek(57500); run(300); CHECK(!lit("Pulanglah")); run(900); LIT("Pulanglah"); left(); run(200); far = ALSA(long long, frames); run(500); CHECK(ALSA(long long, frames) > far && sees("Lantai Dua"));
     for (int i = 0; i < 12; ++i) ui_key(262, 1); run(300); ALSA(int, peak) = 0; run(400); CHECK(ALSA(int, peak) == 0, "volume 0: %d", ALSA(int, peak));
     /* Out of reach: it pauses instead of playing out loud, and can go on through the sockets. */
-    ALSA(int, gone) = 1; CHECK(wait_for("Bluetooth terputus", 5000)); run(100); for (int i = 0; i < 30 && player_get().state == PLAYER_OPENING; ++i) run(100); CHECK(player_get().state == PLAYER_PAUSED && sees("Lantai Dua"), "keadaan %d, judul %d, serial %u", player_get().state, sees("Lantai Dua"), player_get().serial); ALSA(int, gone) = 0; if (!is_playing()) { ui_key(250, 1); } CHECK(sounds());
+    put("bt-jauh", "1"); ALSA(int, gone) = 1; CHECK(wait_for("Bluetooth terputus", 5000)); run(100); for (int i = 0; i < 30 && player_get().state == PLAYER_OPENING; ++i) run(100); CHECK(player_get().state == PLAYER_PAUSED && sees("Lantai Dua"), "keadaan %d, judul %d, serial %u", player_get().state, sees("Lantai Dua"), player_get().serial); ALSA(int, gone) = 0; if (!is_playing()) { ui_key(250, 1); } CHECK(sounds());
     /* Connected again by itself the next time, and gone when closed. */
-    home(); tap_icon(IC_SETTINGS); run(60); tap_text("Bluetooth"); run(100); tap_text("Headphone Biru"); CHECK(wait_for("Tersambung", 3000)); close_app(); CHECK(!file_exists(at("bt-nyala")) && !ALSA(int, open)); open_app(); for (int i = 0; i < 80 && !ALSA(int, open); ++i) run(100); run(300); far = ALSA(long long, frames); run(500); CHECK(file_exists(at("bt-nyala")) && ALSA(long long, frames) > far);
-    home(); tap_icon(IC_SETTINGS); run(60); tap_text("Bluetooth"); run(100); tap_text("Bluetooth"); run(400); CHECK(sees("Mati") && !file_exists(at("bt-nyala"))); CHECK(sounds()); tap_text("Bluetooth"); CHECK(wait_for("Cari perangkat", 3000)); tap_text("Cari perangkat"); CHECK(wait_for("Speaker Baru", 3000)); tap_text("Speaker Baru"); CHECK(wait_for("Gagal tersambung", 3000)); CHECK(sounds()); close_app();
+    home(); tap_icon(IC_SETTINGS); run(60); tap_text("Bluetooth"); run(800); CHECK(!sees("Tersambung")); unlink(at("bt-jauh")); tap_text("Headphone Biru"); CHECK(wait_for("Tersambung", 3000)); close_app(); CHECK(!file_exists(at("bt-nyala")) && !ALSA(int, open)); open_app(); for (int i = 0; i < 80 && !ALSA(int, open); ++i) run(100); run(300); far = ALSA(long long, frames); run(500); CHECK(file_exists(at("bt-nyala")) && ALSA(long long, frames) > far);
+    home(); tap_icon(IC_SETTINGS); run(60); tap_text("Bluetooth"); run(100); tap_text("Bluetooth"); run(400); CHECK(sees("Mati") && !file_exists(at("bt-nyala"))); CHECK(sounds()); tap_text("Bluetooth"); CHECK(wait_for("Cari perangkat", 3000)); shot("47-cari"); tap_text("Cari perangkat"); CHECK(wait_for("Speaker Baru", 3000)); tap_text("Speaker Baru"); CHECK(wait_for("Gagal tersambung", 3000)); CHECK(sounds()); close_app();
+}
+
+/* The links the system would tell about: one address in the file, or none. */
+static int links_now(char (*list)[18], int max)
+{
+    char p[600]; snprintf(p, sizeof(p), "%s/bt-tautan", root); /* another thread asks this, so not with at() */
+    char *s = max ? read_file(p, 100, NULL) : NULL; int n = s && strlen(s) >= 17;
+    if (n) snprintf(list[0], 18, "%.17s", s);
+    free(s); return n;
+}
+static int tries(void) { char *s = read_file(at("bt-sambung"), 9999, NULL); int n = 0; for (char *c = s; c && *c; ++c) n += *c == '\n'; free(s); return n; }
+static bool state_is(player_state s, int ms) { for (int i = 0; i < ms / 50 && player_get().state != s; ++i) run(50); return player_get().state == s; }
+#define HEADPHONES "AA:BB:CC:00:00:01"
+
+/* Headphones that go and come back, by themselves or not. */
+static void part_nirkabel(void)
+{
+    if (!alsa) return;
+    bt_links = links_now; bt_look_ms = 200;
+    language("id"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); home(); tap_icon(IC_SETTINGS); run(60); tap_text("Bluetooth"); run(60); tap_text("Bluetooth"); CHECK(wait_for("Headphone Biru", 3000));
+    put("bt-tautan", HEADPHONES); tap_text("Headphone Biru"); CHECK(wait_for("Tersambung", 3000)); run(900); CHECK(is_playing() && ALSA(int, open));
+    /* The link is gone: the music waits, nothing comes out of the sockets, and they are tried again. */
+    long long out = hw.frames; int p = pos(), asked = tries(); put("bt-jauh", "1"); put("bt-tautan", ""); CHECK(wait_for("Bluetooth terputus", 3000)); shot("80-bt-terputus"); CHECK(state_is(PLAYER_PAUSED, 1500)); int stood = pos(); CHECK(stood >= p - 300, "%d %d", p, stood); run(1200);
+    CHECK(hw.frames == out && !sees("Tersambung") && tries() > asked, "%lld, %d kali", hw.frames - out, tries() - asked);
+    /* Back in reach: connected again without a tap. The music still waits for one. */
+    unlink(at("bt-jauh")); put("bt-tautan", HEADPHONES); CHECK(wait_for("Tersambung", 6000)); run(500); CHECK(player_get().state == PLAYER_PAUSED && hw.frames == out && abs(pos() - stood) < 200, "%d %d", pos(), stood);
+    long long far = ALSA(long long, frames); ui_key(250, 1); run(1500); CHECK(is_playing() && ALSA(long long, frames) - far > 20000 && hw.frames == out);
+    /* Lost while paused: the page tells the truth. */
+    ui_key(250, 1); CHECK(state_is(PLAYER_PAUSED, 1500)); put("bt-jauh", "1"); put("bt-tautan", ""); run(1500); CHECK(!sees("Tersambung") && player_get().state == PLAYER_PAUSED);
+    /* It gives up at last, and even then they are taken when they come by themselves. */
+    bt_look_ms = 20; asked = -1; for (int i = 0; i < 60 && asked != tries(); ++i) { asked = tries(); run(1200); } run(1500); CHECK(asked == tries() && asked > 5, "%d %d", asked, tries()); bt_look_ms = 200; shot("81-bt-tak-terjangkau");
+    /* The finger lands on them in the very moment they connect by themselves: that is no wish to let them go. */
+    unlink(at("bt-jauh")); put("bt-tautan", HEADPHONES); CHECK(wait_for("Menyambungkan", 4000)); tap_text("Headphone Biru"); CHECK(wait_for("Tersambung", 4000)); run(900); CHECK(sees("Tersambung") && !file_exists(at("bt-lepas")));
+    ui_key(250, 1); run(1500); CHECK(is_playing() && ALSA(int, open));
+    /* The sound breaks off but the link is there: asked for again, never let go. */
+    CHECK(!file_exists(at("bt-lepas"))); asked = tries(); ALSA(int, gone) = 1; CHECK(wait_for("Bluetooth terputus", 6000)); ALSA(int, gone) = 0; for (int i = 0; i < 60 && tries() == asked; ++i) run(50); CHECK(wait_for("Tersambung", 4000)); run(300); CHECK(tries() == asked + 1 && !file_exists(at("bt-lepas")) && player_get().state == PLAYER_PAUSED && hw.frames == out, "%d kali, %d, %d, %lld", tries() - asked, file_exists(at("bt-lepas")), player_get().state, hw.frames - out); ui_key(250, 1); run(1200); CHECK(is_playing() && ALSA(int, open));
+    /* Words late in the headphones: set once for all songs, not for the sockets. */
+    home(); tap(150, 310); run(80); up(); run(150); player_seek(59000); run(700); tap_icon(IC_TUNE); run(80); CHECK(sees("Untuk lagu ini") && sees("0,0")); tap_text("Untuk lagu ini"); run(80); CHECK(sees("Untuk headphone ini")); for (int i = 0; i < 3; ++i) tap_icon(IC_ADD); CHECK(sees("+0,3")); shot("82-lirik-headphone");
+    tap_text("Untuk headphone ini"); run(80); CHECK(sees("Untuk lagu ini") && sees("0,0")); tap_icon(IC_ADD); CHECK(sees("+0,5")); tap_icon(IC_REMOVE); tap_icon(IC_CHECK); run(80);
+    left(); run(400); right(); run(400); tap_icon(IC_TUNE); run(80); shot("82b-kembali"); if (sees("Untuk lagu ini")) { tap_text("Untuk lagu ini"); run(80); CHECK(sees("+0,3")); } else CHECK(!"baris waktu tidak ada"); tap_icon(IC_CHECK); run(60);
+    /* Let go on purpose: the music goes on through the sockets, and nobody calls the headphones back, not even while the system still shows the link. */
+    home(); tap_icon(IC_SETTINGS); run(60); tap_text("Bluetooth"); run(100); asked = tries(); tap_text("Headphone Biru"); run(1200); put("bt-tautan", ""); run(900); CHECK(file_exists(at("bt-lepas")) && tries() == asked && !sees("Bluetooth terputus") && sounds());
+    /* Connecting can be called off, and another pair chosen meanwhile. */
+    put("bt-jauh", "1"); tap_text("Headphone Biru"); run(100); CHECK(sees("Menyambungkan")); tap_text("Headphone Biru"); run(900); asked = tries(); run(1500); CHECK(!sees("Menyambungkan") && tries() == asked && sounds());
+    /* Asked for in vain, so they are tried again by itself, and right then comes the second tap. */
+    tap_text("Headphone Biru"); CHECK(wait_for("Gagal tersambung", 3000)); unlink(at("bt-jauh")); unlink(at("bt-lepas")); CHECK(wait_for("Menyambungkan", 4000)); tap_text("Headphone Biru"); CHECK(wait_for("Tersambung", 4000)); run(300); CHECK(sees("Tersambung") && !file_exists(at("bt-lepas")));
+    run(1500); tap_text("Headphone Biru"); run(600); CHECK(file_exists(at("bt-lepas")) && !sees("Tersambung"));
+    tap_text("Headphone Biru"); CHECK(wait_for("Tersambung", 3000)); put("bt-tautan", HEADPHONES); run(900); CHECK(is_playing() && ALSA(int, open)); close_app();
+    /* Opened again: the song starts in the headphones, not in the sockets and not before they are there. */
+    out = hw.frames; open_app(); run(60); CHECK(player_get().state != PLAYER_PLAYING && sees("Menyambungkan")); int from = pos(); CHECK(state_is(PLAYER_PLAYING, 5000)); run(500); CHECK(hw.frames == out && ALSA(int, open) && pos() - from < 1500, "%d", pos() - from); close_app();
+    /* Closed while it still waits: it is still music that was playing. */
+    open_app(); run(60); CHECK(player_get().state != PLAYER_PLAYING); close_app(); open_app(); CHECK(state_is(PLAYER_PLAYING, 5000)); close_app();
+    /* They don't answer: then the sockets, as if there were no headphones. */
+    put("bt-jauh", "1"); put("bt-tautan", ""); open_app(); CHECK(wait_for("Gagal tersambung", 5000)); CHECK(sounds()); close_app();
+    /* Nobody waits against the will of the listener. */
+    open_app(); run(60); ui_key(250, 1); run(300); CHECK(is_playing()); close_app(); unlink(at("bt-jauh"));
+}
+
+/* In a pocket: cloth wakes the screen, and gets no further. */
+static void part_kunci(void)
+{
+    language("id"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); run(1200);
+    later(16); later(10); CHECK(hw.screen == 0 && hw.touch == 1); int p = pos(); unsigned int was = player_get().serial;
+    tap(180, 266); run(150); CHECK(hw.screen == 60 && sees("Geser ke atas") && sees("Lampu Jalan") && !label_of(lv_scr_act(), IC_SKIP_NEXT)); shot("86-kunci");
+    for (int i = 0; i < 9; ++i) tap(60 + i * 30, 120 + i * 20); tap(248, 266); drag(80, 180, 280, 190); drag(280, 180, 80, 190); drag(180, 90, 180, 280); drag(180, 200, 180, 160); run(100); CHECK(is_playing() && player_get().serial == was && pos() >= p && sees("Geser ke atas"));
+    /* Rubbing doesn't keep it lit, and then the touch panel sleeps as well. */
+    for (int i = 0; i < 12 && hw.screen; ++i) { time_skip += 900; tap(100, 100 + i); } run(100); CHECK(hw.screen == 0 && hw.touch == 0, "%d %d", hw.screen, hw.touch);
+    /* The power key opens at once: whoever presses it means it. */
+    ui_key(259, 1); run(150); CHECK(hw.screen == 60 && hw.touch == 1 && !sees("Geser ke atas") && label_of(lv_scr_act(), IC_SKIP_NEXT)); tap(180, 266); run(200); CHECK(player_get().state == PLAYER_PAUSED); tap(180, 266); run(200);
+    /* A stroke upwards opens it, on the page it was, without doing anything there. */
+    up(); run(200); CHECK(sees("Hujan reda")); later(290); later(20); CHECK(hw.screen == 0); tap(180, 200); run(150); CHECK(sees("Geser ke atas") && !sees("Hujan reda")); drag(180, 300, 180, 150); run(200); CHECK(!sees("Geser ke atas") && hw.screen == 60 && sees("Selepas") + sees("Hujan") + sees("Pulang") > 0); shot("86b-dibuka");
+    /* The song may change meanwhile, keys still work, and the place in a long list stays. */
+    home(); tap_text("Lagu"); run(100); drag(180, 280, 180, 120); run(600); shot("86c-daftar"); later(9); later(17); CHECK(hw.screen == 0); tap(180, 180); run(150); ui_key(266, 1); run(300); ui_key(267, 1); run(300); CHECK(sees("Geser ke atas")); drag(180, 300, 180, 150); run(200); shot("86d-daftar"); CHECK(!sees("Geser ke atas"));
+    /* Off: as before. */
+    home(); tap_icon(IC_SETTINGS); run(60); tap_text("Kunci layar"); run(80); home(); tap(150, 310); run(100); later(16); later(10); if (hw.screen) later(290); CHECK(hw.screen == 0); tap(180, 180); run(150); CHECK(hw.screen == 60 && !sees("Geser ke atas")); close_app(); open_app(); run(200); later(16); later(10); if (hw.screen) later(290); CHECK(hw.screen == 0); tap(180, 180); run(150); CHECK(hw.screen == 60 && !sees("Geser ke atas")); close_app();
+    /* Without a song, and in every language. */
+    static const char *l[] = {"en", "zh-Hans", "zh-Hant"}; for (int i = 0; i < 3; ++i) { char name[40]; language(l[i]); open_app(); ready(); later(9); later(17); tap(180, 180); run(100); snprintf(name, 40, "87-kunci-%s", l[i]); shot(name); CHECK(hw.screen == 60); close_app(); }
+}
+
+/* What leaves the Disc is up to the listener. */
+static void part_privasi(void)
+{
+    language("id"); put("app/wifi.txt", "Kantor\r\n123\r\n"); put("stok/wpa.conf", "network={\n\tssid=\"Rumah\"\n\tpsk=\"rahasia rumah\"\n}\n"); open_app(); CHECK(wait_for("wifi.txt tidak bisa dipakai", 1500) && !file_exists(at("app/wifi.txt"))); ready();
+    home(); tap_icon(IC_SETTINGS); run(60); tap_text("Privasi"); run(80); CHECK(sees("Lirik online") && sees("Wi-Fi dari Disc") && sees("Nyala")); shot("83-privasi"); tap_text("Lirik online"); run(60); CHECK(sees("Mati"));
+    home(); tap_text("Lagu"); run(100); tap_text("Baru"); run(100); up(); CHECK(wait_for("Lirik online mati", 3000)); shot("84-online-mati"); run(1200); CHECK(!file_exists(at("radio")) && !file_exists(at("musik/Band/01 Baru.lrc")));
+    close_app(); open_app(); run(300); CHECK(sees("Lirik online mati")); /* remembered */ tap_text("Nyalakan"); CHECK(wait_for("satu", 6000)); CHECK(file_exists(at("musik/Band/01 Baru.lrc")));
+    for (int i = 0; i < 100 && file_exists(at("radio")); ++i) run(50); unlink(at("musik/Band/01 Baru.lrc")); home(); tap_icon(IC_SETTINGS); run(60); tap_text("Privasi"); run(80); tap_text("Wi-Fi dari Disc"); run(60);
+    close_app(); open_app(); ready(); home(); tap_text("Lagu"); run(100); tap_text("Baru"); run(100); up(); CHECK(wait_for("Tidak ada Wi-Fi", 3000) && !file_exists(at("radio"))); close_app();
+    for (int i = 0; i < 4; ++i) { static const char *l[] = {"en", "zh-Hans", "zh-Hant", "id"}, *t[] = {"Privacy", "隐私", "隱私", "Privasi"}; char name[40]; language(l[i]); open_app(); ready(); tap_icon(IC_SETTINGS); run(60); tap_text(t[i]); run(100); snprintf(name, 40, "85-privasi-%s", l[i]); shot(name); close_app(); }
 }
 
 /* Close and open again: same song, same second, same screen. */
@@ -419,7 +510,7 @@ static void part_power(void)
     later(16); int32_t before = pos(); tap(270, 203); run(100); CHECK(hw.screen == 60 && near(pos(), before, 1500), "%d %d", pos(), before); tap(100, 203); run(100); CHECK(near(pos(), 34000, 2500), "%d", pos()); /* but nobody looks for a place in the song on a dim screen */
     later(16); later(10); CHECK(hw.screen == 0 && hw.touch == 1); loops = 0; flushed = 0; run(5000); printf("  layar mati: %.1f putaran/dtk\n", loops / 5.0); CHECK(loops < 12 && flushed == 0);
     int p = pos(); tap(248, 266); run(50); CHECK(hw.screen == 60 && pos() >= p && sees("Lampu Jalan")); /* the first touch only wakes */
-    tap(180, 266); run(150); CHECK(player_get().state == PLAYER_PAUSED); later(9); CHECK(hw.screen == 15); later(7); CHECK(hw.screen == 0);
+    drag(180, 280, 180, 120); run(150); tap(180, 266); run(150); CHECK(player_get().state == PLAYER_PAUSED); later(9); CHECK(hw.screen == 15); later(7); CHECK(hw.screen == 0);
     later(61); CHECK(hw.touch == 0); ui_key(259, 1); ui_key(259, 0); run(50); CHECK(hw.screen == 60 && hw.touch == 1);
     later(25); run(50); CHECK(hw.dac_powered == 0 || (run(1200), hw.dac_powered == 0)); ui_key(259, 1); ui_key(259, 0); run(50); if (hw.screen == 0) { ui_key(259, 1); ui_key(259, 0); run(50); }
     tap(180, 266); run(300); CHECK(is_playing() && hw.dac_powered); up(); run(300); loops = 0; flushed = 0; run(5000); printf("  lirik: %.1f putaran/dtk, %.2f layar/dtk\n", loops / 5.0, flushed / 5.0 / 129600);
@@ -839,6 +930,9 @@ int main(int argc, char **argv)
     else if (!strcmp(part, "lanjut")) part_lanjut();
     else if (!strcmp(part, "silang")) part_silang();
     else if (!strcmp(part, "tambahan")) part_tambahan();
+    else if (!strcmp(part, "nirkabel")) part_nirkabel();
+    else if (!strcmp(part, "privasi")) part_privasi();
+    else if (!strcmp(part, "kunci")) part_kunci();
     else if (!strcmp(part, "browse")) part_browse();
     else if (!strcmp(part, "lyrics")) part_lyrics();
     else if (!strcmp(part, "disc")) part_disc();
