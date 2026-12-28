@@ -18,6 +18,7 @@
 #include "audio_out.h"
 #include "bt.h"
 #include "cell.h"
+#include "clock.h"
 #include "disc_hw.h"
 #include "draw.h"
 #include "eq.h"
@@ -27,6 +28,7 @@
 #include "logo.h"
 #include "lyrics.h"
 #include "player.h"
+#include "plays.h"
 #include "port.h"
 #include "power.h"
 #include "queue.h"
@@ -42,15 +44,16 @@
 #include "util.h"
 
 typedef enum { S_HOME, S_ALBUMS, S_ARTISTS, S_GENRES, S_LISTS, S_TRACKS, S_PLAYER, S_LYRICS, S_QUEUE, S_MENU, S_INFO, S_SHARE, S_ADD, S_FILES, S_BAD_LRC,
-               S_DELETE, S_SETTINGS, S_BLUETOOTH, S_USB, S_DISC, S_EQ, S_LANGUAGE, S_COLOR, S_NAP, S_WIFI, S_KEYS, S_CHECK, S_EARS, S_LOUD, S_VOLUME, S_CHARGE, S_PRIVACY, S_SCREEN, S_PICK, S_BACK, S_BATTERY, S_SPARE, S_ABOUT } screen_id;
+               S_DELETE, S_SETTINGS, S_BLUETOOTH, S_USB, S_DISC, S_EQ, S_LANGUAGE, S_COLOR, S_NAP, S_WIFI, S_KEYS, S_CHECK, S_EARS, S_LOUD, S_VOLUME, S_CHARGE, S_PRIVACY, S_SCREEN, S_PICK, S_BACK, S_BATTERY, S_SPARE, S_ABOUT, S_SIZE } screen_id;
 typedef enum { FINE, BAD_SONG, NO_CARD, NO_SOUND } trouble_id;
-typedef enum { FROM_ALL, FROM_ALBUM, FROM_ARTIST, FROM_GENRE, FROM_LIST, FROM_LIKES, FROM_SEARCH } source_kind;
+typedef enum { FROM_ALL, FROM_ALBUM, FROM_ARTIST, FROM_GENRE, FROM_LIST, FROM_LIKES, FROM_SEARCH, FROM_NEW, FROM_OFTEN } source_kind;
 
 /* Where songs come from. An album is named by the path of one of its songs, a search by what was typed, the others by
  * their name. */
 typedef struct {
     source_kind kind;
     char name[1024];
+    unsigned int since; /* a plays_now(), when these songs became the queue: what is heard most changes all the time */
 } source;
 
 typedef struct {
@@ -81,6 +84,11 @@ static char told[1024];        /* what it was told to go on with */
 static bool carries;           /* songs like the last one follow when the queue is over */
 static trouble_id trouble;
 static int32_t stopped_at;     /* position while there is trouble */
+static struct {
+    uint64_t seen; /* playing, when it was last looked at; 0: not playing */
+    uint64_t ms;   /* how much of the song was heard */
+    bool counted;
+} listened;
 static int bad_in_a_row;
 static uint64_t saved_at, card_checked;
 
@@ -91,6 +99,7 @@ static enum { TUNE_NOT, TUNE_SONG, TUNE_FAR } tuning; /* the timing row is open 
 static bool lock_on, locked;      /* whether a screen that comes back is locked, and whether it is now */
 static int lock_shows, lock_after, dark_after, lyrics_dark; /* seconds */
 static int lyrics_back;           /* BACK_ALBUM and so on */
+static int lyrics_size;           /* one of lyrics_sizes */
 static bool online_on, spare_on, disc_wifi; /* allowed to look for lyrics on the internet, there also in the second source, and to use the Disc's networks */
 
 static place trail[12];        /* the way back; the last one is on the screen */
@@ -277,7 +286,7 @@ static bool flicked(void)
 
 static lv_obj_t *page;
 static struct {
-    lv_obj_t *now, *left, *bar, *knob, *shift, *text, *password, *play, *mini_play, *ring, *level, *hint;
+    lv_obj_t *now, *left, *bar, *knob, *shift, *text, *password, *play, *mini_play, *ring, *level, *hint, *hour, *minute;
     int angle;        /* of the ring */
     int hint_at;      /* where the words on the locked screen rest */
     char minutes[60]; /* of the sleep timer, as shown */
@@ -467,7 +476,7 @@ static const char *album_of(const char *s) { return *s ? s : text(T_NO_ALBUM); }
 static void save(void)
 {
     saved_state s = {.position_ms = position(), .playing = playing || bt_first, .on_lyrics = screen == S_LYRICS, .volume = volumes[0], .far_volume = volumes[1], .usb_volume = ear.remembered ? ear.wanted : volumes[2], .color = color_choice, .ears = ears, .eq = eq_choice,
-                     .shuffle = queue_shuffle(), .carry_on = carries, .lock = lock_on, .lock_shows = lock_shows, .lock_after = lock_after, .dark_after = dark_after, .lyrics_dark = lyrics_dark, .lyrics_back = lyrics_back, .battery_mah = cell_mah(), .online = online_on, .spare = spare_on, .disc_wifi = disc_wifi, .repeat = (int)queue_repeat(), .source = (int)playing_from.kind};
+                     .shuffle = queue_shuffle(), .carry_on = carries, .lock = lock_on, .lock_shows = lock_shows, .lock_after = lock_after, .dark_after = dark_after, .lyrics_dark = lyrics_dark, .lyrics_back = lyrics_back, .lyrics_size = lyrics_size, .battery_mah = cell_mah(), .online = online_on, .spare = spare_on, .disc_wifi = disc_wifi, .repeat = (int)queue_repeat(), .source = (int)playing_from.kind, .source_since = (int)playing_from.since};
     snprintf(s.path, sizeof(s.path), "%s", song.path);
     snprintf(s.source_name, sizeof(s.source_name), "%s", playing_from.name);
     snprintf(s.bluetooth, sizeof(s.bluetooth), "%s", last_bt);
@@ -559,6 +568,8 @@ static int *collect(const source *from, int *count)
     case FROM_LIST: return lists_tracks(lists_find(from->name), lib, count);
     case FROM_LIKES: return likes_tracks(lib, count);
     case FROM_SEARCH: return search_songs(lib, from->name, count);
+    case FROM_NEW: return library_newest(lib, 100, count);
+    case FROM_OFTEN: return plays_tracks(lib, 50, from->since, count);
     }
     return NULL;
 }
@@ -640,7 +651,9 @@ static void keep_timing(void)
 }
 
 static struct {
-    int y, line; /* how far words without times were read */
+    int y, line; /* how far words without times were read; y is -1 when their size has changed */
+    int top;     /* the line under the title, which may be taller than the page, */
+    float part;  /* and how much of it has gone by */
     bool asked;  /* the listener asked for better ones and wants to know how that went */
 } reading;
 
@@ -649,7 +662,8 @@ static void take_lines(lrc *l)
     sheet_close(); /* the page still shows the old words until it is built again */
     lrc_free(lines);
     lines = l;
-    reading.y = reading.line = 0;
+    reading.y = reading.line = reading.top = 0;
+    reading.part = 0;
     dirty = true;
 }
 
@@ -671,8 +685,10 @@ static void take_song(int i, int32_t at, bool start)
     stopped_at = at;
     scrub = -1;
     shift = store_shift(song.path);
-    if (!goes_on)
+    if (!goes_on) {
         take_lines(NULL);
+        memset(&listened, 0, sizeof(listened));
+    }
     dirty = true; /* the page may still tell about the trouble */
     reading.asked = false;
     fetch_lyrics(false, false);
@@ -808,22 +824,14 @@ static void toggle(int unused)
     save();
 }
 
-/* The songs of a source are next, from the given place in it, or from any place when shuffled and place is -1. */
-static bool queue_from(const source *from, int start)
+/* These songs of a source are next, from the given place on, or from any place when shuffled and start is -1. */
+static bool queue_from(const source *from, const int *tracks, int count, int start)
 {
-    int count, *tracks = collect(from, &count);
     bool ok = tracks && count && queue_set(tracks, count, start >= 0 ? start : queue_shuffle() ? rand() % count : 0);
-    free(tracks);
-    if (ok)
+    if (ok) {
         playing_from = *from;
-    return ok;
-}
-
-static bool play_from(const source *from, int start)
-{
-    bool ok = queue_from(from, start);
-    if (ok)
-        play_track(queue_current(), 0, true);
+        playing_from.since = plays_now();
+    }
     return ok;
 }
 
@@ -1162,9 +1170,28 @@ static void song_over(void)
         step_song(1, true);
 }
 
+/* A song counts once half of it, or four minutes, was really heard: what was skipped wasn't, and a pause isn't music. */
+static int32_t heard_enough(void)
+{
+    return song.duration_ms <= 0 ? 60000 : song.duration_ms > 480000 ? 240000 : song.duration_ms / 2;
+}
+
+static void count_play(const player_status *p)
+{
+    uint64_t now = now_ms();
+    if (listened.seen)
+        listened.ms += now - listened.seen;
+    listened.seen = current >= 0 && !trouble && p->serial == serial && p->state == PLAYER_PLAYING ? now : 0;
+    if (!listened.counted && listened.ms >= (uint64_t)heard_enough()) {
+        listened.counted = true;
+        plays_count(song.path);
+    }
+}
+
 static void watch_player(void)
 {
     player_status p = player_get();
+    count_play(&p);
     if (p.serial != serial || trouble || current < 0)
         return;
     if (p.turns != turns) { /* the next song is heard already */
@@ -1454,6 +1481,14 @@ static void tap_genre(int i)
     open_source(s);
 }
 
+/* These fill themselves. They stand before the others on the page of lists, but no song can be put there by hand. */
+static const struct {
+    int name;
+    const char *symbol;
+} auto_lists[] = {{T_LATEST, IC_SCHEDULE}, {T_OFTEN, IC_WHATSHOT}}; /* from FROM_NEW on */
+#define AUTO_LISTS (int)ARRAY_LEN(auto_lists)
+static int auto_count[ARRAY_LEN(auto_lists)];
+
 /* Row 0 makes a new list, on the page of lists as well as when a song looks for one. */
 static int writable[200], writable_count;
 static char menu_path[1024]; /* the song a menu is about */
@@ -1487,7 +1522,15 @@ static void describe_list(int i, roll_row *r)
         r->symbol = IC_ADD;
         return;
     }
-    int k = screen == S_ADD ? writable[i - 1] : i - 1;
+    int k = screen == S_ADD ? writable[i - 1] : i - 1 - AUTO_LISTS;
+    if (k < 0) {
+        snprintf(r->title, sizeof(r->title), "%s", text(auto_lists[i - 1].name));
+        count_text(r->sub, sizeof(r->sub), auto_count[i - 1]);
+        if (!auto_count[i - 1])
+            snprintf(r->sub, sizeof(r->sub), "%s", text(T_OFTEN_FILLS));
+        r->symbol = auto_lists[i - 1].symbol;
+        return;
+    }
     snprintf(r->title, sizeof(r->title), "%s", lists_name(k));
     count_text(r->sub, sizeof(r->sub), lists_size(k));
     if (lists_from_disc(k))
@@ -1510,9 +1553,11 @@ static void tap_list(int i)
     else if (screen == S_ADD) {
         add_to_list(writable[i - 1]);
         go_back(0);
-    } else {
+    } else if (i <= AUTO_LISTS)
+        open_source((source){.kind = (source_kind)(FROM_NEW + i - 1)});
+    else {
         source s = {.kind = FROM_LIST};
-        snprintf(s.name, sizeof(s.name), "%s", lists_name(i - 1));
+        snprintf(s.name, sizeof(s.name), "%s", lists_name(i - 1 - AUTO_LISTS));
         open_source(s);
     }
 }
@@ -1546,14 +1591,23 @@ static void describe_song(int i, roll_row *r)
 
 static const char *song_name(int i) { return lib->tracks[shown[i]].title; }
 
+/* What stands on the page is what plays, even if its source has other songs by now: what is heard most changes meanwhile. */
+static bool play_from_page(int start)
+{
+    bool ok = queue_from(&here.from, shown, shown_count, start);
+    if (ok)
+        play_track(queue_current(), 0, true);
+    return ok;
+}
+
 static void tap_song(int i)
 {
     /* The song that plays just goes on; tapped in another list, that one follows it from now on. */
-    if (shown[i] == current && !trouble && (plays_this(&here.from) || queue_from(&here.from, i))) {
+    if (shown[i] == current && !trouble && (plays_this(&here.from) || queue_from(&here.from, shown, shown_count, i))) {
         if (!playing) /* who taps a song wants to hear it */
             toggle(0);
         open_player(0);
-    } else if (play_from(&here.from, i))
+    } else if (play_from_page(i))
         open_player(0);
 }
 
@@ -1570,7 +1624,7 @@ static void play_shown(int unused)
     if (!trouble && plays_this(&here.from)) {
         toggle(0);
         dirty = true;
-    } else if (play_from(&here.from, -1))
+    } else if (play_from_page(-1))
         open_player(0);
 }
 
@@ -1578,7 +1632,7 @@ static void shuffle_shown(int unused)
 {
     (void)unused;
     queue_set_shuffle(true);
-    if (play_from(&here.from, -1))
+    if (play_from_page(-1))
         open_player(0);
 }
 
@@ -1609,6 +1663,8 @@ static void show_tracks(void)
     if (!shown_count) {
         if (from->kind == FROM_LIKES)
             message(M_NO_LIKES, NULL, NULL, 0, NULL, 0, 56, 226);
+        else if (from->kind == FROM_OFTEN)
+            message(M_NO_OFTEN, NULL, NULL, 0, NULL, 0, 56, 226);
         else if (from->kind == FROM_LIST)
             message(M_EMPTY_LIST, NULL, NULL, 0, lists_ours(lists_find(from->name)) ? ask_delete : NULL, 0, 56, 226);
         else /* its songs left the card */
@@ -1617,7 +1673,7 @@ static void show_tracks(void)
     }
     const track *t = &lib->tracks[shown[0]];
     bool all = from->kind == FROM_ALL || from->kind == FROM_SEARCH, ours = from->kind == FROM_LIST && lists_ours(lists_find(from->name));
-    const char *name = from->kind == FROM_ALL ? text(T_ALL_SONGS) : from->kind == FROM_LIKES ? text(T_LIKED) : from->kind == FROM_ALBUM ? album_of(t->album)
+    const char *name = from->kind == FROM_ALL ? text(T_ALL_SONGS) : from->kind == FROM_LIKES ? text(T_LIKED) : from->kind >= FROM_NEW ? text(auto_lists[from->kind - FROM_NEW].name) : from->kind == FROM_ALBUM ? album_of(t->album)
                      : from->kind == FROM_ARTIST ? artist_of(from->name) : from->kind == FROM_GENRE && !from->name[0] ? text(T_NO_GENRE) : from->name;
     char sub[300], count[60];
     count_text(count, sizeof(count), shown_count);
@@ -1641,7 +1697,7 @@ static void show_tracks(void)
             picture_set(&back_picture, c ? c->mid : NULL, COVER_MID, true);
         } else {
             solid(tile, plain_colors.accent);
-            icon(tile, from->kind == FROM_LIKES ? IC_FAVORITE : from->kind == FROM_GENRE ? IC_SELL : IC_QUEUE_MUSIC, I44, plain_colors.wash);
+            icon(tile, from->kind == FROM_LIKES ? IC_FAVORITE : from->kind == FROM_GENRE ? IC_SELL : from->kind >= FROM_NEW ? auto_lists[from->kind - FROM_NEW].symbol : IC_QUEUE_MUSIC, I44, plain_colors.wash);
         }
         y = 170;
     }
@@ -1822,8 +1878,10 @@ static void show_menu(void)
         option(IC_VOLUME_UP, text(T_KEY_VOLUME), level, false, open_volume, 0);
         option(IC_GRAPHIC_EQ, text(T_EQ), eq_name(), false, open_page, S_EQ);
         option(IC_LYRICS, text(T_LYRICS_FILE), "", false, menu_files, 0);
-        if (trail[depth - 1].id == S_LYRICS)
-            option(IC_WALLPAPER, text(T_LYRICS_BACK), back_name(lyrics_back), false, open_page, S_BACK);
+        if (trail[depth - 1].id == S_LYRICS) {
+            option(IC_WALLPAPER, text(T_BACKGROUND), back_name(lyrics_back), false, open_page, S_BACK);
+            option(IC_FORMAT_SIZE, text(T_LYRICS_SIZE), text(T_SIZES + lyrics_size), false, open_page, S_SIZE);
+        }
     }
     option(IC_INFO, text(T_SONG_INFO), "", false, open_page, S_INFO);
     option(IC_SHARE, text(T_SHARE), "", false, menu_share, 0);
@@ -2543,6 +2601,20 @@ static lv_obj_t *thin_ring(int x, int y, int size, int width, uint32_t color, in
     return o;
 }
 
+/* The disc stands between the hour and the minute. While nobody knows the time, nothing is there. */
+static int show_clock(int next)
+{
+    char hour[8] = "", minute[8] = "";
+    int now = clock_of_day(), left = 60000 - (int)(clock_now() % 60) * 1000;
+    if (now >= 0) {
+        snprintf(hour, sizeof(hour), "%02d", now / 60);
+        snprintf(minute, sizeof(minute), "%02d", now % 60);
+    }
+    set_words(view.hour, hour);
+    set_words(view.minute, minute);
+    return now >= 0 && left < next ? left : next;
+}
+
 /* What a touch in the pocket gets to see: nothing on it can be pressed. */
 static void show_lock(void)
 {
@@ -2562,6 +2634,11 @@ static void show_lock(void)
     picture_set(&disc_picture, s ? s->disc : NULL, DISC, true);
     view.angle = current >= 0 ? song_angle() : 0;
     view.ring = thin_ring(left - RING_GAP, top - RING_GAP, DISC + 2 * RING_GAP, 4, playing ? colors.accent : 0xD5CCD0, view.angle);
+    enum { ROOM = 76 }; /* between the rim and the ring */
+    int middle = top + (DISC - lv_font_get_line_height(font(F40X))) / 2;
+    view.hour = words(page, 4, middle, ROOM, 1, F40X, 0xFFFFFF, "");
+    view.minute = words(page, 360 - 4 - ROOM, middle, ROOM, 1, F40X, 0xFFFFFF, "");
+    show_clock(0);
     words(page, 62, 249, 236, 1, F21X, 0xFFFFFF, current >= 0 ? title_of(song.title) : "Rimakata");
     if (current >= 0)
         words(page, 74, 275, 212, 1, F16, 0xE6DFE2, artist_of(song.artist));
@@ -2591,10 +2668,28 @@ static const char *line_text(int i)
     return *lines->lines[i].text || lines->plain ? lines->lines[i].text : "• • •";
 }
 
-/* Very long lines are set smaller, so all of it can be read at once. Words without times are always read a page at a time. */
+/* The sizes to choose from: how many rows of one can be seen at once, the room after a line, and the letters of words without
+ * times, which are always read a page at a time. */
+static const struct {
+    font_id sung;
+    int rows, gap;
+    font_id plain;
+} lyrics_sizes[LYRICS_SIZES] = {{F25X, 6, 14, F18B}, {F30X, 5, 17, F22X}, {F40X, 4, 20, F25X}};
+
+static int line_width(void)
+{
+    return lyrics_size ? 280 : 264;
+}
+
+/* A line that would fill more than the page, or would have to break a word, is set smaller. */
 static const lv_font_t *line_font(int i)
 {
-    return font(lines->plain || fold_lines(line_text(i), font(F25X), 264) > 6 ? F18B : F25X);
+    int k = lyrics_size;
+    if (lines->plain)
+        return font(lyrics_sizes[k].plain);
+    while (k >= 0 && !fits(line_text(i), font(lyrics_sizes[k].sung), line_width(), lyrics_sizes[k].rows))
+        --k;
+    return font(k < 0 ? F18B : lyrics_sizes[k].sung);
 }
 
 static void sheet_close(void)
@@ -2614,7 +2709,7 @@ static void sheet_label(int k, int i)
     static char folded[1300];
     if (sheet.shows[k] != i) {
         const lv_font_t *f = line_font(i);
-        fold(folded, sizeof(folded), line_text(i), f, 264);
+        fold(folded, sizeof(folded), line_text(i), f, line_width());
         lv_obj_set_style_text_font(sheet.label[k], f, 0);
         lv_label_set_text(sheet.label[k], folded);
         lv_obj_set_y(sheet.label[k], (lv_coord_t)sheet.top[i]);
@@ -2644,6 +2739,8 @@ static void sheet_settle(void)
             ++low;
         reading.y = y;
         reading.line = low;
+        reading.top = low && sheet.top[low] > y + SHEET_TOP ? low - 1 : low;
+        reading.part = (float)(y + SHEET_TOP - sheet.top[reading.top]) / (float)(sheet.top[reading.top + 1] - sheet.top[reading.top]);
     }
 }
 
@@ -2680,6 +2777,8 @@ static int line_now(void)
     return lines->plain ? reading.line : lrc_index(lines, position() - timing() + LEAD_MS);
 }
 
+_Static_assert(LV_COORD_MAX > 5000 * 6 * 60, "long lyrics would not fit on their page");
+
 static void sheet_open(void)
 {
     bool plain = lines->plain;
@@ -2693,8 +2792,7 @@ static void sheet_open(void)
     for (int i = 0; i < sheet.count; ++i) {
         sheet.top[i] = y;
         const lv_font_t *f = line_font(i);
-        y += plain && !*line_text(i) ? 16 : fold_lines(line_text(i), f, 264) * lv_font_get_line_height(f) + (plain ? 6 : 14);
-        y = y > 32000 ? 32000 : y; /* LVGL counts pixels in 16 bits */
+        y += plain && !*line_text(i) ? 16 : fold_lines(line_text(i), f, line_width()) * lv_font_get_line_height(f) + (plain ? 6 : lyrics_sizes[lyrics_size].gap);
     }
     sheet.top[sheet.count] = y;
     lv_obj_add_flag(sheet.box, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
@@ -2705,11 +2803,13 @@ static void sheet_open(void)
         words(sheet.box, 60, 86, 240, 1, F16, 0xE6DFE2, text(T_PLAIN));
     for (int k = 0; k < SHEET_LABELS; ++k) {
         sheet.shows[k] = -1;
-        sheet.label[k] = words(sheet.box, 46, 0, 268, 0, F25X, 0xFFFFFF, "");
+        sheet.label[k] = words(sheet.box, 180 - line_width() / 2 - 2, 0, line_width() + 4, 0, F25X, 0xFFFFFF, "");
         lv_obj_add_flag(sheet.label[k], LV_OBJ_FLAG_HIDDEN | LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(sheet.label[k], sheet_tapped, LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)k);
     }
     lv_obj_update_layout(sheet.box);
+    if (plain && reading.y < 0)
+        reading.y = reading.top || reading.part > 0 ? sheet.top[reading.top] - SHEET_TOP + (int)lroundf(reading.part * (float)(sheet.top[reading.top + 1] - sheet.top[reading.top])) : 0;
     if (plain)
         lv_obj_scroll_to_y(sheet.box, (lv_coord_t)reading.y, LV_ANIM_OFF);
     else
@@ -3503,6 +3603,8 @@ static void show_screen(void)
     }
     option(IC_WALLPAPER, text(T_LYRICS_BACK), "", false, open_page, S_BACK);
     option_sub(back_name(lyrics_back));
+    option(IC_FORMAT_SIZE, text(T_LYRICS_SIZE), "", false, open_page, S_SIZE);
+    option_sub(text(T_SIZES + lyrics_size));
     option(IC_PALETTE, text(T_COLOR), "", false, open_page, S_COLOR);
     option_sub(text(T_COLORS + color_choice));
     show_options(text(T_SCREEN), NULL);
@@ -3733,6 +3835,31 @@ static void show_back(void)
     words(o, 6, 74, W - 12, 1, F16, lv_color_to32(lv_color_mix(rgb(0xFFFFFF), rgb(back), 130)) & 0xFFFFFF, "• • •");
 }
 
+/* ---- size of the lyrics ---- */
+
+static void use_size(int i)
+{
+    lyrics_size = i;
+    reading.y = -1; /* the line that was read is at another height now */
+    save();
+    dirty = true;
+}
+
+/* Three to choose from, and below them how words look in the chosen one. */
+static void show_size(void)
+{
+    enum { DOT = 84, STEP = 100, TOP = 88, LOOK = 262 };
+    font_id f = lyrics_sizes[lyrics_size].sung;
+    words(page, 70, 50, 220, 1, F22X, colors.ink, text(T_LYRICS_SIZE));
+    for (int i = 0; i < LYRICS_SIZES; ++i) {
+        bool on = i == lyrics_size;
+        lv_obj_t *o = solid(button(page, 180 - DOT / 2 + (i - 1) * STEP, TOP, DOT, DOT, use_size, i), on ? colors.accent : SURFACE);
+        lv_obj_center(words(o, 0, 0, DOT, 1, lyrics_sizes[i].sung, on ? 0x000000 : colors.ink, "Aa"));
+    }
+    words(page, 90, TOP + DOT + 8, 180, 1, F16, colors.dim, text(T_SIZES + lyrics_size));
+    lv_obj_align(words(page, 0, 0, 280, 2, f, 0xFFFFFF, text(T_LYRICS_LOOK)), LV_ALIGN_CENTER, 0, LOOK - 180);
+}
+
 /* ---- equalizer ---- */
 
 /* The Disc's own curve where it can be read, else one of Rimakata's that is like it. */
@@ -3855,6 +3982,13 @@ static void list_page(int count, void (*describe)(int, roll_row *), action tap, 
     page_title(roll_create(page, &spec, here.scroll), text(title), NULL);
 }
 
+static void show_lists(void)
+{
+    for (int i = 0; i < AUTO_LISTS; ++i)
+        free(collect(&(source){.kind = (source_kind)(FROM_NEW + i)}, &auto_count[i]));
+    list_page(1 + AUTO_LISTS + lists_count(), describe_list, tap_list, NULL, T_PLAYLISTS);
+}
+
 static void build(void)
 {
     static int built_depth;
@@ -3915,7 +4049,7 @@ static void build(void)
     case S_ALBUMS: list_page(lib->album_count, describe_album, tap_album, album_name, T_ALBUMS); break;
     case S_ARTISTS: list_page(groups_of(BY_ARTIST)->count, describe_artist, tap_artist, artist_name, T_ARTISTS); break;
     case S_GENRES: list_page(groups_of(BY_GENRE)->count, describe_genre, tap_genre, NULL, T_GENRES); break;
-    case S_LISTS: list_page(lists_count() + 1, describe_list, tap_list, NULL, T_PLAYLISTS); break;
+    case S_LISTS: show_lists(); break;
     case S_ADD:
         writable_count = 0;
         for (int i = 0; i < lists_count() && writable_count < (int)ARRAY_LEN(writable); ++i)
@@ -3957,6 +4091,7 @@ static void build(void)
     case S_SCREEN: show_screen(); break;
     case S_PICK: show_pick(); break;
     case S_BACK: show_back(); break;
+    case S_SIZE: show_size(); break;
     case S_BATTERY: show_battery(); break;
     case S_VOLUME: show_volume(); break;
     case S_LOUD: message(M_LOUD, NULL, ear_yes, 0, ear_no, 0, 56, 262); break;
@@ -4187,6 +4322,7 @@ static int refresh(int next)
         int angle = song_angle();
         if (view.ring && angle != view.angle)
             lv_arc_set_angles(view.ring, 0, (uint16_t)(view.angle = angle));
+        next = show_clock(next);
         return playing && next > 1000 ? 1000 : next;
     }
     if (view.now && scrub < 0)
@@ -4441,6 +4577,7 @@ void ui_start(void)
     song = (lyrics_song){0};
     playing_from = (source){0};
     playing = false;
+    memset(&listened, 0, sizeof(listened));
     tuning = TUNE_NOT;
     bt_first = bt_let_go = bt_asked = false;
     bt_came = 0;
@@ -4464,6 +4601,8 @@ void ui_start(void)
     srand((unsigned int)now_ms());
 
     char path[700], slow[700];
+    clock_start(store_path("jam", path, sizeof(path)));
+    plays_start(store_path("putaran", path, sizeof(path)));
     saved_state s = store_load();
     splash_step(16);
     follow_disc();
@@ -4494,6 +4633,7 @@ void ui_start(void)
     dark_after = s.dark_after;
     lyrics_dark = s.lyrics_dark;
     lyrics_back = s.lyrics_back;
+    lyrics_size = s.lyrics_size;
     power_times(dark_after, lyrics_dark, lock_shows);
     cell_start(s.battery_mah);
     locked = false;
@@ -4546,8 +4686,9 @@ void ui_start(void)
     int last = library_find(lib, s.path);
     guard_step("%d songs known, last one %d%s", lib ? lib->track_count : 0, last, s.playing ? ", was playing" : "");
     if (last >= 0 && !careful) {
-        playing_from.kind = s.source >= FROM_ALL && s.source <= FROM_SEARCH ? (source_kind)s.source : FROM_ALL;
+        playing_from.kind = s.source >= FROM_ALL && s.source <= FROM_OFTEN ? (source_kind)s.source : FROM_ALL;
         snprintf(playing_from.name, sizeof(playing_from.name), "%s", s.source_name);
+        playing_from.since = (unsigned int)s.source_since;
         int count, at = -1, *tracks = collect(&playing_from, &count);
         for (int i = 0; i < count && at < 0; ++i)
             if (tracks[i] == last)
@@ -4562,6 +4703,7 @@ void ui_start(void)
         free(tracks);
         bt_first = s.playing && last_bt[0] && !usb.found;
         play_track(last, s.position_ms, s.playing && !bt_first);
+        listened.counted = s.position_ms >= heard_enough(); /* before the app was closed */
         go(S_PLAYER);
         if (s.on_lyrics)
             go(S_LYRICS);
@@ -4628,6 +4770,7 @@ void ui_stop(void)
     lines = NULL;
     share_forget();
     forget_groups();
+    plays_stop();
     lists_free();
     queue_clear();
     library_free(lib);

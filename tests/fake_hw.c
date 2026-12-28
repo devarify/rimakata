@@ -71,15 +71,19 @@ int disc_hw_battery_current_raw(int *c) { *c = -120; return 0; }
 int disc_hw_battery_voltage_uv(int *v) { *v = 3900000; return 0; }
 int disc_hw_battery_temperature_decic(int *t) { *t = 301; return 0; }
 
+DIR *opendir(const char *path) { if (hw.on_folder) hw.on_folder(); int fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC); return fd < 0 ? NULL : fdopendir(fd); }
+
 /* Only the trace waits like this for the card. */
 int fdatasync(int fd) { usleep((useconds_t)hw.card_ms * 1000); return (int)syscall(SYS_fdatasync, fd); }
 
 /* The card has FAT, and this is how the kernel of the Disc writes it (4.4, fs/fat). A rename by itself is only a plan: that the old name is gone is written along
  * with the folder, the entry under the new name along with the file it leads to, and the space of the file that was there before is given back as soon as nobody has
- * that open, which the card may learn at any time. So for the files of an update, whose fresh ones end with ".baru": the old one is held until the card knows the
+ * that open, which the card may learn at any time. So for the files of an update and for the playlists, whose fresh ones end with ".baru": the old one is held until the card knows the
  * new one, each is settled before the next, and never do two names lie on the card for the same space, or clearing one away would take the other along. And if the
  * kernel has begun to write that entry by itself just before, the fsync of the file doesn't wait for it: only syncing the whole card does. */
 static struct { ino_t old, now; bool gone, there; } plan;
+static struct { ino_t file; off_t size; } synced[32]; static unsigned int syncs; /* what fsync was asked for last, and how much was in it then */
+static bool wholly_on_the_card(const struct stat *s) { for (int i = 0; i < 32; ++i) if (synced[i].file == s->st_ino && synced[i].size == s->st_size) return true; return false; }
 static bool held(ino_t file)
 {
     bool yes = false; DIR *d = opendir("/proc/self/fd");
@@ -92,12 +96,14 @@ int rename(const char *from, const char *to)
 {
     size_t n = strlen(from); struct stat was = {0}, is = {0}; if (n < 5 || strcmp(from + n - 5, ".baru")) return (int)syscall(SYS_rename, from, to);
     bool the_one_before_is_on_the_card = !plan.now; stat(to, &was); stat(from, &is); int r = (int)syscall(SYS_rename, from, to); if (r) return r;
+    hw.put_in_place++; RULE(wholly_on_the_card(&is));
     RULE(the_one_before_is_on_the_card); plan.old = was.st_ino; plan.now = is.st_ino; plan.gone = plan.there = false; RULE(THE_OLD_FILE_IS_HELD); return 0;
 }
 int fsync(int fd)
 {
-    struct stat s; usleep((useconds_t)hw.crash_ms * 1000);
-    if (plan.now && fstat(fd, &s) == 0) {
+    struct stat s = {0}; usleep((useconds_t)hw.crash_ms * 1000); bool known = fstat(fd, &s) == 0;
+    if (known && S_ISREG(s.st_mode)) { unsigned int at = __atomic_fetch_add(&syncs, 1, __ATOMIC_RELAXED) % 32; synced[at].file = s.st_ino; synced[at].size = s.st_size; }
+    if (plan.now && known) {
         bool the_old_name_is_gone = plan.gone; RULE(THE_OLD_FILE_IS_HELD);
         if (S_ISDIR(s.st_mode)) plan.gone = true;
         else if (s.st_ino == plan.now) { RULE(the_old_name_is_gone); plan.there = true; if (hw.card_fails == 1) { plan.now = 0; errno = EIO; return -1; } }

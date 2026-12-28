@@ -14,6 +14,11 @@ uint64_t hash_text(const char *text);
 char *read_file(const char *path, size_t max, size_t *length);
 /* Replaces the file in one step, so a power cut leaves either the old or the new content. */
 bool write_file(const char *path, const void *data, size_t length);
+/* The same for what nobody may lose on the card: once this returns, the card has it. */
+bool write_on_card(const char *path, const void *data, size_t length);
+#define FRESH ".baru" /* the end of the name until it takes its place */
+/* Puts a finished file of the card where another one may be. Whenever the power goes, one of them is there as a whole. */
+bool replace_on_card(const char *from, const char *to);
 bool file_exists(const char *path);
 /* Memory that can still be had without the system getting into trouble, in bytes. */
 double memory_free(void);

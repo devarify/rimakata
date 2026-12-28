@@ -62,4 +62,7 @@
 #define IC_THERMOSTAT "\xEF\x81\xB6"
 #define IC_BATTERY_SAVER "\xEE\xBF\x9E"
 #define IC_KEYBOARD_ARROW_UP "\xEE\x8C\x96"
+#define IC_SCHEDULE "\xEE\xA2\xB5"
+#define IC_WHATSHOT "\xEE\xA0\x8E"
+#define IC_FORMAT_SIZE "\xEE\x89\x85"
 #endif

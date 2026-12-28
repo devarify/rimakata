@@ -14,9 +14,9 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/socket.h>
-#include <time.h>
 #include <unistd.h>
 
+#include "clock.h"
 #include "util.h"
 
 #define STEP_MS 250
@@ -33,19 +33,11 @@ static mbedtls_x509_crt roots;
 static bool ready;
 
 #ifdef RK_TEST
-atomic_bool test_clock_lost;
-#define LOST test_clock_lost
 atomic_int test_idle_ms = 15000;
 #define IDLE_MS test_idle_ms
 #else
-#define LOST false
 #define IDLE_MS 15000
 #endif
-
-bool http_clock_lost(void)
-{
-    return LOST || time(NULL) < RK_BUILD_TIME;
-}
 
 bool http_init(void)
 {
@@ -126,7 +118,7 @@ static bool trusted(const mbedtls_ssl_context *ssl)
 {
     uint32_t flags = mbedtls_ssl_get_verify_result(ssl);
     /* Without a clock the dates are ignored; everything else must hold. */
-    if (http_clock_lost())
+    if (clock_lost())
         flags &= ~(uint32_t)(MBEDTLS_X509_BADCERT_EXPIRED | MBEDTLS_X509_BADCERT_FUTURE);
     return flags == 0;
 }
@@ -146,6 +138,7 @@ static int talk(const http_server *server, const char *path, size_t most, char *
     int status = -1, result;
     char *data = NULL;
     size_t used = 0, room = 0;
+    int64_t came = 0;
     mbedtls_ssl_context ssl;
     mbedtls_ssl_config config;
     mbedtls_x509_crt extra;
@@ -196,6 +189,8 @@ static int talk(const http_server *server, const char *path, size_t most, char *
         }
         result = mbedtls_ssl_read(&ssl, (unsigned char *)data + used, room - used);
         if (result > 0) {
+            if (!used)
+                came = clock_awake();
             used += (size_t)result;
             if (most)
                 end = now_ms() + (uint64_t)IDLE_MS;
@@ -210,6 +205,7 @@ static int talk(const http_server *server, const char *path, size_t most, char *
         char *start;
         status = http_parse(data, used, &start, size, rest);
         if (status > 0) {
+            clock_hear(data, came); /* the head ends in '\0' now */
             memmove(data, start, *size + 1);
             *body = data;
             data = NULL;

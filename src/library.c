@@ -15,7 +15,8 @@
 #define MAX_TRACKS 20000
 #define MAX_DEPTH 8
 #define MAX_LISTS 200
-#define INDEX_HEADER "rimakata-index 4\n"
+#define INDEX_HEADER "rimakata-index 4\n" /* up to 1.6.0 a row ends before the date the song came, and those versions leave out what is behind their end */
+#define ONE_VISIT 3600 /* seconds: songs of an album came together when no more than this lies between one and the next */
 
 static const char *const audio_ext[] = {"flac", "mp3", "wav", "m4a", "aac", "ogg", "opus", "ape", "wma", "aif", "aiff"};
 
@@ -274,6 +275,48 @@ int *library_by_title(const library *lib)
     return out;
 }
 
+typedef struct {
+    int64_t came, album_came;
+    int track;
+} arrival;
+
+static int compare_arrival(const void *pa, const void *pb)
+{
+    const arrival *a = pa, *b = pb;
+    return a->came != b->came ? (a->came < b->came) - (a->came > b->came) : a->track - b->track;
+}
+
+static int compare_visit(const void *pa, const void *pb)
+{
+    const arrival *a = pa, *b = pb;
+    return a->album_came != b->album_came ? (a->album_came < b->album_came) - (a->album_came > b->album_came) : a->track - b->track;
+}
+
+int *library_newest(const library *lib, int most, int *count)
+{
+    *count = 0;
+    int n = lib ? lib->track_count : 0;
+    arrival *all = malloc(sizeof(*all) * (size_t)(n + 1));
+    int *out = malloc(sizeof(int) * (size_t)(n + 1));
+    for (int i = 0; all && i < n; ++i)
+        all[i] = (arrival){.came = lib->tracks[i].added, .track = i};
+    for (int i = 0; all && i < (n ? lib->album_count : 0); ++i) {
+        arrival *one = all + lib->albums[i].first;
+        qsort(one, (size_t)lib->albums[i].count, sizeof(*one), compare_arrival);
+        for (int k = 0; k < lib->albums[i].count; ++k)
+            one[k].album_came = k && one[k - 1].came - ONE_VISIT <= one[k].came ? one[k - 1].album_came : one[k].came;
+    }
+    if (all && out && n) {
+        qsort(all, (size_t)n, sizeof(*all), compare_visit);
+        while (*count < n && *count < most) {
+            out[*count] = all[*count].track;
+            ++*count;
+        }
+    }
+    free(all);
+    return out;
+}
+
 /* ---- scan ---- */
 
 typedef struct {
@@ -283,6 +326,7 @@ typedef struct {
     int count, room;
     const library *known;
     int *by_path; /* known tracks sorted by path */
+    int met;      /* how many of them are still there */
     atomic_int *found;
     atomic_bool *stop;
 } scan;
@@ -328,10 +372,26 @@ static bool add(scan *s, const track *t)
     return true;
 }
 
+/* The same file in another folder, or NULL. A copy next to it is another song. A card doesn't care about capitals: with others
+ * the old path still leads to this file. */
+static const track *moved_track(const scan *s, const char *path, const track *t)
+{
+    for (int i = 0; s->known && i < s->known->track_count; ++i) {
+        const track *k = &s->known->tracks[i];
+        if (k->size == t->size && k->mtime == t->mtime && !strcasecmp(path_name(k->path), path_name(path)) &&
+            (!strcasecmp(k->path, path) || !file_exists(k->path)))
+            return k;
+    }
+    return NULL;
+}
+
 static void add_file(scan *s, const char *path, const struct stat *st)
 {
     track t = {.path = text_dup(path), .size = st->st_size, .mtime = st->st_mtime};
-    const track *old = known_track(s, path);
+    const track *old = known_track(s, path), *was = old ? old : moved_track(s, path, &t);
+    t.added = was && was->added ? was->added : st->st_ctime > 0 ? st->st_ctime : st->st_mtime; /* on a card this is when it was written there */
+    t.group = !was; /* new here; finish() writes the album over it */
+    s->met += was != NULL;
     if (old && old->size == t.size && old->mtime == t.mtime) {
         t.title = text_dup(old->title);
         t.artist = text_dup(old->artist);
@@ -425,9 +485,24 @@ library *library_scan(const char *root, const library *known, atomic_int *found,
     scan s = {.known = known, .found = found, .stop = stop};
     if (known && known->track_count)
         s.by_path = sort_by_path(known);
+    struct stat before = {0}, after = {0};
+    stat(root, &before);
     walk(&s, root, 0);
+    stat(root, &after);
     free(s.by_path);
-    return finish(s.tracks, s.count, s.lists, s.list_count);
+    /* Some computers put the date of the original on the card. So what wasn't there the last time is newer than all that was.
+     * But on another card the dates are all there is. */
+    int64_t newest = 0;
+    for (int i = 0; known && s.met * 2 >= known->track_count && i < known->track_count; ++i)
+        newest = known->tracks[i].added > newest ? known->tracks[i].added : newest;
+    for (int i = 0; i < s.count; ++i)
+        if (s.tracks[i].group && s.tracks[i].added <= newest)
+            s.tracks[i].added = newest + ONE_VISIT + 1;
+    library *lib = finish(s.tracks, s.count, s.lists, s.list_count);
+    if (after.st_dev == before.st_dev && after.st_ino == before.st_ino)
+        return lib;
+    library_free(lib); /* the card was pulled out meanwhile, and a part of the songs is worse than none */
+    return finish(NULL, 0, NULL, 0);
 }
 
 bool library_save(const library *lib, const char *index_path)
@@ -440,8 +515,8 @@ bool library_save(const library *lib, const char *index_path)
     fputs(INDEX_HEADER, f);
     for (int i = 0; i < lib->track_count; ++i) {
         const track *t = &lib->tracks[i];
-        fprintf(f, "%s\t%lld\t%lld\t%d\t%d\t%d\t%s\t%s\t%s\t%s\t%s\n", t->path, (long long)t->size, (long long)t->mtime,
-                t->disc, t->track, (int)t->duration_ms, t->title, t->artist, t->album, t->album_artist, t->genre);
+        fprintf(f, "%s\t%lld\t%lld\t%d\t%d\t%d\t%s\t%s\t%s\t%s\t%s\t%lld\n", t->path, (long long)t->size, (long long)t->mtime,
+                t->disc, t->track, (int)t->duration_ms, t->title, t->artist, t->album, t->album_artist, t->genre, (long long)t->added);
     }
     for (int i = 0; i < lib->list_count; ++i)
         fprintf(f, "@%s\n", lib->lists[i]);
@@ -469,23 +544,25 @@ library *library_load(const char *index_path)
             row = end + 1;
             continue;
         }
-        char *field[11];
+        char *field[12];
         int n = 0;
-        for (char *p = row; p && n < 11; ++n) {
+        for (char *p = row; p && n < 12; ++n) {
             field[n] = p;
             if ((p = strchr(p, '\t')))
                 *p++ = '\0';
         }
-        if (n == 11 && field[0][0] == '/') {
+        if (n >= 11 && field[0][0] == '/') {
             char clean[5][TEXT_MAX];
             for (int i = 0; i < 5; ++i)
                 text_clean(clean[i], TEXT_MAX, field[6 + i]);
             track t = {.path = text_dup(field[0]), .size = atoll(field[1]), .mtime = atoll(field[2]),
                        .disc = atoi(field[3]), .track = atoi(field[4]), .duration_ms = atoi(field[5]),
                        .title = text_dup(clean[0]), .artist = text_dup(clean[1]),
-                       .album = text_dup(clean[2]), .album_artist = text_dup(clean[3]), .genre = text_dup(clean[4])};
+                       .album = text_dup(clean[2]), .album_artist = text_dup(clean[3]), .genre = text_dup(clean[4]), .added = n > 11 ? atoll(field[11]) : 0};
             if (t.duration_ms < 0)
                 t.duration_ms = 0;
+            if (t.added < 0)
+                t.added = 0;
             if (!add(&s, &t))
                 track_clear(&t);
         }

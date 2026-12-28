@@ -16,6 +16,7 @@ def rec(**k):
 class H(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def log_message(self, *a): pass
+    def date_time_string(self, *a): return beside("jam.txt") or super().date_time_string(*a) # what goes out as Date
     def reply(self, code, body, cut=0):
         self.send_response(code); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body[:len(body) - cut])
     def do_GET(self):

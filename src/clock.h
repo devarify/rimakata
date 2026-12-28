@@ -1,0 +1,23 @@
+#ifndef RK_CLOCK_H
+#define RK_CLOCK_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/* The time of day. The Disc may begin in 2020 when it is switched on, and its clock isn't this app's to set. But who answers on
+ * the internet says what time it is, and that is kept next to it. Nothing is asked for this alone. */
+
+/* The Disc's own clock can't be right: it is earlier than this version. */
+bool clock_lost(void);
+/* path: where it is kept until the Disc is switched off, so it is still known when the app is opened again. */
+void clock_start(const char *path);
+/* ms since the Disc was switched on, also while it slept. */
+int64_t clock_awake(void);
+/* The head of an answer, from a server that has proved who it is, and when it began to come in. */
+void clock_hear(const char *head, int64_t came);
+/* Seconds since 1970, or 0 while nobody knows. */
+int64_t clock_now(void);
+/* Minutes since midnight where the listener is, or -1 while nobody knows. */
+int clock_of_day(void);
+
+#endif

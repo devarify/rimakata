@@ -71,12 +71,10 @@ char *read_file(const char *path, size_t max, size_t *length)
     return data;
 }
 
-bool write_file(const char *path, const void *data, size_t length)
+/* A new file with this in it, and nothing of it is only in memory any more. */
+static bool write_new(const char *path, const void *data, size_t length)
 {
-    char temp[1100];
-    if ((size_t)snprintf(temp, sizeof(temp), "%s.tmp", path) >= sizeof(temp))
-        return false;
-    int fd = open(temp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
     if (fd < 0)
         return false;
     const char *p = data;
@@ -91,10 +89,52 @@ bool write_file(const char *path, const void *data, size_t length)
         left -= (size_t)n;
     }
     bool ok = left == 0 && fsync(fd) == 0;
-    ok = close(fd) == 0 && ok;
-    ok = ok && rename(temp, path) == 0;
+    return close(fd) == 0 && ok;
+}
+
+bool write_file(const char *path, const void *data, size_t length)
+{
+    char temp[1100];
+    if ((size_t)snprintf(temp, sizeof(temp), "%s.tmp", path) >= sizeof(temp))
+        return false;
+    bool ok = write_new(temp, data, length) && rename(temp, path) == 0;
     if (!ok)
         unlink(temp);
+    return ok;
+}
+
+bool write_on_card(const char *path, const void *data, size_t length)
+{
+    char fresh[1100];
+    if ((size_t)snprintf(fresh, sizeof(fresh), "%s" FRESH, path) >= sizeof(fresh))
+        return false;
+    bool ok = write_new(fresh, data, length) && replace_on_card(fresh, path);
+    if (!ok)
+        unlink(fresh);
+    return ok;
+}
+
+/* On the FAT of a card a rename writes nothing yet. The entry under the new name is written along with the file it leads to, and
+ * the space of the file that was there before is given back once nobody has that open. So the old one is held until the card
+ * knows the new one: whenever the power goes, there is a whole file under that name. The kernel may have begun with that entry
+ * by itself, and then syncing the file doesn't wait for it, so at the end the whole card is synced. */
+static bool settled(int fd)
+{
+    return fsync(fd) == 0 || errno == EINVAL;
+}
+
+bool replace_on_card(const char *from, const char *to)
+{
+    char dir[1100];
+    path_dir(dir, sizeof(dir), to);
+    int folder = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC), fresh = open(from, O_RDONLY | O_CLOEXEC), old = open(to, O_RDONLY | O_CLOEXEC);
+    bool ok = folder >= 0 && fresh >= 0 && rename(from, to) == 0 && settled(folder) && settled(fresh) && syncfs(folder) == 0;
+    if (old >= 0)
+        close(old);
+    if (fresh >= 0)
+        close(fresh);
+    if (folder >= 0)
+        close(folder);
     return ok;
 }
 

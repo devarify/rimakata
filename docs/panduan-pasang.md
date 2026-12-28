@@ -4,7 +4,7 @@ Rimakata adalah pemutar musik dengan lirik berjalan. Aplikasinya disimpan di kar
 
 ![Beranda, layar putar, dan lirik](gambar/layar.png)
 
-> **Versi 1.6.0.** Jangan memakai 1.1.0, karena Disc bisa memulai ulang. Memutar lagu, lirik lewat Wi-Fi, headphone Bluetooth, USB Audio, pengisian baterai, pencarian, lagu tanpa jeda, kunci layar, dan pembukaan yang cepat sudah berjalan di Disc sungguhan. Memperbarui langsung dari Disc, Disc yang mati sendiri setelah timer tidur atau setelah lama tidak dipakai, volume per satu angka, pilihan lama layar, latar lirik, lirik tanpa waktu, sumber lirik cadangan, headphone yang menyambung ulang sendiri, tanda petir baterai, kembalinya DAC setelah **Isi baterai**, lanjut otomatis, dan timer tidur baru lulus di simulator, belum dipastikan di Disc. Cadangkan isi kartu TF dulu, dan mulai mendengarkan dengan volume rendah. Aplikasi pihak ketiga di Disc berjalan dengan akses penuh ke sistem, jadi pasang hanya dari sumber yang kamu percaya.
+> **Versi 1.6.1.** Jangan memakai 1.1.0, karena Disc bisa memulai ulang. Memutar lagu, lirik lewat Wi-Fi, headphone Bluetooth, USB Audio, pengisian baterai, pencarian, lagu tanpa jeda, kunci layar, dan pembukaan yang cepat sudah berjalan di Disc sungguhan. Jam di layar kunci, playlist yang terisi sendiri, ukuran lirik, memperbarui langsung dari Disc, Disc yang mati sendiri setelah timer tidur atau setelah lama tidak dipakai, volume per satu angka, pilihan lama layar, latar lirik, lirik tanpa waktu, sumber lirik cadangan, headphone yang menyambung ulang sendiri, tanda petir baterai, kembalinya DAC setelah **Isi baterai**, lanjut otomatis, dan timer tidur baru lulus di simulator, belum dipastikan di Disc. Cadangkan isi kartu TF dulu, dan mulai mendengarkan dengan volume rendah. Aplikasi pihak ketiga di Disc berjalan dengan akses penuh ke sistem, jadi pasang hanya dari sumber yang kamu percaya.
 
 ## Siapkan
 - Snowsky Disc dengan firmware terbaru. Pastikan ada menu **Settings → App management**. Kalau belum ada, [perbarui firmware](https://www.fiio.com/newsinfo/1111807.html) dulu. Aplikasi sejenis, Disc Albums, meminta V2.73 ke atas.
@@ -139,6 +139,9 @@ Pertanyaan volume dan pengingat bisa dimatikan di **Pengaturan → Jaga telinga*
 | Layar lebih cepat atau lebih lama menyala | **Pengaturan → Layar → Layar mati setelah**. Untuk lirik yang sedang berjalan: **Saat membaca lirik** |
 | Mengatur layar kunci | **Pengaturan → Layar**: **Kunci layar** untuk menyalakan atau mematikannya, **Lama layar kunci**, dan **Mulai mengunci** |
 | Mengganti warna di belakang lirik | `•••` → **Latar lirik** di layar lirik, atau **Pengaturan → Layar** |
+| Huruf lirik lebih besar | `•••` → **Ukuran lirik** di layar lirik, atau **Pengaturan → Layar** |
+| Melihat jam di layar kunci | Pakai Wi-Fi sekali setelah Disc dinyalakan: buka lirik lagu yang belum punya lirik di kartu, atau ketuk **Cek pembaruan**. Jam Disc sendiri bisa kembali ke tahun 2020 begitu dinyalakan, jadi Rimakata membaca jam dari jawaban server |
+| Mencari lagu yang baru disalin, atau yang sering didengar | **Playlist → Baru ditambahkan** dan **Playlist → Sering diputar**. Keduanya terisi sendiri |
 | Musik berhenti dan Disc mati setelah kamu tertidur | `•••` → **Timer tidur** di layar putar. Setelah waktunya habis musik berhenti, dan semenit kemudian Disc mati. Tombol atau sentuhan memberi semenit lagi |
 | Mengetahui kesehatan baterai | **Pengaturan → Baterai**. Kapasitasnya baru muncul setelah baterai terisi atau terpakai 20% selagi Rimakata terbuka, dan hasilnya perkiraan |
 
@@ -159,7 +162,7 @@ Pertanyaan volume dan pengingat bisa dimatikan di **Pengaturan → Jaga telinga*
 | Tekan tombol volume sekali, dua kali, atau tahan | Volume atau ganti lagu, sesuai pilihanmu di Settings milik Disc |
 | Tombol putar | Putar atau jeda, juga saat layar mati |
 | Tekan tombol daya saat layar menyala | Layar mati, musik tetap berjalan |
-| Tekan tombol daya atau sentuh layar yang sudah mati | Layar menyala dalam keadaan terkunci, supaya tidak terpencet di saku: sampul, judul, dan cincin tipis yang menunjukkan jalannya lagu. **Geser ke atas** untuk membuka. Kalau didiamkan, layar mati lagi dan setelah itu hanya tombol daya yang menyalakannya. Lamanya bisa diatur, atau kuncinya dimatikan, di **Pengaturan → Layar** |
+| Tekan tombol daya atau sentuh layar yang sudah mati | Layar menyala dalam keadaan terkunci, supaya tidak terpencet di saku: jam, sampul, judul, dan cincin tipis yang menunjukkan jalannya lagu. **Geser ke atas** untuk membuka. Kalau didiamkan, layar mati lagi dan setelah itu hanya tombol daya yang menyalakannya. Lamanya bisa diatur, atau kuncinya dimatikan, di **Pengaturan → Layar** |
 | Tahan tombol daya 3 detik | Keluar ke player bawaan |
 
 Kamu juga bisa keluar lewat **Pengaturan → Keluar ke player Disc**.
@@ -224,6 +227,8 @@ Lirik, playlist, dan pengaturanmu tetap ada. Setelah pembaruan, koleksi bisa dib
 | Layar menyala tetapi tombolnya tidak bisa diketuk, dan ada gambar gembok | Itu kunci layar. Geser ke atas untuk membukanya. Matikan di **Pengaturan → Layar → Kunci layar** kalau tidak perlu. |
 | Disc mati sendiri selagi Rimakata terbuka | Timer tidurnya habis, atau Disc lama tidak dipakai dan **Auto Power-off** di Settings milik Disc aktif. Nyalakan seperti biasa, lalu buka lagi Rimakata: lagu dan posisinya tersimpan. |
 | Disc tidak mati setelah timer tidur | Selama pengisi daya terpasang memang tetap menyala, dengan layar mati. Kalau tidak sedang diisi, pastikan versinya 1.5.1 atau lebih baru, lalu kirim `jejak.txt` dan, kalau ada, `jejak-menyala.txt` dari `apps/rimakata`. |
+| Layar kunci tidak menampilkan jam | Jamnya baru diketahui setelah Wi-Fi dipakai sekali sejak Disc dinyalakan. Ketuk **Cek pembaruan** di **Pengaturan → Tentang Rimakata**, misalnya. Zona waktunya mengikuti Disc. |
+| "Sering diputar" masih kosong | Sebuah lagu baru masuk setelah setengahnya terdengar. Hitungannya dimulai di 1.6.1. |
 | Layar terlalu cepat mati | Pilih waktu yang lebih lama di **Pengaturan → Layar → Layar mati setelah**. |
 | Volume berhenti naik dan tertulis "Batas volume Disc" | Batas itu diatur di Settings milik Disc. Naikkan di sana, lalu buka lagi Rimakata. Angkanya bisa berbeda, karena skala Disc sampai 120 dan skala Rimakata sampai 100. Batas 100 di Disc, misalnya, menjadi 83 di sini. |
 | Angka volume berubah setelah pembaruan | Mulai 1.4.0 skalanya dibuat merata. Angkanya berubah sekali, misalnya dari 40 menjadi 43, tetapi kerasnya sama. |

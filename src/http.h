@@ -13,8 +13,6 @@ typedef struct {
 } http_server;
 
 bool http_init(void);
-/* The Disc sometimes forgets the date, and is in 2020 again. */
-bool http_clock_lost(void);
 void http_free(void);
 /* HTTPS GET. Returns the status code, or -1 when there is no usable answer. *body is NUL-terminated; caller frees.
  * *rest is how many seconds the server wants to be left alone, 0 when it doesn't say. */

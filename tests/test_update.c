@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include "check.h"
+#include "clock.h"
 #include "fake_hw.h"
 #include "guard.h"
 #include "lyrics.h"
@@ -184,6 +185,9 @@ int main(int argc, char **argv)
 
     /* A file that no version before had. */
     lyrics_start(NULL, &lyr, NULL); update_start(folder, &one, &two, changed); unlink(at("ulah.txt")); card(); unlink(at("kartu/wifi.sh")); CHECK(look() == UPDATE_THERE && load() == UPDATE_DONE && installed("wifi.sh") && installed("rimakata")); CHECK(fake_card_settled()); lyrics_stop();
+    /* A server says what time it is when it begins to answer, and a big file takes a while from there. */
+    test_clock_lost = true; clock_start(at("data/jam")); put("jam.txt", "Thu, 01 Jan 2032 10:00:00 GMT"); put("ulah.txt", "pelan:rimakata"); atomic_bool stop = false; char *big; size_t size; CHECK(http_init()); t0 = now_ms();
+    CHECK(http_fetch(&one, "/apps/rimakata/rimakata", BIG + 100, &big, &size, NULL, &stop) == 200); long long took = (long long)(now_ms() - t0) / 1000, now = clock_now() - 1956564000; CHECK(took >= 3 && now >= took - 1 && now <= took + 1, "%lld sesudah %lld", now, took); free(big); http_free(); test_clock_lost = false; unlink(at("jam.txt"));
 
     guard_stop(); char *trace = read_file(at("app/jejak.txt"), 1 << 18, NULL); CHECK(trace != NULL); if (!trace) return 1;
     static const char *const tells[] = {"update: 99.1.0 is there, ", "update: 99.1.0 is on the card", "update: this is the newest", "update: refused", "update: no answer", "update: the card can't be written"}, *const never[] = {"Rumah", "rahasia", "localhost"};

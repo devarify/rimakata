@@ -21,8 +21,8 @@ PY
 cp $B $W/rimakata
 out=$($Q -L $ROOT -E LD_BIND_NOW=1 -E LD_LIBRARY_PATH=$W:$ROOT/lib $ROOT/lib/ld.so.1 --library-path "$W:$ROOT/lib" $W/rimakata 2>&1 < /dev/null); ok "semua simbol ditemukan, berhenti sopan tanpa layar" "echo \"$out\" | grep -q '360 x 360 screen'"; [ $bad = 0 ] || echo "$out" | head -5
 export PATH="$PWD/tests/alat:$PATH"
-I="-Isrc -Itests -Ithird_party -I$SDK/include -I$T/fiio_decoder/include -I$T/tinyalsa/include/tinyalsa"; F="-O2 -std=gnu11 -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -DRK_TEST -DRK_VERSION=\"uji\" -w"
-C="src/util.c src/guard.c src/lrc.c src/text.c src/tags.c src/decoder.c src/library.c src/store.c src/player.c src/audio_out.c src/eq.c src/stock.c src/port.c src/cell.c src/queue.c src/search.c src/lists.c third_party/cJSON.c tests/fake_hw.c"
+I="-Isrc -Itests -Ithird_party -I$SDK/include -I$T/fiio_decoder/include -I$T/tinyalsa/include/tinyalsa"; F="-O2 -std=gnu11 -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -DRK_TEST -DRK_VERSION=\"uji\" -DRK_BUILD_TIME=$(sed -n 's/^BUILD_TIME := //p' Makefile) -w"
+C="src/util.c src/guard.c src/lrc.c src/text.c src/tags.c src/decoder.c src/library.c src/store.c src/plays.c src/clock.c src/player.c src/audio_out.c src/eq.c src/stock.c src/port.c src/cell.c src/queue.c src/search.c src/lists.c third_party/cJSON.c tests/fake_hw.c"
 ${CC}gcc $F $I -shared -fPIC tests/fake_decoder.c -o $W/libfake.so; ${CC}gcc $F -shared -fPIC tests/fake_alsa.c -o $W/libfakealsa.so
 ${CC}gcc $F $I tests/test_core.c $C -o $W/core -lm -ldl -latomic -pthread & ${CC}gcc $F -DSLEEP_AFTER_MS=2000 $I tests/test_player.c $C -o $W/player -lm -ldl -latomic -pthread & ${CC}gcc $F $I tests/test_cover.c src/cover.c src/jpeg.c src/guard.c src/tags.c src/util.c tests/fake_hw.c -o $W/gambar -lm -latomic -pthread & wait
 export RIMAKATA_DECODER=$W/libfake.so RIMAKATA_ALSA=$W/libfakealsa.so

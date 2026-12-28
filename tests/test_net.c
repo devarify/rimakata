@@ -2,9 +2,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "check.h"
+#include "clock.h"
 #include "guard.h"
 #include "lyrics.h"
 #include "store.h"
@@ -286,6 +288,11 @@ int main(int argc, char **argv)
     CHECK(http_get(&wrong, "/get", &body, &rest, &stop) == -1 && !body);
     http_server dead = {"localhost", "1", "", ca};
     CHECK(http_get(&dead, "/", &body, &rest, &stop) == -1);
+    /* What time it is, from who has proved who it is and from nobody else. */
+    test_clock_lost = true; clock_start(at("data/jam")); put("jam.txt", "Thu, 01 Jan 2032 10:00:00 GMT"); CHECK(http_get(&stranger, "/get", &body, &rest, &stop) == -1 && http_get(&wrong, "/get", &body, &rest, &stop) == -1 && clock_now() == 0);
+    CHECK(http_get(&server, "/get?track_name=Tidak&duration=9", &body, &rest, &stop) == 404 && clock_now() - 1956564000 >= 0 && clock_now() - 1956564000 <= 1, "%lld", (long long)clock_now()); free(body);
+    put("jam.txt", "entah"); CHECK(http_get(&server, "/get?track_name=Baru&duration=210", &body, &rest, &stop) == 200 && clock_now() - 1956564000 >= 0 && clock_now() - 1956564000 <= 3); free(body); unlink(at("jam.txt"));
+    CHECK(http_get(&server, "/get?track_name=Baru&duration=210", &body, &rest, &stop) == 200 && llabs((long long)time(NULL) - (long long)clock_now()) <= 1); free(body); test_clock_lost = false;
     http_free();
     put("wifi.txt", "\xEF\xBB\xBFKantor 5G\r\nsandi rahasia\r\n");
     CHECK(wifi_import(at("wifi.txt")) && !wifi_import("/tidak/ada"));

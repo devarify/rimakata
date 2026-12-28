@@ -30,6 +30,8 @@ lv_obj_t *filled(lv_obj_t *parent, int x, int y, int w, int h, int radius, uint3
 void fold(char *out, size_t size, const char *in, const lv_font_t *f, int width);
 /* How many lines that would be. */
 int fold_lines(const char *in, const lv_font_t *f, int width);
+/* In at most so many lines, and without breaking a word? */
+bool fits(const char *in, const lv_font_t *f, int width, int rows);
 /* Centred text. rows > 0: at most that many lines, then "...". */
 lv_obj_t *words(lv_obj_t *parent, int x, int y, int w, int rows, font_id f, uint32_t color, const char *s);
 /* I16 to I44 with the signs of icons.h */

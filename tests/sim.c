@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <lvgl/lvgl.h>
@@ -13,9 +14,11 @@
 
 #include "audio_out.h"
 #include "bt.h"
+#include "clock.h"
 #include "cover.h"
 #include "check.h"
 #include "decoder.h"
+#include "draw.h"
 #include "fake_hw.h"
 #include "fake_song.h"
 #include "icons.h"
@@ -27,6 +30,7 @@
 #include "util.h"
 
 extern atomic_ullong time_skip;
+extern atomic_bool test_clock_lost;
 extern const char *test_update_key;
 static const char *root;
 static uint32_t screen_now[360 * 360];
@@ -105,6 +109,8 @@ static void drag(int x0, int y0, int x1, int y1)
 }
 /* As who looks for a place in the song does it, not as who throws a page aside. */
 static void slide(int x0, int y0, int x1, int y1) { press(x0, y0); run(200); for (int i = 1; i <= 5; ++i) { hand.x = x0 + (x1 - x0) * i / 5; hand.y = y0 + (y1 - y0) * i / 5; run(18); } lift_hand(); }
+/* Moves the page along by so many pixels and holds it there, so it doesn't run on. */
+static void pull(int by) { by = by > 140 ? 140 : by < -140 ? -140 : by; int y = 180 + by / 2; press(180, y); for (int i = 1; i <= 6; ++i) { hand.y = y - by * i / 6; run(16); } run(110); lift_hand(); }
 static void left(void) { drag(240, 150, 110, 155); }
 static void right(void) { drag(110, 150, 240, 155); }
 static void up(void) { drag(180, 200, 180, 70); }
@@ -159,6 +165,7 @@ static bool tap_text(const char *s)
     for (int i = 0; i < 40; ++i) {
         lv_obj_t *l = label_of(lv_scr_act(), s);
         if (l && middle(l, &x, &y) && y > 40 && y < (label_of(lv_scr_act(), IC_ALBUM) ? 275 : 330)) { tap(x < 90 ? 90 : x, y); return true; }
+        if (l && y > -60 && y < 420) { pull(y - 160); run(60); continue; } /* nearly there: a throw would only take it past */
         if (l ? y <= 40 : i / 10 % 2) drag(180, 100, 180, 220); else drag(180, 230, 180, 110);
         for (int k = 0; k < 40 && lv_anim_count_running(); ++k) run(20);
         run(60);
@@ -573,6 +580,210 @@ static void part_kunci(void)
     static const char *l[] = {"en", "zh-Hans", "zh-Hant"}; for (int i = 0; i < 3; ++i) { char name[40]; language(l[i]); open_app(); ready(); later(21); later(10); tap(180, 180); run(100); snprintf(name, 40, "87-kunci-%s", l[i]); shot(name); CHECK(hw.screen == 60); close_app(); }
 }
 
+/* The time of day beside the picture on the locked screen, as "21 46", or nothing. */
+static lv_obj_t *beside[2];
+static const char *hours(void)
+{
+    static char s[12]; beside[0] = beside[1] = NULL; s[0] = '\0';
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(lv_scr_act()); ++i) {
+        lv_obj_t *o = lv_obj_get_child(lv_scr_act(), (int32_t)i); int x, y; if (!lv_obj_check_type(o, &lv_label_class) || lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) continue;
+        const char *t = lv_label_get_text(o); if (strlen(t) == 2 && strspn(t, "0123456789") == 2 && middle(o, &x, &y) && near(y, 141, 6)) beside[x > 180] = o;
+    }
+    if (beside[0] || beside[1]) snprintf(s, sizeof(s), "%s %s", beside[0] ? lv_label_get_text(beside[0]) : "", beside[1] ? lv_label_get_text(beside[1]) : "");
+    return s;
+}
+static void said(const char *time) { char s[120]; snprintf(s, sizeof(s), "HTTP/1.1 200 OK\r\nDate: Wed, 28 Dec 2033 %s GMT\r\n", time); clock_hear(s, clock_awake()); }
+static bool wait_hours(const char *s, int ms) { for (uint64_t end = now_ms() + (uint64_t)ms; now_ms() < end; run(20)) if (!strcmp(hours(), s)) return true; return false; }
+
+/* What time it is, on the locked screen: as soon as somebody has said it, and not before. */
+static void part_jam(void)
+{
+    setenv("TZ", "WIB-7", 1); tzset(); language("id"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); run(900); hw.on_light = first_look;
+    power_key(); power_key(); CHECK(is_locked() && !*hours(), "%s", hours()); shot("92-jam-belum");
+    /* It comes while the page is there, goes on by itself, and is as exact as it can be. */
+    said("14:45:58"); run(1100); CHECK(!strcmp(hours(), "21 45"), "%s", hours()); shot("92-jam"); CHECK(wait_hours("21 46", 2500), "%s", hours());
+    power_key(); CHECK(hw.screen == 0); said("16:59:58"); power_key(); CHECK(is_locked() && !strcmp(hours(), "23 59"), "%s", hours()); ui_key(250, 1); ui_key(250, 0); run(100); CHECK(player_get().state == PLAYER_PAUSED); CHECK(wait_hours("00 00", 3000), "berhenti: %s", hours()); shot("92-jam-nol"); ui_key(250, 1); ui_key(250, 0);
+    /* It is there before the light, so nothing jumps, and it is gone with the lock. */
+    power_key(); said("01:07:20"); memset(first_seen, 0, sizeof(first_seen)); power_key(); lv_refr_now(NULL); int other = 0; for (int y = 110; y < 172; ++y) for (int x = 0; x < 360; ++x) if (x < 78 || x > 282) other += first_seen[y * 360 + x] != screen_now[y * 360 + x]; CHECK(!strcmp(hours(), "08 07") && other == 0, "%s, %d titik berubah", hours(), other);
+    awake(); CHECK(!is_locked() && !*hours());
+    /* Whatever time it is, the numbers stay clear of the ring and of the rim. */
+    power_key(); power_key(); CHECK(is_locked() && *hours() && beside[0] && beside[1]);
+    for (int i = 0; i < 120 && beside[0] && beside[1]; ++i) {
+        char t[4]; snprintf(t, 4, "%02d", i % 60); const lv_font_t *f = lv_obj_get_style_text_font(beside[i / 60], 0); lv_point_t p; lv_txt_get_size(&p, t, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE); int x, y; middle(beside[i / 60], &x, &y);
+        double in = abs(x - 180) - p.x / 2.0, out = hypot(abs(x - 180) + p.x / 2.0, 180 - y + 15); CHECK(in >= 104 && out <= 176, "%s: %.0f sampai %.0f", t, in, out); /* the ring ends at 100, the glass at 180 */
+    }
+    CHECK(beside[0] && !lv_obj_has_flag(beside[0], LV_OBJ_FLAG_CLICKABLE)); awake();
+    /* On the brightest cover, without a song, and in the dark, where nothing is to be done for it. */
+    to_song("Musim Kemarau", "Tengah Hari"); run(900); power_key(); power_key(); shot("92-jam-terang"); CHECK(stands_out("08") > 4.5, "%.1f", stands_out("08")); power_key(); CHECK(hw.screen == 0); player_pause(true); later(70); loops = 0; run(1000); CHECK(loops < 15, "%d putaran", loops); close_app();
+    /* The app is opened again: still known. The Disc was switched off since: nobody knows it any more. */
+    put("data/terakhir", "bahasa=en\n"); open_app(); ready(); power_key(); power_key(); CHECK(strlen(hours()) == 5 && sees("Rimakata"), "%s", hours()); shot("92-jam-tanpa-lagu"); close_app();
+    char *t = read_file(at("data/jam"), 200, NULL); CHECK(t && strlen(t) > 38); if (t) { t[0] = t[0] == 'a' ? 'b' : 'a'; put("data/jam", t); } free(t); open_app(); ready(); power_key(); power_key(); CHECK(is_locked() && !*hours(), "%s", hours()); close_app();
+}
+
+static int height_of(const char *s) { int x = 0, y = -999; lv_obj_t *l = label_of(lv_scr_act(), s); if (l) middle(l, &x, &y); return y; }
+static bool above(const char *a, const char *b) { int x = height_of(a), y = height_of(b); return x > -900 && y > -900 && x < y; }
+static void to_lists(void) { home(); tap_text("Playlist"); run(100); }
+static void often(void) { to_lists(); tap_text("Sering diputar"); run(100); }
+static void new_song(const char *file, const char *title, int track)
+{
+    char p[100], f[300]; mkdir(at("musik/Paket"), 0755); snprintf(p, sizeof(p), "musik/Paket/%s.flac", file); snprintf(f, sizeof(f), "FAKE\nms=90000\ntitle=%s\nartist=Pos\nalbum=Paket\ntrack=%d\n", title, track); if (!fake_song(at(p), f)) exit(2);
+}
+
+/* Two lists fill themselves: what came last, and what is heard most. */
+static void part_baru(void)
+{
+    static const char *const lit = "volume-dac=40\nlanjut=0\nlayar-mati=3600\n"; char s[200]; /* the light stays on, so no page is drawn anew without a reason */
+    snprintf(s, sizeof(s), "bahasa=id\n%s", lit); put("data/terakhir", s); open_app(); ready(); to_lists();
+    CHECK(above("Playlist baru", "Baru ditambahkan") && above("Baru ditambahkan", "Sering diputar") && sees("Terisi dari yang kamu putar")); shot("93-daftar"); if (!sees("Sering diputar")) { close_app(); return; }
+    tap_text("Sering diputar"); run(100); CHECK(sees("Belum ada lagu di sini") && !label_of(lv_scr_act(), IC_DELETE)); shot("93-sering-kosong"); tap(180, 25); run(100); CHECK(sees("Baru ditambahkan"));
+    /* Half of a song has to be heard. A place far into it isn't that, and neither is a pause. */
+    to_song("Kota Selepas Hujan", "Lampu Jalan"); player_seek(190000); run(200); later(60); often(); CHECK(sees("Belum ada lagu")); player_pause(true); run(60); later(100); player_pause(false); run(60); often(); CHECK(sees("Belum ada lagu")); later(40); often(); CHECK(sees("Belum ada lagu"));
+    later(20); to_lists(); CHECK(sees("1 lagu") && !sees("Terisi dari")); often(); CHECK(sees("Lampu Jalan") && sees("1 lagu")); later(200); often(); CHECK(sees("1 lagu")); /* once is once */
+    /* Most often first. */
+    for (int i = 0; i < 2; ++i) { to_song("Garis Pantai", "Karang"); CHECK(wait_for("Mercusuar", 3500)); } often(); CHECK(sees("2 lagu") && above("Karang", "Lampu Jalan")); shot("93-sering");
+    /* What is tapped is what stands there, although the order would be another one by now. */
+    tap_text("Lampu Jalan"); run(150); CHECK(sees("Lampu Jalan") && label_of(lv_scr_act(), IC_SKIP_NEXT)); tap_icon(IC_EXPAND_MORE); run(150); CHECK(above("Karang", "Lampu Jalan")); later(118); CHECK(above("Karang", "Lampu Jalan"), "berubah di bawah jari"); tap_text("Karang"); run(100); CHECK(sees("Karang") && label_of(lv_scr_act(), IC_SKIP_NEXT)); CHECK(wait_for("Lampu Jalan", 3500)); often(); CHECK(above("Karang", "Lampu Jalan"));
+    /* What came last stands first, and an album that came as a whole keeps its order. */
+    close_app(); new_song("c", "Surat Tiga", 3); new_song("a", "Surat Satu", 1); new_song("b", "Surat Dua", 2); open_app(); ready(); for (int i = 0; i < 100 && !holds("data/koleksi", "Surat Dua"); ++i) run(50); run(200);
+    to_lists(); tap_text("Baru ditambahkan"); run(200); CHECK(above("Surat Satu", "Surat Dua")); shot("93-baru"); pull(120); run(100); CHECK(above("Surat Dua", "Surat Tiga"));
+    tap_text("Surat Dua"); run(150); CHECK(sees("Surat Dua") && sounds()); left(); run(100); CHECK(sees("Surat Tiga")); right(); run(100); CHECK(sees("Surat Dua"));
+    close_app(); open_app(); run(500); CHECK(sees("Surat Dua")); right(); run(100); CHECK(sees("Surat Satu")); left(); run(100); left(); run(100); CHECK(sees("Surat Tiga")); left(); run(100); CHECK(!sees("Surat")); /* there is more than that album in the list */
+    /* Nobody can put a song there by hand. */
+    tap_icon(IC_MORE_HORIZ); run(80); tap_text("Tambah ke playlist"); run(80); CHECK(sees("Playlist baru") && !sees("Baru ditambahkan") && !sees("Sering diputar")); close_app();
+    /* Its name isn't kept, only that it was heard. */
+    CHECK(file_exists(at("data/putaran")) && !holds("data/putaran", "Lampu") && !holds("data/putaran", "musik"));
+    static const char *const l[] = {"en", "zh-Hans", "zh-Hant"}, *const t[] = {"Playlists", "歌单", "歌單"}, *const n[] = {"Recently added", "最近添加", "最近加入"}, *const m[] = {"Most played", "最常播放", "最常播放"};
+    for (int i = 0; i < 3; ++i) { char name[40]; snprintf(s, sizeof(s), "bahasa=%s\n%s", l[i], lit); put("data/terakhir", s); if (i == 1) unlink(at("data/putaran")); open_app(); ready(); home(); tap_text(t[i]); run(100); CHECK(sees(n[i]) && sees(m[i])); snprintf(name, 40, "93-daftar-%s", l[i]); shot(name); whole(name); home(); tap_text(t[i]); run(100); tap_text(m[i]); run(100); snprintf(name, 40, "93-sering-%s", l[i]); shot(name); close_app(); }
+}
+
+static int all_plays(void) { int all = 0; char *t = read_file(at("data/putaran"), 100000, NULL); for (char *row = t; row && *row;) { int n = 0; if (sscanf(row, "%*16s %d", &n) == 1) all += n; row = strchr(row, '\n'); if (row) ++row; } free(t); return all; }
+
+/* What was heard once counts once, and the app being opened again changes neither that nor which song is next. */
+static void part_sering(void)
+{
+    static const char *const title[] = {"Surat Satu", "Surat Dua", "Surat Tiga", "Surat Empat", "Surat Lima"}; char s[600] = "", name[60];
+    for (int i = 0; i < 5; ++i) { snprintf(name, sizeof(name), "%c", 'a' + i); new_song(name, title[i], i + 1); snprintf(name, sizeof(name), "musik/Paket/%c.flac", 'a' + i); snprintf(s + strlen(s), sizeof(s) - strlen(s), "%016llx 1 %d\n", (unsigned long long)hash_text(at(name)), 5 - i); } put("data/putaran", s);
+    if (!fake_song(at("musik/Paket/f.flac"), "FAKE\ncut=600000\ntitle=Tak Terukur\nartist=Pos\nalbum=Paket\ntrack=6\n")) exit(2); /* nobody says how long it is */
+    put("data/terakhir", "bahasa=id\nvolume-dac=40\nlanjut=0\nlayar-mati=3600\n"); open_app(); ready(); for (int i = 0; i < 100 && !holds("data/koleksi", "Tak Terukur"); ++i) run(50); run(200);
+    often(); CHECK(above(title[0], title[1])); tap_text(title[0]); run(150); CHECK(sees(title[0]));
+    for (int i = 0; i < 2; ++i) { later(60); player_seek(89500); CHECK(wait_for(title[i + 1], 3500), "%s", title[i + 1]); run(100); } later(60); CHECK(all_plays() == 8, "%d", all_plays());
+    for (int again = 0; again < 2; ++again) { close_app(); open_app(); run(500); CHECK(sees(title[2 + again]), "%d", again); left(); run(100); CHECK(sees(title[3 + again]), "dibuka lagi %d: bukan %s", again, title[3 + again]); }
+    for (int i = 3; i >= 0; --i) { right(); run(100); CHECK(sees(title[i]), "bukan %s", title[i]); }
+    often(); CHECK(above(title[2], title[1])); /* the page has moved on */ tap_text(title[1]); run(150); left(); run(100); CHECK(sees(title[0])); /* and is what plays, once a song is tapped there */
+    /* A song longer than eight minutes counts after four of them, one that doesn't say how long it is after one, and both only once, although the app is opened again further on. */
+    to_song("叶惠美", "Judul Yang Sangat Panjang Sekali Sampai Tidak Muat Di Layar Bulat"); int n = all_plays(); later(230); CHECK(all_plays() == n, "%d, %d", n, all_plays()); later(12); CHECK(all_plays() == n + 1, "%d, %d", n, all_plays());
+    player_seek(250000); run(300); close_app(); open_app(); run(500); CHECK(is_playing() && pos() >= 250000); later(250); later(1); CHECK(all_plays() == n + 1, "dibuka lagi: %d, %d", n, all_plays());
+    to_song("Paket", "Tak Terukur"); later(55); CHECK(all_plays() == n + 1); later(7); CHECK(all_plays() == n + 2, "%d, %d", n, all_plays()); player_seek(70000); run(300); close_app(); open_app(); run(500); CHECK(is_playing() && pos() >= 70000); later(70); later(1); CHECK(all_plays() == n + 2, "dibuka lagi: %d, %d", n, all_plays());
+    /* Closed before that it wasn't counted yet, and still can be. */
+    to_song("Kota Selepas Hujan", "Lampu Jalan"); later(20); player_seek(30000); run(300); close_app(); open_app(); run(500); n = all_plays(); later(60); CHECK(all_plays() == n); later(65); CHECK(is_playing() && all_plays() == n + 1, "%d, %d", n, all_plays()); close_app();
+}
+
+/* The lines of the lyrics that are there now, from above. */
+static int by_height(const void *a, const void *b) { return lv_obj_get_y(*(lv_obj_t *const *)a) - lv_obj_get_y(*(lv_obj_t *const *)b); }
+static int sung(lv_obj_t **out)
+{
+    int n = 0; lv_obj_t *s = lv_scr_act();
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(s); ++i) {
+        lv_obj_t *b = lv_obj_get_child(s, (int32_t)i); if (!lv_obj_has_flag(b, LV_OBJ_FLAG_SCROLLABLE)) continue;
+        for (uint32_t k = 0; k < lv_obj_get_child_cnt(b) && n < 32; ++k) { lv_obj_t *l = lv_obj_get_child(b, (int32_t)k); if (lv_obj_check_type(l, &lv_label_class) && lv_obj_has_flag(l, LV_OBJ_FLAG_CLICKABLE) && !lv_obj_has_flag(l, LV_OBJ_FLAG_HIDDEN)) out[n++] = l; }
+    }
+    qsort(out, (size_t)n, sizeof(*out), by_height); return n;
+}
+static lv_obj_t *now_sung(void) { lv_obj_t *l[32]; for (int n = sung(l), i = 0; i < n; ++i) if (lv_obj_get_style_text_opa(l[i], 0) == 255) return l[i]; return NULL; }
+static const lv_font_t *letters(lv_obj_t *l) { return l ? lv_obj_get_style_text_font(l, 0) : NULL; }
+/* How many rows a text has, and how wide the widest is. */
+static int rows_of(const char *t, const lv_font_t *f, int *wide)
+{
+    int rows = 0; *wide = 0; char row[1400];
+    for (const char *p = t;; ++p) { size_t n = strcspn(p, "\n"); snprintf(row, sizeof(row), "%.*s", (int)n, p); lv_point_t s; lv_txt_get_size(&s, row, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE); if (s.x > *wide) *wide = s.x; ++rows; p += n; if (!*p) return rows; }
+}
+/* Each line is as tall as it was taken for, none lies on the next one, and what is sung now can be seen whole. */
+static void in_order(const char *where, bool timed)
+{
+    lv_obj_t *l[32]; int n = sung(l), end = -1000000; lv_area_t a; CHECK(n > 0, "%s: tidak ada lirik", where);
+    for (int i = 0; i < n; ++i) { int wide, rows = rows_of(lv_label_get_text(l[i]), letters(l[i]), &wide); lv_obj_get_coords(l[i], &a); CHECK(a.y2 - a.y1 + 1 == rows * lv_font_get_line_height(letters(l[i])) && a.y1 >= end && wide <= lv_obj_get_width(l[i]), "%s: %d baris, tinggi %d, lebar %d, mulai %d sesudah %d: %.40s", where, rows, a.y2 - a.y1 + 1, wide, a.y1, end, lv_label_get_text(l[i])); end = a.y2 + 1; }
+    if (!timed) return;
+    lv_obj_t *now = now_sung(); CHECK(now != NULL, "%s: tidak ada yang menyala", where); if (now) { lv_obj_get_coords(now, &a); CHECK(a.y1 >= 66 && a.y2 <= 292, "%s: %d sampai %d: %.40s", where, a.y1, a.y2, lv_label_get_text(now)); }
+}
+static void pick_size(int i) { tap(80 + i * 100, 130); run(120); }
+static void change_size(int i) { tap_icon(IC_MORE_HORIZ); run(100); tap_text("Ukuran lirik"); run(150); pick_size(i); tap(180, 25); run(120); tap(180, 25); run(250); }
+/* The number of the word that begins the first whole row under the title. */
+static int first_word(void)
+{
+    lv_obj_t *l[32]; int n = sung(l);
+    for (int i = 0; i < n; ++i) { lv_area_t a; lv_obj_get_coords(l[i], &a); int y = a.y1; for (const char *p = lv_label_get_text(l[i]);; ++p) { if (y >= 60 && !strncmp(p, "kata", 4)) return atoi(p + 4); y += lv_font_get_line_height(letters(l[i])); p += strcspn(p, "\n"); if (!*p) break; } }
+    return -1;
+}
+
+/* The size of the words: three to choose from, and in each of them every line can be read. */
+static void part_huruf(void)
+{
+    language("id"); open_app(); ready(); static const font_id sizes[] = {F25X, F30X, F40X}; char s[600], out[1400];
+    /* A word that is wider than the page goes on in the next row, and never in the middle of a letter. Others aren't broken. */
+    static const char *const hard[] = {"Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "la WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW la", "éééééééééééééééééééééééééééééééééééééééééééééééééééé", "夜の街に雨が降る夜の街に雨が降る夜の街に雨が降る夜の街に雨が降る", "Kau titipkan separuh cerita yang belum selesai kepada hujan", "a", "", "satu\ndua"};
+    for (size_t i = 0; i < ARRAY_LEN(hard); ++i) for (int k = 0; k < 3; ++k) {
+        int wide, w = k ? 280 : 264; const lv_font_t *f = font(sizes[k]); fold(out, sizeof(out), hard[i], f, w); int rows = rows_of(out, f, &wide); CHECK(wide <= w && rows == fold_lines(hard[i], f, w), "%zu, ukuran %d: lebar %d, %d baris", i, k, wide, rows);
+        size_t n = 0; for (const char *a = hard[i], *b = out; *a || *b;) { while (*a == ' ' || *a == '\n') ++a; while (*b == ' ' || *b == '\n') ++b; if (*a != *b) { n = 1; break; } if (*a) ++a, ++b; } CHECK(!n, "%zu, ukuran %d: isinya berubah: %s", i, k, out);
+        for (const char *p = out; (p = strchr(p, '\n')); ++p) CHECK((p[1] & 0xC0) != 0x80, "%zu, ukuran %d: huruf terpotong", i, k);
+        CHECK(fits(hard[i], f, w, 99) == (i > 2) && fits(hard[i], f, w, rows - 1) == false, "%zu, ukuran %d", i, k);
+    }
+    fold(out, sizeof(out), hard[4], font(F40X), 280); CHECK(strstr(out, "titipkan") && strstr(out, "separuh") && strstr(out, "selesai"), "%s", out);
+    /* The usual size is what it always was: rows are made alike even if a long word stands out a little then. */
+    static const char *const usual[] = {"seluruh\nperangkat. Karena\nitu JPEG dibaca\nsepotong-sepotong\nlangsung", "tidak\ndidokumentasikan\npemiliknya,\njadi sumber ini\nbisa berhenti", "is satu\nketidaksempurnaan\nsomewhere\nkau ini me over"};
+    for (size_t i = 0; i < ARRAY_LEN(usual); ++i) { snprintf(s, sizeof(s), "%s", usual[i]); for (char *p = s; *p; ++p) if (*p == '\n') *p = ' '; fold(out, sizeof(out), s, font(F25X), 264); CHECK(!strcmp(out, usual[i]), "%s", out); }
+    /* A row never begins with a mark that closes what stands before it. */
+    static const char *const close[] = {"、", "。", "〉", "》", "」", "』", "】", "！", "）", "，", "：", "；", "？", "…", "”"}; bool begins = false; s[0] = '\0';
+    for (size_t i = 0; i < ARRAY_LEN(close); ++i) snprintf(s + strlen(s), sizeof(s) - strlen(s), "夜的街%s好%s", close[i], close[i]);
+    for (int k = 0; k < 3; ++k) for (int w = 150; w <= 280; w += 7) { fold(out, sizeof(out), s, font(sizes[k]), w); for (const char *p = out; (p = strchr(p, '\n')); ) { ++p; for (size_t i = 0; i < ARRAY_LEN(close); ++i) begins |= !strncmp(p, close[i], strlen(close[i])); } } CHECK(!begins, "%s", out); for (int w = 72; w < 130; w += 3) { fold(out, sizeof(out), "Oh OK。夜OK，", font(F25X), w); CHECK(!strstr(out, "\n。") && !strstr(out, "\n，"), "%d: %s", w, out); }
+    /* Words without a single space take about as long as others. */
+    char spaced[399], solid[399]; for (int i = 0; i < 398; ++i) { solid[i] = 'a'; spaced[i] = i % 6 == 5 ? ' ' : 'a'; } solid[398] = spaced[398] = '\0'; long took[2]; for (int i = 0; i < 2; ++i) { struct timespec a, b; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &a); for (int k = 0; k < 60; ++k) fold(out, sizeof(out), i ? solid : spaced, font(F40X), 280); clock_gettime(CLOCK_THREAD_CPUTIME_ID, &b); took[i] = (long)(b.tv_sec - a.tv_sec) * 1000000 + (b.tv_nsec - a.tv_nsec) / 1000; } CHECK(took[1] < took[0] * 5 / 2, "%ld µs, tanpa spasi %ld µs", took[0], took[1]);
+    /* From the settings: the page shows what each size looks like. */
+    tap_icon(IC_SETTINGS); run(60); tap_text("Layar"); run(80); bool there = sees("Ukuran lirik"); CHECK(there); if (!there) { close_app(); return; } tap_text("Ukuran lirik"); run(150); CHECK(sees("Aa") && sees("Normal")); shot("97-ukuran"); pick_size(1); CHECK(sees("Besar")); shot("97-ukuran-1"); pick_size(2); CHECK(sees("Paling besar")); shot("97-ukuran-2"); tap(180, 25); run(150); CHECK(sees("Paling besar") && sees("Latar lirik"));
+    for (int k = 2; k >= 0; --k) {
+        /* And from the lyrics, where one sees that it is too small. */
+        to_song("Kota Selepas Hujan", "Lampu Jalan"); player_seek(2300); up(); CHECK(wait_for("Hujan reda", 1500)); tap_icon(IC_MORE_HORIZ); run(100); CHECK(tap_text("Ukuran lirik")); run(150); pick_size(k); tap(180, 25); run(120); tap(180, 25); run(250);
+        static const int at[] = {2300, 5200, 42500, 58300, 68500, 79500, 91000, 101000, 119000, 151000, 167000};
+        for (size_t i = 0; i < ARRAY_LEN(at); ++i) { player_seek(at[i]); run(500); snprintf(s, sizeof(s), "ukuran %d di %d", k, at[i]); in_order(s, true); if (i == 1) CHECK(letters(now_sung()) == font(sizes[k]), "%s", s); if (i == 1 || i == 6 || i == 8 || i == 9) { snprintf(s, sizeof(s), "98-lirik-%d-%zu", k, i); shot(s); } }
+        player_seek(42500); run(500); lv_obj_t *l[32]; int n = sung(l), x, y; for (int i = 0; i + 1 < n; ++i) if (l[i] == now_sung()) { middle(l[i + 1], &x, &y); y = y > 285 ? 285 : y; tap(x, y); run(300); CHECK(near(pos(), 58000, 900), "ukuran %d: %d", k, pos()); break; }
+        close_app(); open_app(); run(500); player_seek(5200); run(400); CHECK(letters(now_sung()) == font(sizes[k]), "ukuran %d tidak diingat", k); home();
+    }
+    close_app();
+}
+
+/* The same with a word wider than the page, with more lines than anybody sings, and with words that have no times. */
+static void part_huruf2(void)
+{
+    static const char *const hard[] = {"Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "la WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW la"}; char s[600], t[1400]; mkdir(at("musik/Paket"), 0755);
+    new_song("a", "Kata Lebar", 1); new_song("b", "Banyak Baris", 2); snprintf(s, sizeof(s), "[00:01.00]%s\n[00:03.00]Lalu baris yang biasa\n[00:05.00]%s\n[00:07.00]Selesai\n", hard[0], hard[1]); put("musik/Paket/a.lrc", s);
+    enum { MANY = 3000 }; char *all = malloc(MANY * 80); if (!all) exit(2); size_t used = 0; for (int i = 0; i < MANY; ++i) used += (size_t)sprintf(all + used, "[%02d:%05.2f]Baris ke-%d dari lagu yang sangat panjang\n", i / 40 / 60, (i % 2400) * 0.025, i); put("musik/Paket/b.lrc", all); free(all);
+    for (int k = 0; k < 3; ++k) {
+        snprintf(t, sizeof(t), "bahasa=id\nvolume-dac=40\nhuruf-lirik=%d\n", k); put("data/terakhir", t); open_app(); ready(); for (int i = 0; i < 100 && !holds("data/koleksi", "Banyak Baris"); ++i) run(50); run(200);
+        to_song("Paket", "Kata Lebar"); up(); run(400); for (int i = 0; i < 3; ++i) { player_seek(1300 + i * 2000); run(450); snprintf(s, sizeof(s), "kata lebar, ukuran %d, baris %d", k, i); in_order(s, true); if (!i) { snprintf(s, sizeof(s), "98-kata-lebar-%d", k); shot(s); } }
+        left(); run(500); player_pause(true); player_seek(74600); run(900); /* it stands still: forty lines a second would keep the page running after them */ snprintf(s, sizeof(s), "3000 baris, ukuran %d", k); in_order(s, true); lv_obj_t *now = now_sung(); CHECK(now && strstr(lv_label_get_text(now), "ke-29"), "%s: %.60s", s, now ? lv_label_get_text(now) : "-"); close_app();
+    }
+    /* Words without times grow as well, and the reader stays where they were read. */
+    if (!fake_song(at("musik/Paket/c.flac"), "FAKE\nms=210000\ntitle=Tanpa Waktu\nartist=Pos\nalbum=Paket\ntrack=3\nlyrics=Bait satu kata pertama|Bait dua kata kedua|Bait tiga kata ketiga|Bait empat kata keempat|Bait lima kata kelima|Bait enam kata keenam|Bait tujuh kata ketujuh|Bait delapan kata kedelapan|Bait sembilan kata kesembilan|Bait sepuluh kata kesepuluh|Bait sebelas kata kesebelas|Bait dua belas kata terakhir|Bait tiga belas sudah lewat|Bait empat belas juga|Bait lima belas sama saja\n")) exit(2);
+    language("id"); open_app(); ready(); for (int i = 0; i < 100 && !holds("data/koleksi", "Tanpa Waktu"); ++i) run(50); run(200); to_song("Paket", "Tanpa Waktu"); up(); CHECK(wait_for("Bait satu", 2000)); in_order("tanpa waktu", false); CHECK(letters(label_of(lv_scr_act(), "Bait satu kata pertama")) == font(F18B));
+    for (int i = 0; i < 12 && height_of("Bait enam kata keenam") > 120; ++i) pull(60); int y = height_of("Bait enam kata keenam"); CHECK(y > 60 && y <= 120, "%d", y); tap_icon(IC_MORE_HORIZ); run(100); tap_text("Ukuran lirik"); run(150); pick_size(2); tap(180, 25); run(120); tap(180, 25); run(250); in_order("tanpa waktu, paling besar", false); shot("98-tanpa-waktu-2");
+    lv_obj_t *l[32]; int n = sung(l); bool there = false; for (int i = 0; i < n; ++i) { lv_area_t a; lv_obj_get_coords(l[i], &a); there |= !strncmp(lv_label_get_text(l[i]), "Bait enam", 9) && a.y1 > 50 && a.y1 < 150 && letters(l[i]) == font(F25X); } CHECK(there, "bacaannya berpindah"); close_app();
+    /* Nonsense in the file is the usual size, and the page can be read in every language. */
+    put("data/terakhir", "bahasa=id\nhuruf-lirik=7\n"); open_app(); ready(); tap_icon(IC_SETTINGS); run(60); tap_text("Layar"); run(80); tap_text("Ukuran lirik"); run(100); CHECK(sees("Normal")); close_app();
+    static const char *const lang[] = {"en", "zh-Hans", "zh-Hant"}, *const menu[] = {"Screen", "屏幕", "螢幕"}, *const row[] = {"Lyrics size", "歌词字号", "歌詞字級"}; for (int i = 0; i < 3; ++i) { snprintf(t, sizeof(t), "bahasa=%s\nhuruf-lirik=2\n", lang[i]); put("data/terakhir", t); open_app(); ready(); tap_icon(IC_SETTINGS); run(60); tap_text(menu[i]); run(100); CHECK(tap_text(row[i])); run(100); snprintf(s, sizeof(s), "97-ukuran-%s", lang[i]); shot(s); whole(s); close_app(); }
+}
+
+/* Words in one single line, and the menu above them. */
+static void part_huruf3(void)
+{
+    char s[600], t[1400]; mkdir(at("musik/Paket"), 0755);
+    /* Some are one single line, which is taller than the page. The place in it stays as well, and comes back. */
+    { char *f = malloc(6000); if (!f) exit(2); size_t u = (size_t)sprintf(f, "FAKE\nms=210000\ntitle=Satu Baris\nartist=Pos\nalbum=Paket\ntrack=4\nlyrics="); for (int i = 1; i <= 300; ++i) u += (size_t)sprintf(f + u, "kata%d ", i); sprintf(f + u, "\n"); if (!fake_song(at("musik/Paket/d.flac"), f)) exit(2); free(f); }
+    language("id"); open_app(); ready(); for (int i = 0; i < 100 && !holds("data/koleksi", "Satu Baris"); ++i) run(50); run(200); to_song("Paket", "Satu Baris"); up(); CHECK(wait_for("kata1 ", 2000)); run(200); CHECK(first_word() == 1, "%d", first_word());
+    for (int i = 0; i < 3; ++i) { int read = first_word(); change_size(2); int big = first_word(); change_size(0); int back = first_word(); change_size(1); int middle_size = first_word(); change_size(0); int again = first_word(); CHECK(abs(big - read) <= 6 && back == read && abs(middle_size - read) <= 6 && again == read && (i ? read > 1 : read == 1), "%d: dari kata %d, paling besar %d, kembali %d, besar %d, kembali %d", i, read, big, back, middle_size, again); pull(100); run(150); CHECK(first_word() > again, "%d", i); }
+    close_app();
+    /* The menu of the lyrics has room for its longest words. */
+    { static const char *const in[] = {"id", "en", "zh-Hans", "zh-Hant"}; for (int i = 0; i < 4; ++i) { snprintf(t, sizeof(t), "bahasa=%s\nhuruf-lirik=2\nvolume-dac=40\nlagu=%s\nputar=1\nlirik=1\nposisi=5000\n", in[i], at("musik/Senja/01 Lampu Jalan.flac")); put("data/terakhir", t); open_app(); run(600); tap_icon(IC_MORE_HORIZ); run(150); snprintf(s, sizeof(s), "98-menu-%s", in[i]); shot(s); CHECK(label_of(lv_scr_act(), IC_LYRICS) || label_of(lv_scr_act(), IC_SEARCH) || label_of(lv_scr_act(), IC_FAVORITE_BORDER), "%s", s); whole(s); close_app(); } }
+}
+
 static void screen_menu(const char *what) { home(); tap_icon(IC_SETTINGS); run(60); tap_text("Layar"); run(80); tap_text(what); run(80); }
 /* How long the screen stays lit, and when it locks. */
 static void part_layar(void)
@@ -658,7 +869,6 @@ static void part_privasi(void)
 }
 
 /* Words without times, songs without words, and the second source. */
-static int height_of(const char *s) { int x = 0, y = -999; lv_obj_t *l = label_of(lv_scr_act(), s); if (l) middle(l, &x, &y); return y; }
 static void lyrics_of(const char *title) { home(); tap_text("Lagu"); run(100); tap_text(title); run(100); up(); }
 static void part_polos(void)
 {
@@ -1390,6 +1600,7 @@ int main(int argc, char **argv)
     server = (http_server){"localhost", argv[3], "/api", ca}; spare = (http_server){"localhost", argv[3], "/cadangan/api", ca}; releases = (http_server){"localhost", argv[3], "/rilis", ca, "*/*"}; test_update_key = read_file(at("kunci.pub"), 10000, NULL);
     if (!ca || !decoder_load()) return 2;
     ao_take_back = fake_take_back;
+    test_clock_lost = true; /* as on the Disc, which begins in 2020 */
     lv_init();
     static lv_disp_draw_buf_t b; static lv_disp_drv_t d; static lv_indev_drv_t i;
     lv_disp_draw_buf_init(&b, buffer, NULL, 360 * 360);
@@ -1408,6 +1619,12 @@ int main(int argc, char **argv)
     else if (!strcmp(part, "polos")) part_polos();
     else if (!strcmp(part, "sumber")) part_sumber();
     else if (!strcmp(part, "kunci")) part_kunci();
+    else if (!strcmp(part, "jam")) part_jam();
+    else if (!strcmp(part, "baru")) part_baru();
+    else if (!strcmp(part, "sering")) part_sering();
+    else if (!strcmp(part, "huruf")) part_huruf();
+    else if (!strcmp(part, "huruf2")) part_huruf2();
+    else if (!strcmp(part, "huruf3")) part_huruf3();
     else if (!strcmp(part, "layar")) part_layar();
     else if (!strcmp(part, "latar")) part_latar();
     else if (!strcmp(part, "sel")) part_sel();

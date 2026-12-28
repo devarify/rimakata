@@ -19,7 +19,7 @@ job pembaruan bash tests/net.sh "$B/test_update"
 job rilis bash tests/rilis.sh
 job inti "$B/test_core" tests/contoh
 for s in 1 2; do job "layar-acak-$s" bash tests/ui.sh "$B/sim" wild $s; done
-for p in sel privasi sumber resume silent shots power nirkabel disc share usb info layar net polos latar tidur play silang warna cari volume telinga lanjut tambahan kunci lyrics eq browse pembuka tunggu baterai rim shareweb isi mati usai diam malam tangan kabel bantal tentang tentang2 serah serah2 card careful moment; do job "layar-$p" bash tests/ui.sh "$B/sim" $p 0 "$SHOTS"; done
+for p in sel privasi sumber resume silent shots power nirkabel disc share usb info layar net polos latar tidur play silang warna cari volume telinga lanjut tambahan kunci lyrics eq browse pembuka tunggu baterai rim shareweb isi mati usai diam malam tangan kabel bantal tentang tentang2 serah serah2 jam baru sering huruf huruf2 huruf3 card careful moment; do job "layar-$p" bash tests/ui.sh "$B/sim" $p 0 "$SHOTS"; done
 for p in utama buta mati tolak bandel lagi; do job "$p" bash tests/ui.sh "$B/test_main" $p; done
 for p in rusak baca jejak; do job "gambar-$p" "$B/test_cover" tests/gambar $p; done
 for p in jeda gapless clocks bluetooth sigap halus usb lain sleep charge basic storm units tune bad; do job "pemutar-$p" "$B/test_player" $p; done

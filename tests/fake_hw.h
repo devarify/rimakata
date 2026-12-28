@@ -22,6 +22,8 @@ typedef struct {
     void (*on_light)(void); /* called when the light comes up, before anything else can be drawn */
     atomic_int card_ms;     /* how long the card takes until what was written is really on it */
     atomic_int crash_ms;    /* the same for the last words of a crash */
+    int put_in_place;       /* files that took the place of another one on the card, or were new there */
+    void (*on_folder)(void); /* called before a folder is opened to be read */
     int card_fails;         /* the card is gone when the entry of a new file is to be written (1), or only after that (2) */
     int key_code, key_value;
     long long frames;     /* played so far */

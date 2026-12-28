@@ -7,7 +7,7 @@ Dokumen lain: [rancangan](rancangan.md) (aturan perilaku dan susunan kode), [pan
 **Keadaan saat ditulis (28 Desember 2026):**
 - **1.1.0** membuat Disc memulai ulang pada pembukaan pertama. Versi ini tidak boleh dipakai.
 - **Sudah terbukti di Disc:** memasang dan membuka, memutar lagu, Wi-Fi dan lirik (1.0.1), headphone Bluetooth (1.1.3), USB Audio ke AkLIAM PD6 (sejak 1.1.4), halaman volume (1.1.7), pengisian baterai, **Isi baterai**, dan pencarian (1.2.0), lagu tanpa jeda (1.2.1), Bluetooth yang cepat, kunci layar, pengisian di Pure Music (1.3.0), pindah lagu lewat Bluetooth tanpa senyap (1.4.0), serta pembukaan dan penyalaan Bluetooth yang lebih cepat, 192 kHz dan volume yang seketika lewat USB, dan kapasitas baterai (1.5.0).
-- **1.4.0** mengubah volume menjadi per satu angka, menambah pilihan layar, latar lirik, kesehatan baterai, lirik tanpa waktu, dan sumber lirik cadangan, serta mengganti layar kunci. **1.4.1** memperbaiki pencarian lirik. **1.5.0** menambah logo saat dibuka, mempercepat pembukaan dan penyalaan Bluetooth, dan membuat tombol daya hanya menampilkan layar kunci. **1.5.1** mematikan Disc setelah timer tidur dan setelah lama tidak dipakai, dan menghapus tunggu belasan detik saat pindah lagu selagi lirik dicari. **1.6.0** menambah halaman Tentang dan pembaruan langsung dari Disc. 1.5.0 berjalan 81 menit di Disc; yang baru di 1.5.1 dan 1.6.0 **belum dipastikan** di sana. Yang baru diuji dengan tiruan tercantum di [bagian 6](#6-yang-belum-diketahui-dan-langkah-berikutnya).
+- **1.4.0** mengubah volume menjadi per satu angka, menambah pilihan layar, latar lirik, kesehatan baterai, lirik tanpa waktu, dan sumber lirik cadangan, serta mengganti layar kunci. **1.4.1** memperbaiki pencarian lirik. **1.5.0** menambah logo saat dibuka, mempercepat pembukaan dan penyalaan Bluetooth, dan membuat tombol daya hanya menampilkan layar kunci. **1.5.1** mematikan Disc setelah timer tidur dan setelah lama tidak dipakai, dan menghapus tunggu belasan detik saat pindah lagu selagi lirik dicari. **1.6.0** menambah halaman Tentang dan pembaruan langsung dari Disc. **1.6.1** menambah jam di layar kunci, dua playlist yang terisi sendiri, dan ukuran huruf lirik, serta mengamankan penyimpanan playlist. 1.5.0 berjalan 81 menit di Disc; yang baru di 1.5.1, 1.6.0, dan 1.6.1 **belum dipastikan** di sana. Yang baru diuji dengan tiruan tercantum di [bagian 6](#6-yang-belum-diketahui-dan-langkah-berikutnya).
 
 ## 1. Tujuan, batas, dan keputusan
 
@@ -259,7 +259,7 @@ Dengan program tiruan yang meniru waktu tunggu BlueZ, skrip lama butuh 26,5 deti
 | Keputusan | Alasan |
 |---|---|
 | Hanya sentuhan yang mengunci, tombol daya tidak | Yang ingin memakai Disc cukup menekan satu tombol; kain di saku tidak bisa menekannya semudah menyentuh layar. **Dibalik di 1.5.0** atas permintaan pengguna |
-| Layar kunci tidak menampilkan jam | Zona waktu Disc belum diketahui; jam yang salah lebih buruk daripada tidak ada |
+| Layar kunci tidak menampilkan jam | Zona waktu Disc belum diketahui; jam yang salah lebih buruk daripada tidak ada. **Ada sejak 1.6.1**, setelah ditemukan cara mengetahui jam yang benar |
 | Lama layar menyala dari Disc belum diikuti | Dari angka `LIGTH_ON_TIME` baru dua yang diketahui artinya: 3 = 2 menit, 7 = tidak pernah |
 | Mati otomatis (`POWER_SAVE`) belum ditiru | Player bawaan yang menjalankannya ikut berhenti. Mematikan Disc dari aplikasi belum pernah dicoba, dan kartu bisa rusak bila daya putus sebelum datanya selesai ditulis. **Diikuti sejak 1.5.1**, dengan cara dari contoh resmi FiiO |
 
@@ -275,7 +275,7 @@ Pemicunya permintaan pengguna: lama layar menyala dan layar kunci bisa dipilih, 
 | `locked: a touch woke the screen`, tiga kali | Kunci layar bekerja |
 | Baterai 6% menjadi 18% dengan 1,36 A, 33 sampai 39,5 °C | Pengisian di Pure Music bekerja. Arus dan persennya cocok dengan baterai sekitar 1.450 mAh, sama dengan baterai baru |
 | Satu kode 266 atau 267 tiap setengah detik saat tombol volume ditekan cepat | Driver menggabungkan dua tekanan menjadi satu kejadian, jadi separuhnya hilang |
-| Jam Disc menunjukkan 1 Maret 2020 | Layar kunci tetap tanpa jam |
+| Jam Disc menunjukkan 1 Maret 2020 | Layar kunci tetap tanpa jam (sampai 1.6.1) |
 
 | Sebab | Perbaikan |
 |---|---|
@@ -479,6 +479,52 @@ Pengguna meminta halaman tentang aplikasi, cek versi, dan pembaruan dari GitHub 
 - **File baru** boleh ditambah: yang ada di daftar diunduh semua. File yang dihapus dari rilis tetap tertinggal di kartu.
 - Baris yang diawali `#` di daftar dilewati oleh 1.6.0, untuk hal yang baru dikenal versi sesudahnya.
 
+### 1.6.1
+Pengguna ingin mencoba pembaruan dari Disc, jadi perlu versi yang lebih baru dari 1.6.0. Isinya diambil dari daftar ide yang belum dikerjakan: jam di layar kunci, playlist yang terisi sendiri, dan ukuran huruf lirik, ditambah penulisan playlist yang aman, yang masih menjadi risiko sejak 1.6.0.
+
+| Keputusan | Alasan |
+|---|---|
+| Jam dibaca dari baris `Date` di jawaban server lirik dan GitHub | Jam Disc bisa kembali ke tahun 2020 begitu dinyalakan. Bertanya ke server waktu (NTP) berarti menghubungi pihak baru tanpa diminta, dan jawabannya tidak bisa dibuktikan. Server yang memang sudah dihubungi menyebutkan jamnya, dan sertifikatnya sudah diperiksa |
+| Jam Disc tidak diubah | Itu milik firmware, dan jam yang meloncat selagi musik berjalan bisa mengganggu program lain |
+| Tidak ada jam sebelum Wi-Fi dipakai sekali | Tempat yang kosong lebih baik daripada jam yang salah. Menyalakan Wi-Fi demi jam melanggar janji di halaman privasi |
+| Jam di kiri piringan sampul, menit di kanannya | Dibandingkan dengan jam di atas sampul memakai tiruan gambarnya. Di atas, jamnya harus kecil atau sampulnya mengecil; di samping, tempatnya memang kosong |
+| Dua daftar otomatis ada di halaman Playlist, bukan di beranda | Beranda sudah penuh dengan enam petak yang mudah diketuk |
+| "Baru ditambahkan" memakai waktu file ditulis ke kartu, dan lagu yang belum dikenal lebih baru dari semua yang sudah dikenal | Sebagian komputer menyalin juga tanggal lama filenya. Tanpa aturan kedua, album yang baru disalin bisa muncul di tengah |
+| Daftar koleksi tetap bisa dibaca 1.6.0 | Yang kembali ke versi lama tidak perlu menunggu semua lagunya dibaca ulang |
+| Sebuah lagu dihitung setelah setengahnya terdengar, paling lama empat menit | Yang dilewati belum tentu disukai |
+| Semua hitungan dibagi dua setiap 1.000 kali dengar | Selera berubah. Sekaligus membatasi ukurannya |
+| Hitungan disimpan tanpa nama lagu | Yang tidak perlu ditulis tidak ditulis |
+| Mengetuk lagu yang sedang berjalan di "Sering diputar" tidak mengubah antreannya, walaupun urutan di halamannya sudah lain | Yang mengetuknya ingin kembali ke pemutar |
+| Menyimpan suka dan playlist menunggu sampai kartunya benar-benar menyimpannya | Di kartu yang lambat ketukannya bisa terasa sedikit lebih lama, tetapi isinya tidak pernah tinggal separuh |
+| Tiga ukuran, dan baris yang tidak muat memakai ukuran di bawahnya | Kalimat yang harus digulir atau kata yang terpotong lebih mengganggu daripada huruf yang lebih kecil |
+
+**Ditemukan sambil mengerjakannya:**
+
+| Temuan | Perbaikan |
+|---|---|
+| Kata yang lebih lebar dari layar menimpa baris di bawahnya. Sudah ada sejak 1.0; terlihat begitu hurufnya besar | Kata seperti itu diteruskan di baris berikutnya, di antara dua huruf |
+| Lirik yang tingginya lebih dari 32.000 piksel (sekitar 400 baris dua-dua) bertumpuk di akhir, karena batas lama untuk koordinat 16 bit | Batasnya dihapus; koordinat LVGL di Disc memang 32 bit |
+| "Sering diputar" berubah urutan selagi halamannya terbuka, jadi yang diputar bisa berbeda dari yang diketuk | Yang masuk ke antrean adalah lagu-lagu yang tampil di halaman itu |
+| `api.github.com` menyebut jam sampai semenit di belakang, karena jawabannya disimpan sebentar | Jam yang sudah diketahui tidak mundur untuk selisih di bawah dua menit |
+
+**Ditemukan oleh dua peninjau sebelum dirilis.** Masing-masing membaca separuh perubahannya dan membuktikan temuannya dengan program sendiri. Tiap perbaikan dimulai dari pengujian yang gagal:
+
+| Temuan | Perbaikan |
+|---|---|
+| Lagu yang dipindah ke folder lain membawa tag dari daftar lama. Lagu tanpa tag album jadi tetap terdaftar dengan nama folder lamanya; di 1.6.0 tidak begitu | Hanya waktunya yang dibawa, tag-nya dibaca lagi |
+| Dengan kartu TF yang lain, semua lagunya dianggap lebih baru dari lagu di kartu pertama, jadi "Baru ditambahkan" berubah menjadi urutan album | Aturan "yang belum dikenal lebih baru" hanya dipakai bila paling sedikit separuh lagu yang dikenal masih ada |
+| Satu lagu yang ditambahkan ke album yang terakhir masuk mengangkat seluruh albumnya ke puncak | Waktu yang diberikan padanya berjarak lebih dari satu jam |
+| Mengganti huruf besar dan kecil di nama folder membuat semua lagunya baru | Namanya dibandingkan seperti di kartu, yang tidak membedakannya |
+| Kartu yang dilepas di tengah pembacaan menyisakan koleksi yang separuh, dan waktu lagu lainnya hilang | Folder musiknya dibandingkan sebelum dan sesudah dibaca. Kalau bukan lagi folder yang sama, hasilnya dibuang |
+| Setelah dibuka lagi, "Sering diputar" mengulang lagu yang baru saja didengar | Antreannya mengingat kapan ia dibuat, dan yang terdengar sesudah itu ditaruh di depan |
+| Lagu yang lebih panjang dari delapan menit dihitung sekali lagi setiap kali aplikasinya dibuka di tengahnya | Yang sudah lewat batasnya saat aplikasi ditutup dianggap sudah dihitung |
+| Lirik yang ditulis dalam satu baris panjang meloncat sampai 48 kata saat ukuran hurufnya diganti | Yang diingat adalah bagian yang sedang dibaca, bukan baris berikutnya |
+| Di ukuran Normal, satu dari seratus baris terlipat lain dari 1.6.0 | Hanya kata yang lebih lebar dari halamannya yang dipotong. Dibandingkan pada 8.791 baris: tidak ada yang beda |
+| Baris panjang tanpa satu spasi pun butuh belasan kali lebih lama | Tiap huruf diukur sekali saja |
+| Baris lirik Mandarin bisa dimulai dengan `，` atau `！`. Sudah ada di 1.6.0 | Tanda penutup tetap bersama huruf di depannya |
+| "Lyrics background" terpotong di menu lirik berbahasa Inggris. Sudah ada di 1.6.0 | Di menu itu cukup "Background" |
+| Tidak ada pengujian yang tahu kalau isi playlist diberi nama sebelum benar-benar ada di kartu | Kartu tiruannya sekarang menolak file seperti itu |
+
 ## 3. Yang dipelajari tentang Disc
 
 **Pasti** berarti terlihat langsung di Disc atau tertulis di SDK. **Kuat** berarti beberapa petunjuk sejalan, tetapi belum dibuktikan langsung.
@@ -543,7 +589,7 @@ Driver sendiri yang membedakan ketiga gerakan. Karena itu `ui_key` hanya memakai
 | Sesaat setelah port dibalik menjadi penerima, sisa 5 V dari Disc sendiri masih terbaca (1771); sedetik kemudian hilang (47). | `jejak.txt` 1.2.0 | Pasti |
 | `current_now` dalam µA dan negatif saat baterai dipakai: −136000 dengan layar menyala, sekitar 800 dengan pengisi daya terpasang tetapi pengisian belum dinyalakan. | `jejak.txt` 1.2.0 | Kuat |
 | Pengukur baterai (`cw221X-bat`) memberi `capacity`, `current_now`, `voltage_now`, dan `temp`, tetapi tidak memberi kapasitas dalam mAh. `status` kosong, jadi tidak ada kata "Charging". | `laporan.txt` 1.3.0 | Pasti |
-| Jam Disc tidak bisa dipercaya: 1 Maret 2020 pada hari kartunya dibaca (28 Desember 2026). Zona waktunya benar. | `laporan.txt` 1.3.0 | Pasti |
+| Jam Disc tidak bisa dipercaya: 1 Maret 2020 pada hari kartunya dibaca (28 Desember 2026). Zona waktunya benar. Sejak 1.6.1 Rimakata membaca jamnya dari jawaban server, tanpa mengubah jam Disc. | `laporan.txt` 1.3.0 | Pasti |
 | `CHARGE_PROTECT` di tabel `SYSCONFIG`: 1 berarti pengisian berhenti di 80%. | Catatan komunitas; 1 terlihat di Disc | Kuat |
 | BlueZ 5.54: `bluetoothctl --timeout N` selalu menunggu N detik penuh. | Kode BlueZ 5.54 dan `jejak.txt` 1.1.3 sampai 1.2.0 | Pasti |
 | `/tmp` adalah tmpfs yang kosong setiap kali Disc dinyalakan. | Catatan snowsky-disc-qemu | Kuat |
@@ -606,6 +652,8 @@ bash tests/mips.sh ~/rimakata-dev/sdk dist/apps/rimakata/rimakata \
 | MIPS | `tests/mips.sh` | Biner cocok dengan firmware, semua simbol ada, dan inti serta pemutar berjalan sebagai kode MIPS di qemu |
 
 Basis data Disc dibuat oleh `tests/make_stock.py`; `tests/alat/sqlite3` menggantikan perintah `sqlite3` firmware.
+
+**Hasil 1.6.1:** 12.100 pemeriksaan di PC dalam 86 bagian (jumlahnya sedikit berubah karena ketukan acak), dan 9.251 sebagai kode MIPS: inti, pemutar termasuk Bluetooth, sampul, jejak, dan dua puluh bagian layar. Semuanya lulus. ThreadSanitizer, selain `on_crash` di bawah ini, hanya menunjuk kode uji. Lipatan 8.791 baris lirik di ukuran Normal sama dengan 1.6.0. Paketnya identik saat dibangun ulang dari salinan bersih. Program 1.6.0 yang sudah dirilis juga mengambil versi ini dan membukanya sendiri di layar tiruan. Musik yang sedang diputar oleh 1.6.0 (album, suka, playlist, genre, artis) dilanjutkan oleh 1.6.1 di lagu, posisi, dan antrean yang sama; hanya urutan acak yang dibuat baru, seperti setiap kali aplikasinya dibuka.
 
 **Hasil 1.6.0:** 10.481 pemeriksaan di PC dalam 80 bagian (jumlahnya sedikit berubah karena ketukan acak), dan 7.683 sebagai kode MIPS: inti, pemutar termasuk Bluetooth, sampul, jejak, dan empat belas bagian layar. Semuanya lulus. ThreadSanitizer, selain `on_crash` di bawah ini, hanya menunjuk kode uji. Paketnya identik saat dibangun ulang dari salinan bersih. Kode jaringannya juga dijalankan terhadap GitHub yang sesungguhnya, dengan file milik proyek lain: file 4,2 MB datang utuh dari kedua alamat.
 
@@ -688,7 +736,7 @@ File ini ada di `apps/rimakata/` pada kartu TF. Rimakata menulisnya sendiri saat
 - **Lanjut otomatis dan timer tidur.** Lagu tanpa jeda sudah terbukti: 12 kali di `jejak.txt` 1.2.1 lewat AkLIAM PD6 (29 sampai 45 ms), dan sekali di 1.3.0 lewat Bluetooth (43 ms).
 - **Mematikan Disc** setelah timer tidur dan setelah lama tidak dipakai (1.5.1), termasuk apakah layarnya tetap gelap sampai mati.
 - **Pengisian baterai**: ikon 1.2.1, penundaan karena suhu, dan apakah DAC kembali terbaca setelah **Isi baterai**.
-- **Playlist yang baru diubah.** Penggantian filenya belum memakai urutan yang aman untuk FAT seperti pembaruan 1.6.0. Kalau daya putus dalam semenit setelah playlist diubah, playlist itu bisa rusak. Belum pernah terjadi; perbaikannya untuk versi berikutnya.
+- **Yang baru di 1.6.1:** jam di layar kunci, Baru ditambahkan, Sering diputar, dan ukuran lirik. Yang paling belum pasti: waktu yang diberikan kartu exFAT untuk file baru, dan apakah zona waktunya masih terbaca.
 - **Memperbarui dari Disc** (1.6.0): tanda tangan dan penggantian file di kartu sungguhan, dan apakah firmware menganggap aplikasinya tetap berjalan setelah `execv`. Kode jaringannya sudah dicoba ke kedua alamat GitHub dengan file publik lain, termasuk satu yang 4,2 MB.
 - **Pindah lagu selagi lirik dicari** (1.5.1): harus secepat biasanya.
 - **Bluetooth**: menyambung ulang setelah putus, dan senyap setelah jeda pendek. Ketepatan liriknya belum diukur.
@@ -702,13 +750,15 @@ File ini ada di `apps/rimakata/` pada kartu TF. Rimakata menulisnya sendiri saat
 - Perilaku di mode selain Pure Music.
 - Pemakaian baterai dibanding player bawaan. Belum pernah diukur.
 
-**Langkah berikutnya:** pasang 1.6.0, lalu coba berurutan:
-1. **Pasang timer tidur 15 menit, lalu biarkan.** Enam belas menit kemudian Disc harus mati: tekanan pendek pada tombol daya tidak menyalakan layar. Baris terakhir di `jejak.txt` sebelum `closed` harus `the sleep timer is over, and not used for 60 s: the Disc is switched off`. Kalau Disc tetap menyala, `jejak-menyala.txt` memuat alasannya.
-2. **Putar lagu yang liriknya belum ada, buka layar lirik, lalu langsung pindah lagu beberapa kali.** Suaranya harus menyusul seketika. `opened in … ms` di `jejak.txt` seharusnya di bawah 150, juga di antara `wifi: on` dan `wifi: off`.
-3. **Jeda sebentar lewat Bluetooth, lalu lanjutkan.** `sound: ran dry for 18.. ms` seharusnya tidak muncul lagi setelah mulai yang pertama, selama sample rate lagunya sama.
-4. **Matikan headphone 10 detik, lalu nyalakan lagi.** `the system shows the link` berarti kernel menunjukkan sambungannya; `the link is gone` lalu `connect by itself` berarti menyambung ulang bekerja.
-5. **Colok dan cabut pengisi daya di beranda** untuk melihat apakah petirnya muncul dan hilang seketika.
-6. **Setelah versi sesudah 1.6.0 terbit, perbarui dari Disc** selagi lagu berjalan. Di `jejak.txt` harus ada `update: … is there`, `update: … is on the card`, dan `update: opening the new version`; pembukaan berikutnya mencatat `started by the version before`. Lihat juga apakah player bawaan sempat tampil di antaranya.
-7. **Buka lirik lagu yang tidak ada di LRCLIB**, lalu nyalakan **Sumber cadangan** dan coba lagi. `lyrics from api.lrcmux.dev: … after … ms` di `laporan.txt` menunjukkan jawabannya.
+**Langkah berikutnya:** dengan 1.6.0 di Disc, coba berurutan:
+1. **Putar sebuah lagu, lalu perbarui ke 1.6.1** lewat **Pengaturan → Tentang Rimakata → Cek pembaruan**. Di `jejak.txt` harus ada `update: … is there`, `update: … is on the card`, dan `update: opening the new version`; pembukaan berikutnya mencatat `started by the version before`. Lihat juga apakah player bawaan sempat tampil di antaranya.
+2. **Ketuk Cek pembaruan sekali lagi** sampai tertulis "Ini versi terbaru", lalu matikan dan nyalakan layar. Layar kunci harus menampilkan jam yang benar; sebelum itu tempatnya kosong, karena jawaban yang pertama masih diterima 1.6.0. Bandingkan dengan jam lain, juga setelah satu dua jam.
+3. **Pasang timer tidur 15 menit, lalu biarkan.** Enam belas menit kemudian Disc harus mati: tekanan pendek pada tombol daya tidak menyalakan layar. Baris terakhir di `jejak.txt` sebelum `closed` harus `the sleep timer is over, and not used for 60 s: the Disc is switched off`. Kalau Disc tetap menyala, `jejak-menyala.txt` memuat alasannya.
+4. **Putar lagu yang liriknya belum ada, buka layar lirik, lalu langsung pindah lagu beberapa kali.** Suaranya harus menyusul seketika. `opened in … ms` di `jejak.txt` seharusnya di bawah 150, juga di antara `wifi: on` dan `wifi: off`.
+5. **Jeda sebentar lewat Bluetooth, lalu lanjutkan.** `sound: ran dry for 18.. ms` seharusnya tidak muncul lagi setelah mulai yang pertama, selama sample rate lagunya sama.
+6. **Matikan headphone 10 detik, lalu nyalakan lagi.** `the system shows the link` berarti kernel menunjukkan sambungannya; `the link is gone` lalu `connect by itself` berarti menyambung ulang bekerja.
+7. **Colok dan cabut pengisi daya di beranda** untuk melihat apakah petirnya muncul dan hilang seketika.
+8. **Salin sebuah album baru ke kartu,** lalu lihat apakah ia di puncak **Baru ditambahkan**, dalam urutannya sendiri.
+9. **Buka lirik lagu yang tidak ada di LRCLIB**, lalu nyalakan **Sumber cadangan** dan coba lagi. `lyrics from api.lrcmux.dev: … after … ms` di `laporan.txt` menunjukkan jawabannya.
 
 Setelah itu coba setiap butir di atas, lalu simpan laporan dari **Pengaturan → Cek perangkat**. Laporan itu memuat susunan tabel, preset equalizer yang terbaca, dan program Bluetooth yang tersedia. Setiap perbedaan dengan tiruan dijadikan aturan baru di pengujian.

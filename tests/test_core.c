@@ -5,15 +5,19 @@
 #include <sys/stat.h>
 #include <signal.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "cell.h"
 #include "check.h"
+#include "clock.h"
 #include "eq.h"
+#include "fake_hw.h"
 #include "fake_song.h"
 #include "library.h"
 #include "lists.h"
 #include "lrc.h"
+#include "plays.h"
 #include "queue.h"
 #include "search.h"
 #include "stock.h"
@@ -359,7 +363,8 @@ static void test_lists(const char *root)
     int mine = lists_find("Punyaku"), theirs = lists_find("Jalan");
     CHECK(lists_count() == 2 && mine >= 0 && theirs >= 0 && lists_from_disc(theirs) && !lists_from_disc(mine) && lists_size(mine) == 2 && lists_size(theirs) == 1);
     CHECK(!lists_add(mine, one) && !lists_delete(mine) && !lists_add(theirs, one) && !lists_delete(theirs) && !lists_remove(theirs, l, 0));
-    CHECK(likes_toggle(one) && !likes_toggle(two) && likes_has(one) && !likes_has(two));
+    int before = hw.put_in_place; CHECK(likes_toggle(one) && hw.put_in_place == before + 1 && fake_card_settled()); CHECK(!likes_toggle(two) && hw.put_in_place == before + 2 && fake_card_settled() && likes_has(one) && !likes_has(two)); /* on the card before the next song begins, and whole at every moment */
+    for (int i = 1; i <= 2; ++i) { hw.card_fails = i; CHECK(!likes_toggle(two) && !likes_has(two), "%d", i); hw.card_fails = 0; fake_card_settled(); } CHECK(likes_toggle(one) == false && likes_toggle(one) == true && fake_card_settled());
     lists_refresh(l); CHECK(!likes_has(two)); lists_free();
     lists_init(f, m, disc, seen); lists_refresh(l); CHECK(likes_has(one) && !likes_has(two)); /* unliked here: it doesn't come back */
     int a = lists_create(" Pagi/Sore: ?. "); CHECK(a >= 0 && !strchr(lists_name(a), '/') && lists_ours(a), "'%s'", lists_name(a));
@@ -367,6 +372,8 @@ static void test_lists(const char *root)
     CHECK(b >= 0 && c >= 0 && d >= 0 && e >= 0 && lists_count() == 7);
     a = lists_find("Playlist 1"); CHECK(a >= 0 && lists_add(a, one) && lists_add(a, two) && lists_add(a, one)); k = lists_tracks(a, l, &n); CHECK(n == 3 && k[0] == 0 && k[1] == 1 && k[2] == 0); free(k);
     CHECK(lists_remove(a, l, 0) && !lists_remove(a, l, 5) && !lists_remove(a, l, -1)); k = lists_tracks(a, l, &n); CHECK(n == 2 && k[0] == 1); free(k);
+    CHECK(fake_card_settled()); before = hw.put_in_place; CHECK(lists_add(a, one) && hw.put_in_place == before + 1 && fake_card_settled() && lists_remove(a, l, 2) && hw.put_in_place == before + 2 && fake_card_settled());
+    { char c[600]; snprintf(c, sizeof(c), "ls '%s' | grep -qE 'baru|tmp'", f); CHECK(system(c) != 0, "ada sisa di folder playlist"); }
     lists_free(); lists_init(f, m, disc, seen); lists_refresh(l); a = lists_find("Playlist 1"); CHECK(lists_size(a) == 2 && lists_delete(a) && lists_find("Playlist 1") < 0 && lists_count() == 6);
     CHECK(!lists_tracks(-1, l, &n) && !lists_tracks(99, l, &n) && !lists_delete(99) && lists_create("x") >= 0);
     lists_free();
@@ -532,6 +539,141 @@ static void test_library(const char *root)
     library_free(k);
 }
 
+/* An index as this and the version before wrote it: one song in each row, named "album/title", and when it came onto the card. */
+static library *library_of(const char *root, const char *const *songs, const long long *added, int count)
+{
+    char p[400], *t = NULL; size_t n = 0; snprintf(p, sizeof(p), "%s/indeks-uji", root); FILE *f = open_memstream(&t, &n); fprintf(f, "rimakata-index 4\n");
+    for (int i = 0; i < count; ++i) {
+        const char *slash = strchr(songs[i], '/'); fprintf(f, "/m/%s.flac\t10\t20\t1\t%d\t200000\t%s\tX\t%.*s\tX\tPop", songs[i], atoi(slash + 1), slash + 1, (int)(slash - songs[i]), songs[i]);
+        if (added) fprintf(f, "\t%lld", added[i]);
+        fputc('\n', f);
+    }
+    fclose(f); if (!write_file(p, t, n)) exit(2); free(t); return library_load(p);
+}
+static const char *newest_of(const library *l, int most)
+{
+    static char out[600]; out[0] = '\0'; int n = -1, *t = library_newest(l, most, &n); size_t used = 0;
+    for (int i = 0; t && i < n; ++i) used += (size_t)snprintf(out + used, sizeof(out) - used, "%s%s", i ? " " : "", l->tracks[t[i]].title);
+    free(t); return n < 0 || n > most ? "salah hitung" : out;
+}
+
+static char music_folder[300]; static int folders_until;
+static void pull_out(void) { if (--folders_until) return; char away[330]; snprintf(away, sizeof(away), "%s-lepas", music_folder); CHECK(rename(music_folder, away) == 0 && mkdir(music_folder, 0700) == 0); }
+
+/* What came onto the card last comes first, but an album stays an album: its songs in their own order. */
+static void test_newest(const char *root)
+{
+    enum { DAY = 86400, HOUR = 3600 }; const long long t = 1790000000;
+    static const char *const songs[] = {"Biru/1a", "Biru/2b", "Biru/3c", "Abu/1d", "Abu/2e", "Cokelat/1f"};
+    long long added[] = {t + 20, t + 10, t + 30, t + DAY, t + DAY + 9, t - DAY}; library *l = library_of(root, songs, added, 6);
+    CHECK(l && l->track_count == 6 && l->tracks[l->albums[1].first].added == t + 20); CHECK(!strcmp(newest_of(l, 100), "1d 2e 1a 2b 3c 1f"), "%s", newest_of(l, 100));
+    CHECK(!strcmp(newest_of(l, 3), "1d 2e 1a"), "%s", newest_of(l, 3)); CHECK(!strcmp(newest_of(l, 0), "")); library_free(l);
+    /* One song that was added to an old album later: that one is new, the album isn't. Albums that came one after the other: the last one first. */
+    long long later[] = {t, t + 1, t + 2 * DAY, t + 5, t + 6, t + 60}; l = library_of(root, songs, later, 6); CHECK(!strcmp(newest_of(l, 100), "3c 1f 1d 2e 1a 2b"), "%s", newest_of(l, 100)); library_free(l);
+    /* A slow card takes its time for a big album, all at the same second is fine too, and so is a date that nobody can mean. */
+    long long slow[] = {t, t + HOUR - 1, t + 2 * HOUR - 2, t + 7, t + 7, t + 7}; l = library_of(root, songs, slow, 6); CHECK(!strcmp(newest_of(l, 100), "1a 2b 3c 1d 2e 1f"), "%s", newest_of(l, 100)); library_free(l);
+    long long odd[] = {-5, 0, 9000000000000000000LL, 0, 0, -9000000000000000000LL}; l = library_of(root, songs, odd, 6); CHECK(l != NULL && strlen(newest_of(l, 100)) == 17, "%s", newest_of(l, 100)); library_free(l);
+    int n = 9, *none = library_newest(NULL, 100, &n); CHECK(n == 0); free(none);
+
+    /* The version before didn't write down when a song came. What it knew is kept, and the date is taken from the card at the next look. */
+    char m[300], p[400], index[400]; snprintf(m, sizeof(m), "%s/baru", root); snprintf(p, sizeof(p), "%s/Lama", m); make_dirs(p); snprintf(index, sizeof(index), "%s/indeks-lama", root); atomic_bool stop = false;
+    put(m, "Lama/01 satu.flac", "FAKE\nms=9000\ntitle=Satu\nalbum=Lama\ntrack=1\n"); put(m, "Lama/02 dua.flac", "FAKE\nms=9000\ntitle=Dua\nalbum=Lama\ntrack=2\n");
+    library *a = library_scan(m, NULL, NULL, &stop); struct stat s; CHECK(a && a->track_count == 2 && stat(a->tracks[0].path, &s) == 0 && a->tracks[0].added == s.st_ctime && s.st_ctime > 1600000000);
+    char old[1500]; int used = snprintf(old, sizeof(old), "rimakata-index 4\n"); for (int i = 0; i < 2; ++i) used += snprintf(old + used, sizeof(old) - used, "%s\t%lld\t%lld\t1\t%d\t9000\tDari indeks %d\t\tLama\t\t\n", a->tracks[i].path, (long long)a->tracks[i].size, (long long)a->tracks[i].mtime, i + 1, i);
+    write_file(index, old, strlen(old)); library *b = library_load(index); CHECK(b && b->track_count == 2 && b->tracks[0].added == 0); library *c = library_scan(m, b, NULL, &stop);
+    CHECK(c && c->track_count == 2 && !strcmp(c->tracks[0].title, "Dari indeks 0") && c->tracks[0].added == s.st_ctime, "%s", c ? c->tracks[0].title : "-"); /* not read again */
+    CHECK(library_save(c, index)); library_free(b); b = library_load(index); CHECK(b && b->tracks[1].added == c->tracks[1].added && b->tracks[1].added); library_free(c);
+    { char *kept = read_file(index, 5000, NULL); CHECK(kept && !strncmp(kept, old, strlen("rimakata-index 4\n")) && strstr(kept, "\tDari indeks 0\t\tLama\t\t\t1"), "%s", kept ? kept : "-"); free(kept); } /* whoever goes back to 1.6.0 doesn't wait for all songs to be read again */
+    /* A Mac takes the old date of a file along to the card. What wasn't there the last time is still newer than all that was, */
+    for (int i = 0; i < 2; ++i) b->tracks[i].added = s.st_ctime + 5 * DAY; put(m, "Lama/00 tiga.flac", "FAKE\nms=9000\ntitle=Tiga\nalbum=Tamu\ntrack=1\n");
+    c = library_scan(m, b, NULL, &stop); int k = -1; for (int i = 0; c && i < c->track_count; ++i) if (!strcmp(c->tracks[i].title, "Tiga")) k = i; CHECK(c && c->track_count == 3 && k >= 0 && c->tracks[k].added > s.st_ctime + 5 * DAY && !strncmp(newest_of(c, 9), "Tiga ", 5), "%s", c ? newest_of(c, 9) : "-");
+    CHECK(c && c->tracks[(k + 1) % 3].added == s.st_ctime + 5 * DAY && c->tracks[(k + 2) % 3].added == s.st_ctime + 5 * DAY); /* the others keep theirs */
+    /* but a song that only went to another folder isn't new. Without tags its album has the name of the folder, and that is another one now. */
+    put(m, "Lama/05 polos.flac", "FAKE\nms=9000\n"); library_free(c); c = library_scan(m, b, NULL, &stop); for (int i = 0; c && i < c->track_count; ++i) c->tracks[i].added = s.st_ctime + 5 * DAY;
+    char from[500], to[500]; snprintf(from, sizeof(from), "%s/Lama/02 dua.flac", m); snprintf(to, sizeof(to), "%s/Pindah", m); make_dirs(to); snprintf(to, sizeof(to), "%s/Pindah/02 dua.flac", m); CHECK(rename(from, to) == 0);
+    snprintf(from, sizeof(from), "%s/Lama/05 polos.flac", m); char plain[500]; snprintf(plain, sizeof(plain), "%s/Pindah/05 polos.flac", m); CHECK(rename(from, plain) == 0);
+    library *d = library_scan(m, c, NULL, &stop); k = library_find(d, to); CHECK(k >= 0 && d->tracks[k].added == s.st_ctime + 5 * DAY && !strcmp(d->tracks[k].title, "Dua"), "%s", k >= 0 ? d->tracks[k].title : "-");
+    k = library_find(d, plain); CHECK(k >= 0 && d->tracks[k].added == s.st_ctime + 5 * DAY && !strcmp(d->tracks[k].album, "Pindah"), "%s", k >= 0 ? d->tracks[k].album : "-");
+    /* A copy next to the first one is new: that one is still there. */
+    char copy[1100]; snprintf(copy, sizeof(copy), "mkdir -p '%s/Salinan' && cp -p '%s/Lama/01 satu.flac' '%s/Salinan/'", m, m, m); CHECK(system(copy) == 0); snprintf(to, sizeof(to), "%s/Salinan/01 satu.flac", m);
+    library *e = library_scan(m, d, NULL, &stop); k = library_find(e, to); CHECK(k >= 0 && e->tracks[k].added > s.st_ctime + 5 * DAY); library_free(a); library_free(b); library_free(c); library_free(d); library_free(e);
+
+    /* One more song for the album that came last: only that one is new, although its date is as old as theirs. */
+    snprintf(m, sizeof(m), "%s/tamu", root); snprintf(p, sizeof(p), "%s/Biru", m); make_dirs(p); put(m, "Biru/1.flac", "FAKE\nms=9000\ntitle=1a\nalbum=Biru\ntrack=1\n"); put(m, "Biru/2.flac", "FAKE\nms=9000\ntitle=2b\nalbum=Biru\ntrack=2\n");
+    a = library_scan(m, NULL, NULL, &stop); long long ahead = (long long)time(NULL) + 5 * DAY; for (int i = 0; a && i < a->track_count; ++i) a->tracks[i].added = ahead;
+    put(m, "Biru/3.flac", "FAKE\nms=9000\ntitle=3c\nalbum=Biru\ntrack=3\n"); b = library_scan(m, a, NULL, &stop); CHECK(!strcmp(newest_of(b, 9), "3c 1a 2b"), "%s", newest_of(b, 9));
+    /* A card doesn't care about capitals, and there the old name leads to the same song. So a folder or a song with other capitals isn't new either. */
+    char ways[2000]; snprintf(ways, sizeof(ways), "cd '%s' && mv Biru BIRU && ln -s BIRU Biru && mv BIRU/2.flac BIRU/2.FLAC && ln -s 2.FLAC BIRU/2.flac", m); CHECK(system(ways) == 0); long long last = 0; for (int i = 0; b && i < b->track_count; ++i) if (b->tracks[i].added > last) last = b->tracks[i].added;
+    c = library_scan(m, b, NULL, &stop); CHECK(c && c->track_count == 3 && !strcmp(newest_of(c, 9), "3c 1a 2b"), "%s", newest_of(c, 9)); for (int i = 0; c && i < c->track_count; ++i) CHECK(c->tracks[i].added <= last, "%d", i);
+    /* Another card: its songs have dates of their own, and that all of them are older than what the first one had means nothing. One song that both have doesn't make it the same card. */
+    static const char *const elsewhere[] = {"Lain/1x", "Lain/2y", "Lain/3z"}; long long far[] = {ahead, ahead, ahead}; library_free(a); a = library_of(root, elsewhere, far, 3);
+    for (int common = 0; common < 2; ++common) {
+        if (common) { char one[500]; snprintf(one, sizeof(one), "%s/BIRU/1.flac", m); free(a->tracks[0].path); a->tracks[0].path = strdup(one); }
+        library_free(b); b = library_scan(m, a, NULL, &stop); CHECK(b && b->track_count == 3); int own = 0; for (int i = 0; b && i < b->track_count; ++i) own += stat(b->tracks[i].path, &s) == 0 && b->tracks[i].added == s.st_ctime; CHECK(own == 3 - common, "%d", own);
+    }
+    /* The card is pulled out while its folders are read: a part of the songs is worse than none, for with none the app keeps what it knows. */
+    for (int i = 0; i < 6; ++i) { char name[400]; snprintf(name, sizeof(name), "%s/Map%d", m, i); make_dirs(name); snprintf(name, sizeof(name), "Map%d/1.flac", i); put(m, name, "FAKE\nms=9000\n"); }
+    snprintf(music_folder, sizeof(music_folder), "%s", m); folders_until = 5; hw.on_folder = pull_out; library_free(b); b = library_scan(m, NULL, NULL, &stop); hw.on_folder = NULL; CHECK(folders_until <= 0 && b && b->track_count == 0 && b->list_count == 0, "%d", b ? b->track_count : -1);
+    library_free(a); library_free(b); library_free(c);
+}
+
+static const char *plays_of(const library *l, int most)
+{
+    static char out[600]; out[0] = '\0'; int n = -1, *t = plays_tracks(l, most, 0, &n); size_t used = 0;
+    for (int i = 0; t && i < n; ++i) used += (size_t)snprintf(out + used, sizeof(out) - used, "%s%s", i ? " " : "", l->tracks[t[i]].title);
+    free(t); return n < 0 || n > most ? "salah hitung" : out;
+}
+
+/* How often each song was heard: the most often first, and of two alike the one that was heard last. */
+static void test_plays(const char *root)
+{
+    static const char *const songs[] = {"A/1a", "A/2b", "A/3c", "A/4d", "A/5e"}; library *l = library_of(root, songs, NULL, 5); char p[400]; snprintf(p, sizeof(p), "%s/putaran", root);
+    const char *name[5]; for (int i = 0; i < 5; ++i) name[i] = l->tracks[i].path;
+    plays_start(p); CHECK(!strcmp(plays_of(l, 50), "") && !file_exists(p));
+    plays_count(name[1]); plays_count(name[3]); plays_count(name[1]); plays_count("/m/sudah/tidak/ada.flac"); plays_count(name[0]); CHECK(!strcmp(plays_of(l, 50), "2b 1a 4d"), "%s", plays_of(l, 50)); CHECK(!strcmp(plays_of(l, 2), "2b 1a") && !strcmp(plays_of(l, 0), ""));
+    plays_stop(); CHECK(!strcmp(plays_of(l, 50), "")); plays_start(p); CHECK(!strcmp(plays_of(l, 50), "2b 1a 4d"), "%s", plays_of(l, 50)); plays_count(name[3]); CHECK(!strcmp(plays_of(l, 50), "4d 2b 1a"), "%s", plays_of(l, 50));
+    char *t = read_file(p, 10000, NULL); CHECK(t && !strstr(t, "flac")); free(t); /* no names of songs in it */ CHECK(!strcmp(plays_of(NULL, 50), ""));
+    /* What was heard a long time ago gives way: a new favourite isn't kept waiting by an old one. */
+    char row[200]; snprintf(row, sizeof(row), "%016llx 998 7\n%016llx 1 8\n", (unsigned long long)hash_text(name[4]), (unsigned long long)hash_text(name[1])); write_file(p, row, strlen(row)); plays_start(p); plays_count(name[2]); plays_count(name[3]); plays_stop(); plays_start(p);
+    CHECK(!strcmp(plays_of(l, 50), "5e 4d"), "%s", plays_of(l, 50)); /* what was heard only once is forgotten then, but never the one that was heard just now */ plays_stop();
+    plays_start("/proc/tidak/putaran"); for (int i = 0; i < 700; ++i) plays_count(name[4]); for (int i = 0; i < 520; ++i) plays_count(name[2]); CHECK(!strcmp(plays_of(l, 50), "3c 5e"), "%s", plays_of(l, 50)); plays_stop();
+    /* More songs than it wants to remember: the ones that were heard least go. */
+    for (int i = 0; i < 9; ++i) plays_count(name[4]); /* not started: nothing is counted */ plays_start("/proc/tidak/putaran"); for (int i = 0; i < 6; ++i) plays_count(name[0]); for (int i = 0; i < 2600; ++i) { char s[40]; snprintf(s, sizeof(s), "/m/%d.flac", i); plays_count(s); } CHECK(!strncmp(plays_of(l, 50), "1a", 2), "%s", plays_of(l, 50)); plays_stop();
+    /* A damaged file. */
+    static const char *const bad[] = {"", "\n\n", "zz 1 1\n", "00000000000000aa\n", "00000000000000aa -3 1\n", "00000000000000aa 99999999999999999999 1\n", "00000000000000aa 1", "\xff\xfe\x01 1 1\n"};
+    for (size_t i = 0; i < ARRAY_LEN(bad); ++i) { write_file(p, bad[i], strlen(bad[i])); plays_start(p); plays_count(name[2]); CHECK(!strcmp(plays_of(l, 50), "3c"), "%zu: %s", i, plays_of(l, 50)); plays_stop(); }
+    srand(11); for (int i = 0; i < 40; ++i) { char junk[200]; for (int q = 0; q < 200; ++q) junk[q] = "0123456789abcdef \n-x"[rand() % 20]; write_file(p, junk, 200); plays_start(p); plays_count(name[rand() % 5]); free(strdup(plays_of(l, 50))); plays_stop(); } library_free(l);
+}
+
+/* The Disc doesn't know what time it is; those who answer on the internet do. */
+extern atomic_bool test_clock_lost;
+static void test_clock(const char *root)
+{
+#define SAID "HTTP/1.1 200 OK\r\nServer: x\r\nDate: Wed, 28 Dec 2033 14:45:57 GMT\r\nContent-Length: 2\r\n"
+    const long long then = 2019393957; char p[400]; snprintf(p, sizeof(p), "%s/jam", root); setenv("TZ", "WIB-7", 1); tzset(); test_clock_lost = true; clock_start(p); CHECK(clock_now() == 0 && clock_of_day() == -1 && !file_exists(p)); /* nobody has said it yet */
+    static const char *const no[] = {"", "HTTP/1.1 200 OK\r\n", "Date: Wed, 28 Dec 2033 14:45:57 GMT\r\n", "HTTP/1.1 200 OK\r\nX-Date: Wed, 28 Dec 2033 14:45:57 GMT\r\n", "HTTP/1.1 200 OK\r\nLast-Modified: Wed, 28 Dec 2033 14:45:57 GMT\r\n", "HTTP/1.1 200 OK\r\nDate:\r\n",
+        "HTTP/1.1 200 OK\r\nDate: Wed, 28 Dec 2033\r\n", "HTTP/1.1 200 OK\r\nDate: Wed, 28 Dec 2033 14:45:57\r\n", "HTTP/1.1 200 OK\r\nDate: Wed, 28 Dec 2033 14:45:57 +0700\r\n", "HTTP/1.1 200 OK\r\nDate: Wed, 28 Dex 2033 14:45:57 GMT\r\n", "HTTP/1.1 200 OK\r\nDate: Wed, 28 Dec 2033 24:45:57 GMT\r\n",
+        "HTTP/1.1 200 OK\r\nDate: Wed, 28 Dec 2033 14:60:57 GMT\r\n", "HTTP/1.1 200 OK\r\nDate: Wed, 00 Dec 2033 14:45:57 GMT\r\n", "HTTP/1.1 200 OK\r\nDate: Wed, 32 Dec 2033 14:45:57 GMT\r\n", "HTTP/1.1 200 OK\r\nDate: Wed, -8 Dec 2033 14:45:57 GMT\r\n", "HTTP/1.1 200 OK\r\nDate: Sunday, 06-Nov-94 08:49:37 GMT\r\n",
+        "HTTP/1.1 200 OK\r\nDate: Sun, 01 Mar 2020 12:10:00 GMT\r\n", "HTTP/1.1 200 OK\r\nDate: Tue, 19 Jan 2038 03:14:08 GMT\r\n", "HTTP/1.1 200 OK\r\nDate: Fri, 31 Dec 9999 23:59:59 GMT\r\n", "HTTP/1.1 200 OK\r\nDate: Wed, 28 Dec 2033 14:45:57 GMTX\r\n", "HTTP/1.1 200 OK\r\nDate: Wed, 28 JanFebDec 2033 14:45:57 GMT\r\n"};
+    for (size_t i = 0; i < ARRAY_LEN(no); ++i) { clock_hear(no[i], clock_awake()); CHECK(clock_now() == 0, "%zu: %lld", i, (long long)clock_now()); } CHECK(!file_exists(p));
+    clock_hear(SAID, clock_awake() - 3000); long long now = clock_now(); CHECK(now >= then + 3 && now <= then + 4, "%lld", now - then); CHECK(clock_of_day() == 21 * 60 + 46, "%d", clock_of_day()); /* it took three seconds until it was read, and here it is seven hours later */
+    clock_hear(no[3], clock_awake()); clock_hear(no[16], clock_awake()); CHECK(clock_now() >= then + 3); /* and that stays */
+    /* The next one puts it right. Small letters are the same, and there may be more blanks. */
+    clock_hear("HTTP/1.1 404 Not Found\r\ndate:   Thu, 29 Dec 2033 17:00:00 GMT \r\n", clock_awake()); CHECK(clock_of_day() == 0, "%d", clock_of_day()); setenv("TZ", "UTC+3:30", 1); tzset(); CHECK(clock_of_day() == 13 * 60 + 30, "%d", clock_of_day()); setenv("TZ", "WIB-7", 1); tzset();
+    /* The app is opened again: it is still known. The Disc was switched off in between: it isn't. */
+    clock_start(p); now = clock_now(); CHECK(now >= 2019488400 && now <= 2019488402, "%lld", now); char *t = read_file(p, 1000, NULL); CHECK(t && strlen(t) > 38); if (!t) return; char *k = strchr(t, ' '); CHECK(k != NULL); if (!k) return;
+    t[3] = t[3] == 'a' ? 'b' : 'a'; write_file(p, t, strlen(t)); clock_start(p); CHECK(clock_now() == 0); t[3] = 'x'; k[1] = '\0'; write_file(p, t, strlen(t)); clock_start(p); CHECK(clock_now() == 0); free(t);
+    static const char *const junk[] = {"", "\n", "abc", "x 5\n", "00000000-0000-0000-0000-000000000000 2019393957000\n"}; for (size_t i = 0; i < ARRAY_LEN(junk); ++i) { write_file(p, junk[i], strlen(junk[i])); clock_start(p); CHECK(clock_now() == 0, "%zu", i); }
+    clock_start("/proc/tidak/jam"); clock_hear(SAID, clock_awake()); CHECK(clock_now() >= then && clock_now() <= then + 1); /* it can't be kept, but it is known */
+    srand(12); for (int i = 0; i < 20000; ++i) { char d[] = SAID; for (int q = 0; q < 3; ++q) d[(size_t)rand() % (sizeof(d) - 1)] = (char)(rand() % 255 + 1); clock_hear(d, clock_awake()); }
+    /* GitHub keeps an answer for up to a minute, and then says when that was made. So a little earlier is only a late answer; much earlier puts a wrong clock right. */
+    clock_start(p); clock_hear(SAID, clock_awake()); clock_hear("HTTP/1.1 200 OK\r\nDate: Wed, 28 Dec 2033 14:44:57 GMT\r\n", clock_awake()); CHECK(clock_now() >= then && clock_now() <= then + 1, "%lld", (long long)clock_now() - then);
+    clock_hear("HTTP/1.1 200 OK\r\nDate: Wed, 28 Dec 2033 14:46:07 GMT\r\n", clock_awake()); CHECK(clock_now() >= then + 10 && clock_now() <= then + 11, "%lld", (long long)clock_now() - then);
+    clock_hear("HTTP/1.1 200 OK\r\nDate: Wed, 28 Dec 2033 14:42:57 GMT\r\n", clock_awake()); CHECK(clock_now() >= then - 180 && clock_now() <= then - 179, "%lld", (long long)clock_now() - then);
+    /* The Disc's own clock is right after all, because its player has set it. What a server said counts more. */
+    clock_start("/proc/tidak/jam"); test_clock_lost = false; CHECK(llabs((long long)time(NULL) - (long long)clock_now()) <= 1); clock_hear(SAID, clock_awake()); CHECK(clock_now() >= then && clock_now() <= then + 1); clock_start("/proc/tidak/jam"); unsetenv("TZ"); tzset();
+}
+
 /* The gauge of a battery that holds this much, seen every five seconds while this flows. Returns how long that took. */
 static uint64_t flow(uint64_t t, int *percent, int to, double mah, long ua)
 {
@@ -608,6 +750,9 @@ int main(int argc, char **argv)
     test_tags(root, argc > 1 ? argv[1] : NULL);
     test_store(root);
     test_library(root);
+    test_newest(root);
+    test_plays(root);
+    test_clock(root);
     test_equalizer();
     test_cell();
     test_age();

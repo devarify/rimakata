@@ -108,12 +108,45 @@ lv_obj_t *filled(lv_obj_t *parent, int x, int y, int w, int h, int radius, uint3
     return o;
 }
 
-/* Greedy lines no wider than width. Returns how many. */
-static int fill_lines(char *out, size_t size, const char *in, const lv_font_t *f, int width)
+/* How much of a word fits into one row, in whole letters and at least one of them. */
+static size_t fitting(const char *word, size_t length, const lv_font_t *f, int width, int *wide)
+{
+    uint32_t at = 0, next = 0, letter = _lv_txt_encoded_next(word, &next);
+    *wide = 0;
+    while (at < length) {
+        uint32_t after = next, follower = next < length ? _lv_txt_encoded_next(word, &after) : 0;
+        int w = lv_font_get_glyph_width(f, letter, follower);
+        if (at && *wide + w > width)
+            break;
+        *wide += w;
+        at = next;
+        next = after;
+        letter = follower;
+    }
+    return at < length ? at : length;
+}
+
+/* A mark that closes what stands before it, so no row begins with it. Each of them is three bytes long. */
+static bool closing(const char *s)
+{
+    static const char marks[][4] = {"\xE3\x80\x81", "\xE3\x80\x82", "\xE3\x80\x89", "\xE3\x80\x8B", "\xE3\x80\x8D", "\xE3\x80\x8F",
+                                    "\xE3\x80\x91", "\xEF\xBC\x81", "\xEF\xBC\x89", "\xEF\xBC\x8C", "\xEF\xBC\x9A", "\xEF\xBC\x9B",
+                                    "\xEF\xBC\x9F", "\xE2\x80\xA6", "\xE2\x80\x9D"}; /* 、。〉》」』】！），：；？…” */
+    for (size_t i = 0; i < ARRAY_LEN(marks); ++i)
+        if (!strncmp(s, marks[i], 3))
+            return true;
+    return false;
+}
+
+static int broken; /* words that the last fill_lines had to break, because no row was wide enough */
+
+/* Greedy lines no wider than width, but a word may stand out of it as long as it fits on the page. Only what is wider than that
+ * is broken. Returns how many. */
+static int fill_lines(char *out, size_t size, const char *in, const lv_font_t *f, int width, int page)
 {
     size_t used = 0;
     int lines = 1, row = 0;
-    lv_point_t p;
+    broken = 0;
     while (*in && used + 2 < size) {
         /* One piece: a word, or a single letter of a script written without spaces. */
         size_t n = 0;
@@ -124,19 +157,17 @@ static int fill_lines(char *out, size_t size, const char *in, const lv_font_t *f
             ++n;
             while ((in[n] & 0xC0) == 0x80)
                 ++n;
-            /* Closing marks stay with the letter before them. */
-            while (wide && (!strncmp(in + n, "\xE3\x80\x81", 3) || !strncmp(in + n, "\xE3\x80\x82", 3) || !strncmp(in + n, "\xEF\xBC", 3)))
-                n += 3;
             if (wide)
                 break;
         }
-        char piece[256];
-        size_t k = n < sizeof(piece) ? n : sizeof(piece) - 1;
-        memcpy(piece, in, k);
-        piece[k] = '\0';
-        lv_txt_get_size(&p, piece, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-        bool space = used && out[used - 1] == ' ';
-        if (row && row + p.x > width) {
+        while (n && closing(in + n))
+            n += 3;
+        int wide;
+        size_t part = fitting(in, n, f, page, &wide);
+        bool goes_on = part < n, space = used && out[used - 1] == ' ';
+        n = part;
+        broken += goes_on;
+        if (row && row + wide > width) {
             if (space)
                 --used;
             out[used++] = '\n';
@@ -147,8 +178,14 @@ static int fill_lines(char *out, size_t size, const char *in, const lv_font_t *f
             break;
         memcpy(out + used, in, n);
         used += n;
-        row += p.x;
+        row += wide;
         in += n;
+        if (goes_on) {
+            out[used++] = '\n';
+            ++lines;
+            row = 0;
+            continue;
+        }
         if (*in == '\n') {
             out[used++] = *in++;
             ++lines;
@@ -168,22 +205,27 @@ static int fill_lines(char *out, size_t size, const char *in, const lv_font_t *f
 int fold_lines(const char *in, const lv_font_t *f, int width)
 {
     static char out[1300];
-    return fill_lines(out, sizeof(out), in, f, width);
+    return fill_lines(out, sizeof(out), in, f, width, width);
+}
+
+bool fits(const char *in, const lv_font_t *f, int width, int rows)
+{
+    return fold_lines(in, f, width) <= rows && !broken;
 }
 
 void fold(char *out, size_t size, const char *in, const lv_font_t *f, int width)
 {
-    int lines = fill_lines(out, size, in, f, width), low = width / 2, high = width;
+    int lines = fill_lines(out, size, in, f, width, width), low = width / 2, high = width;
     if (lines == 1)
         return;
     while (high - low > 4) {
         int mid = (low + high) / 2;
-        if (fill_lines(out, size, in, f, mid) > lines)
+        if (fill_lines(out, size, in, f, mid, width) > lines)
             low = mid;
         else
             high = mid;
     }
-    fill_lines(out, size, in, f, high);
+    fill_lines(out, size, in, f, high, width);
 }
 
 lv_obj_t *words(lv_obj_t *parent, int x, int y, int w, int rows, font_id f, uint32_t color, const char *s)

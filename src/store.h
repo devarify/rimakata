@@ -7,6 +7,7 @@
 #define THEME_COUNT 8
 /* Behind the lyrics: a colour of the album, its picture out of focus, black, or a dark tone of one of the themes. */
 enum { BACK_ALBUM, BACK_PICTURE, BACK_BLACK, BACK_COLOR, BACK_COUNT = BACK_COLOR + THEME_COUNT };
+#define LYRICS_SIZES 3
 #define EARS_REST 1 /* remind of a break */
 #define EARS_USB 2  /* ask before a DAC gets loud */
 
@@ -29,11 +30,13 @@ typedef struct {
     int lock_shows, lock_after;  /* seconds: how long the locked screen stays lit, and how long after it went dark it locks */
     int dark_after, lyrics_dark; /* seconds until the screen goes dark; on lyrics 0 is never */
     int lyrics_back;  /* what is behind the lyrics, one of BACK_ or BACK_COLOR + a theme */
+    int lyrics_size;  /* of their letters, 0 to LYRICS_SIZES - 1 */
     int battery_mah;  /* as measured, or 0 */
     bool carry_on;    /* songs like the last one follow when the queue is over; on at first */
     int repeat;       /* 0 off, 1 all, 2 one */
-    int source;       /* what the queue was made from, and its name */
+    int source;       /* what the queue was made from, its name, and when: a plays_now() */
     char source_name[1024];
+    int source_since;
 } saved_state;
 
 /* Folder for settings. Falls back to memory only when it can't be written. */

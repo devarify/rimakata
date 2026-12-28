@@ -118,7 +118,7 @@ static bool save(const char *file, const rows *r)
         bool near = inside && !strncmp(r->rows[i], root, base) && r->rows[i][base] == '/';
         fprintf(f, "%s%s\n", near ? up : "", near ? r->rows[i] + base + 1 : r->rows[i]);
     }
-    bool ok = fclose(f) == 0 && make_dirs(dir) && write_file(file, data, length);
+    bool ok = fclose(f) == 0 && make_dirs(dir) && write_on_card(file, data, length);
     free(data);
     return ok;
 }

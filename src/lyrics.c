@@ -10,6 +10,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "clock.h"
 #include "guard.h"
 #include "store.h"
 #include "tags.h"
@@ -247,7 +248,7 @@ static lyrics_state known_missing(const char *song, bool begins, bool *only_spar
     if (kept)
         strcpy(what, kept);
     free(kept);
-    bool lost = http_clock_lost();
+    bool lost = clock_lost();
     if (!*what || (!lost && time(NULL) - st.st_mtime >= NOT_FOUND_S))
         return LYR_WAITING;
     if (lost && begins) {

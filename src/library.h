@@ -10,6 +10,7 @@ typedef struct {
     int disc, track;
     int32_t duration_ms;
     int64_t size, mtime;
+    int64_t added; /* when it came onto the card, in seconds; 0: not known yet */
     int group;
 } track;
 
@@ -42,6 +43,8 @@ groups library_groups(const library *lib, group_kind kind);
 void groups_free(groups *g);
 /* All songs by title; caller frees. */
 int *library_by_title(const library *lib);
+/* What came onto the card last first, but an album that came as a whole stays in its own order; caller frees. */
+int *library_newest(const library *lib, int most, int *count);
 /* Orders names the way people look for them: letters before signs, case and a leading "The" don't matter. */
 int library_compare_names(const char *a, const char *b);
 /* The group letter for the quick scroll: "A" to "Z", "#", or the first letter of another script. */

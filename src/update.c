@@ -1,7 +1,6 @@
 #include "update.h"
 
 #include <dirent.h>
-#include <errno.h>
 #include <fcntl.h>
 #include <mbedtls/base64.h>
 #include <mbedtls/pk.h>
@@ -21,7 +20,6 @@
 #define MOST_LIST 4096
 #define MOST_BYTES (16 << 20) /* of one file */
 #define PROGRAM "rimakata"    /* goes last: while it is still the old one, the update can be made once more */
-#define FRESH ".baru"         /* fetched and checked, but not in use yet */
 
 extern const char rk_update_key[]; /* PEM. The other half never leaves the computer where releases are made. */
 #ifdef RK_TEST
@@ -190,35 +188,13 @@ static void clear_away(void)
         closedir(d);
 }
 
-/* On the FAT of a card a rename writes nothing yet. The entry under the new name is written along with the file it leads to, and
- * the space of the file that was there before is given back once nobody has that open. So the old one is held until the card
- * knows the new one: whenever the power goes, there is a whole file under that name. The kernel may have begun with that entry
- * by itself, and then syncing the file doesn't wait for it, so at the end the whole card is synced. */
-static bool settled(int fd)
-{
-    return fsync(fd) == 0 || errno == EINVAL;
-}
-
-static bool replace(const char *from, const char *to)
-{
-    int folder = open(set.folder, O_RDONLY | O_DIRECTORY | O_CLOEXEC), fresh = open(from, O_RDONLY | O_CLOEXEC), old = open(to, O_RDONLY | O_CLOEXEC);
-    bool ok = folder >= 0 && fresh >= 0 && rename(from, to) == 0 && settled(folder) && settled(fresh) && syncfs(folder) == 0;
-    if (old >= 0)
-        close(old);
-    if (fresh >= 0)
-        close(fresh);
-    if (folder >= 0)
-        close(folder);
-    return ok;
-}
-
 static bool put_in_place(void)
 {
     char from[700], to[700];
     for (int last = 0; last < 2; ++last)
         for (int i = 0; i < item_count; ++i) {
             bool program = !strcmp(items[i].name, PROGRAM);
-            if (items[i].wanted && program == last && !replace(path_of(from, sizeof(from), items[i].name, FRESH), path_of(to, sizeof(to), items[i].name, "")))
+            if (items[i].wanted && program == last && !replace_on_card(path_of(from, sizeof(from), items[i].name, FRESH), path_of(to, sizeof(to), items[i].name, "")))
                 return false;
         }
     return true;
