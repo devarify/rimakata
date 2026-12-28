@@ -4,7 +4,7 @@ Halaman ini menjelaskan apa saja yang dibaca, disimpan, dan dikirim Rimakata, se
 
 ## Ringkasnya
 - Tidak ada akun, iklan, atau pelacakan.
-- Yang dihubungi hanya [LRCLIB](https://lrclib.net), untuk mencari lirik. Ini bisa dimatikan. Server kedua, [LRCMux](https://lrcmux.dev), baru dihubungi kalau kamu menyalakan **Sumber cadangan**.
+- Yang dihubungi sendiri hanya [LRCLIB](https://lrclib.net), untuk mencari lirik. Ini bisa dimatikan. Server kedua, [LRCMux](https://lrcmux.dev), baru dihubungi kalau kamu menyalakan **Sumber cadangan**. GitHub hanya dihubungi saat kamu mengetuk **Cek pembaruan**.
 - Sandi Wi-Fi tidak pernah dikirim dan tidak pernah ditulis ke laporan.
 - Setelan dan basis data Disc hanya dibaca. Firmware tidak diubah.
 
@@ -12,11 +12,19 @@ Halaman ini menjelaskan apa saja yang dibaca, disimpan, dan dikirim Rimakata, se
 | Dikirim | Kapan |
 |---|---|
 | Judul, artis, album, dan durasi lagu yang diputar serta sampai 5 lagu berikutnya di antrean | Saat layar lirik atau kartu lirik dibuka dan lirik sinkron lagu itu belum ada di kartu |
-| Nama dan versi aplikasi (`Rimakata/1.4.1`) | Bersama permintaan di atas |
+| Permintaan daftar rilis dan file aplikasinya, tanpa data apa pun tentangmu atau lagumu | Saat kamu mengetuk **Cek pembaruan** atau **Perbarui** (sejak 1.6.0) |
+| Nama dan versi aplikasi (`Rimakata/1.6.0`) | Bersama semua permintaan di atas |
 
-Seperti semua server, keduanya juga melihat alamat internetmu. Permintaannya lewat HTTPS dan sertifikat servernya diperiksa. Kalau server meminta waktu istirahat, Rimakata menurutinya. Tidak ada laporan atau statistik yang dikirim; `laporan.txt` dan `jejak.txt` hanya ada di kartumu sampai kamu sendiri membagikannya.
+Seperti semua server, yang dihubungi juga melihat alamat internetmu. Permintaannya lewat HTTPS dan sertifikat servernya diperiksa. Kalau server lirik meminta waktu istirahat, Rimakata menurutinya. Tidak ada laporan atau statistik yang dikirim; `laporan.txt` dan `jejak.txt` hanya ada di kartumu sampai kamu sendiri membagikannya.
 
-**Menolaknya:** ketuk **Pengaturan → Lirik & internet → Lirik online** sampai tertulis **Tidak**. Pencarian yang sedang berjalan langsung berhenti. Setelah itu, Rimakata hanya memakai lirik di kartu dan di dalam file lagu. Wi-Fi baru menyala kalau kamu sendiri membuka **Pengaturan → Wi-Fi**.
+**Menolak pencarian lirik:** ketuk **Pengaturan → Lirik & internet → Lirik online** sampai tertulis **Tidak**. Pencarian yang sedang berjalan langsung berhenti. Setelah itu, Rimakata hanya memakai lirik di kartu dan di dalam file lagu. Wi-Fi baru menyala kalau kamu sendiri membuka **Pengaturan → Wi-Fi** atau mengetuk **Cek pembaruan**.
+
+### Pembaruan
+Rimakata tidak pernah mengecek versi baru dengan sendirinya. Setelah kamu mengetuk **Cek pembaruan**, daftar rilis diambil dari repositori ini di GitHub (`raw.githubusercontent.com`; kalau itu tidak menjawab, `api.github.com`). Begini yang lain dicegah menyelipkan sesuatu:
+- **Daftarnya ditandatangani** (ECDSA P-256). Kunci pribadinya hanya ada di komputer tempat rilis dibuat, tidak di GitHub. Jadi orang yang berhasil mengubah isi repositori pun tidak bisa mengirim program lain ke Disc-mu lewat tombol ini.
+- **Tiap file dicocokkan** dengan ukuran dan SHA-256 di daftar itu, di memori, sebelum ditulis ke kartu.
+- **Versi hanya bisa naik.** Rilis lama yang tanda tangannya sah pun tidak akan dipasang, juga tidak di atas versi baru yang sudah terpasang tetapi belum dibuka.
+- **Yang diganti hanya file aplikasinya** di `apps/rimakata`. Lagu, playlist, dan pengaturanmu tidak disentuh.
 
 ### Sumber cadangan
 Mati sejak awal. Setelah dinyalakan di **Pengaturan → Lirik & internet**, hanya lagu yang lirik sinkronnya tidak didapat dari LRCLIB yang ditanyakan ke LRCMux, dengan data yang sama seperti di tabel di atas. "Tidak didapat" berarti LRCLIB tidak punya, atau sedang tidak bisa menjawab. LRCMux lalu mencarinya di layanan lain: Deezer, KuGou, YouTube Music, Genius, dan NetEase. Yang menghubungi layanan-layanan itu LRCMux, bukan Disc, jadi mereka tidak melihat alamat internetmu.
@@ -32,7 +40,7 @@ Mengetuknya sekali lagi langsung mematikannya. Pencarian yang sedang berjalan ik
 | Data | Untuk apa |
 |---|---|
 | `/usr/data/wpa_supplicant.conf`, berisi nama dan sandi Wi-Fi yang tersimpan di Disc | Menyambung tanpa mengetik sandi lagi |
-| `/usr/data/fiio/db/sysconfig.db` | Bahasa, mode, equalizer, balance, batas volume, fungsi tombol |
+| `/usr/data/fiio/db/sysconfig.db` | Bahasa, mode, equalizer, balance, batas volume, fungsi tombol, mati otomatis |
 | `/usr/data/fiio/db/song.db` | Favorit, playlist, dan kurva equalizer |
 | `/usr/data/fiio/db/theme.db` | Susunan layar kunci bawaan, tanpa gambarnya. Hanya untuk `laporan.txt` |
 | Lagu, sampul, lirik, dan playlist di kartu TF | Memutar dan menampilkannya |
@@ -45,12 +53,13 @@ File Wi-Fi itu memang berisi sandi, jadi begini perlakuannya:
 ## Yang disimpan
 | Tempat | Isi |
 |---|---|
-| `/usr/data/rimakata` di memori Disc | Lagu dan posisi terakhir, pilihan di Pengaturan, kapasitas baterai yang terukur, alamat headphone Bluetooth terakhir, daftar koleksi, geseran waktu lirik, lirik unduhan tanpa waktu, dan jaringan Wi-Fi yang ditambahkan di Rimakata |
+| `/usr/data/rimakata` di memori Disc | Lagu dan posisi terakhir, pilihan di Pengaturan, kapasitas baterai yang terukur, alamat headphone Bluetooth terakhir, daftar koleksi, geseran waktu lirik, lirik unduhan tanpa waktu, jaringan Wi-Fi yang ditambahkan di Rimakata, versi yang terakhir dibuka, dan dua tanda: kunjungan yang belum ditutup, dan chip Bluetooth yang perlu dinyalakan dengan cara lama |
 | `apps/rimakata` di kartu TF | Playlist, sampul yang diperkecil, `laporan.txt`, dan `jejak.txt` |
 | Di samping lagu | Lirik unduhan yang sinkron (`.lrc`) |
 
 - Sandi Wi-Fi yang diketik di Rimakata disimpan sebagai kunci WPA, bukan teks aslinya. Kunci itu tetap cukup untuk masuk ke jaringan tersebut, jadi perlakukan seperti sandi.
 - `wifi.txt` dihapus dari kartu setiap kali Rimakata dibuka, baik isinya bisa dipakai maupun tidak.
+- `jejak.txt` memuat langkah aplikasi beserta waktunya, sisa memori, dan nama DAC USB. Sejak 1.5.0 juga berapa lama Wi-Fi menyambung dan lirik dicari, dan berapa banyak jaringan yang terlihat. Nama lagu, nama Wi-Fi, dan alamat perangkat tidak ditulis. `jejak-restart.txt` dan `jejak-menyala.txt` adalah jejak yang disimpan setelah Disc memulai ulang atau tidak mau mati; isinya sama.
 - `laporan.txt` memuat nama file lagu yang terakhir diputar, setelan Disc berupa angka, dan daftar program yang berjalan. Nama Wi-Fi dan sandi tidak ditulis, dan alamat perangkat Bluetooth disamarkan. Laporan dari versi 1.1.3 dan sebelumnya masih memuat alamat headphone, jadi jangan dibagikan.
 
 ## Yang diubah di Disc
@@ -66,6 +75,7 @@ Kodenya ada di repositori ini. Tempat yang paling berguna untuk dibaca:
 | Alamat yang dihubungi | [`src/main.c`](../src/main.c) |
 | Yang dikirim, dan pemeriksaan sertifikat | [`src/lyrics.c`](../src/lyrics.c), [`src/http.c`](../src/http.c) |
 | Perlakuan terhadap sandi Wi-Fi | [`src/wifi.c`](../src/wifi.c), [`src/wifi.sh`](../src/wifi.sh) |
+| Pembaruan dan tanda tangannya | [`src/update.c`](../src/update.c), [`assets/pembaruan.pub`](../assets/pembaruan.pub) |
 | Isi laporan | [`src/report.c`](../src/report.c) |
 | Pembacaan basis data Disc | [`src/stock.c`](../src/stock.c) |
 

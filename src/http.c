@@ -22,6 +22,7 @@
 #define STEP_MS 250
 #define TOTAL_MS 20000
 #define MAX_ANSWER (1 << 20)
+#define MAX_HEAD 16384
 
 extern const char rk_roots[];
 extern const size_t rk_roots_size;
@@ -34,8 +35,11 @@ static bool ready;
 #ifdef RK_TEST
 atomic_bool test_clock_lost;
 #define LOST test_clock_lost
+atomic_int test_idle_ms = 15000;
+#define IDLE_MS test_idle_ms
 #else
 #define LOST false
+#define IDLE_MS 15000
 #endif
 
 bool http_clock_lost(void)
@@ -127,11 +131,15 @@ static bool trusted(const mbedtls_ssl_context *ssl)
     return flags == 0;
 }
 
-int http_get(const http_server *server, const char *path, char **body, int *rest, atomic_bool *stop)
+/* most: 0 for a short answer, all of which has to be there in time; otherwise the size of the file. That may come in small
+ * pieces, each with its length written before it. */
+static int talk(const http_server *server, const char *path, size_t most, char **body, size_t *size, int *rest, atomic_int *count, atomic_bool *stop)
 {
     *body = NULL;
+    *size = 0;
     *rest = 0;
     uint64_t end = now_ms() + TOTAL_MS;
+    size_t limit = most ? most + most / 32 + MAX_HEAD : MAX_ANSWER, step = most ? limit : 32768;
     int fd = ready ? dial(server, end, stop) : -1;
     if (fd < 0)
         return -1;
@@ -167,8 +175,8 @@ int http_get(const http_server *server, const char *path, char **body, int *rest
         goto done;
     char request[2600];
     int length = snprintf(request, sizeof(request),
-                          "GET %s%s HTTP/1.1\r\nHost: %s\r\nUser-Agent: Rimakata/" RK_VERSION "\r\nAccept: application/json\r\n"
-                          "Connection: close\r\n\r\n", server->base, path, server->host);
+                          "GET %s%s HTTP/1.1\r\nHost: %s\r\nUser-Agent: Rimakata/" RK_VERSION "\r\nAccept: %s\r\n"
+                          "Connection: close\r\n\r\n", server->base, path, server->host, server->accept ? server->accept : "application/json");
     if (length < 0 || (size_t)length >= sizeof(request))
         goto done;
     for (int sent = 0; sent < length;) {
@@ -180,27 +188,32 @@ int http_get(const http_server *server, const char *path, char **body, int *rest
     }
     for (;;) {
         if (used + 4096 > room) {
-            char *more = room < MAX_ANSWER ? realloc(data, room + 32768 + 1) : NULL;
+            char *more = room < limit ? realloc(data, room + step + 1) : NULL;
             if (!more)
                 goto done;
             data = more;
-            room += 32768;
+            room += step;
         }
         result = mbedtls_ssl_read(&ssl, (unsigned char *)data + used, room - used);
-        if (result > 0)
+        if (result > 0) {
             used += (size_t)result;
-        else if (!again(result, fd, end, stop))
+            if (most)
+                end = now_ms() + (uint64_t)IDLE_MS;
+            if (count)
+                *count = (int)used;
+        } else if (!again(result, fd, end, stop))
             break;
     }
     /* A cut-off answer shows up as an incomplete body in http_parse or as broken JSON. */
     if (used && !*stop) {
         data[used] = '\0';
         char *start;
-        status = http_parse(data, used, &start, rest);
-        if (status > 0)
-            *body = strdup(start);
-        if (!*body)
-            status = -1;
+        status = http_parse(data, used, &start, size, rest);
+        if (status > 0) {
+            memmove(data, start, *size + 1);
+            *body = data;
+            data = NULL;
+        }
     }
     mbedtls_ssl_close_notify(&ssl);
 done:
@@ -212,10 +225,23 @@ done:
     return status;
 }
 
-int http_parse(char *data, size_t length, char **body, int *rest)
+int http_get(const http_server *server, const char *path, char **body, int *rest, atomic_bool *stop)
+{
+    size_t size;
+    return talk(server, path, 0, body, &size, rest, NULL, stop);
+}
+
+int http_fetch(const http_server *server, const char *path, size_t most, char **body, size_t *size, atomic_int *count, atomic_bool *stop)
+{
+    int rest;
+    return talk(server, path, most, body, size, &rest, count, stop);
+}
+
+int http_parse(char *data, size_t length, char **body, size_t *size, int *rest)
 {
     int status;
     *rest = 0;
+    *size = 0;
     char *split = strstr(data, "\r\n\r\n");
     if (!split || strncmp(data, "HTTP/1.", 7) || sscanf(data, "HTTP/1.%*d %d", &status) != 1 || status < 100 || status > 599)
         return -1;
@@ -240,8 +266,8 @@ int http_parse(char *data, size_t length, char **body, int *rest)
     if (!chunked) {
         if (wanted >= 0 && (size_t)wanted > left)
             return -1;
-        if (wanted >= 0)
-            in[wanted] = '\0';
+        *size = wanted >= 0 ? (size_t)wanted : left;
+        in[*size] = '\0';
         return status;
     }
     char *out = in;
@@ -249,22 +275,23 @@ int http_parse(char *data, size_t length, char **body, int *rest)
         char *stop;
         if (!left || !isxdigit((unsigned char)*in))
             return -1;
-        unsigned long size = strtoul(in, &stop, 16);
+        unsigned long piece = strtoul(in, &stop, 16);
         char *line = strstr(stop, "\r\n");
         if (!line)
             return -1;
         left -= (size_t)(line + 2 - in);
         in = line + 2;
-        if (!size)
+        if (!piece)
             break;
-        if (size > left || left - size < 2)
+        if (piece > left || left - piece < 2)
             return -1;
-        memmove(out, in, size);
-        out += size;
-        in += size + 2;
-        left -= size + 2;
+        memmove(out, in, piece);
+        out += piece;
+        in += piece + 2;
+        left -= piece + 2;
     }
     *out = '\0';
+    *size = (size_t)(out - *body);
     return status;
 }
 

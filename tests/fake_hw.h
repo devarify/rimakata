@@ -1,5 +1,6 @@
 #ifndef FAKE_HW_H
 #define FAKE_HW_H
+#include <stdatomic.h>
 #include <stdbool.h>
 /* Knobs and counters of the pretend Disc. Any broken SDK rule aborts the test. */
 typedef struct {
@@ -17,7 +18,11 @@ typedef struct {
     int dac_opens, dac_powered, pcm_opens, underruns;
     int percent_left, percent_right; /* attenuation last set */
     int filter, dre;
-    int screen, touch, screen_changes;
+    int screen, touch, screen_changes, touch_fails; /* how many times the touch panel refuses to sleep or wake */
+    void (*on_light)(void); /* called when the light comes up, before anything else can be drawn */
+    atomic_int card_ms;     /* how long the card takes until what was written is really on it */
+    atomic_int crash_ms;    /* the same for the last words of a crash */
+    int card_fails;         /* the card is gone when the entry of a new file is to be written (1), or only after that (2) */
     int key_code, key_value;
     long long frames;     /* played so far */
     int *heard;           /* left channel of everything played */
@@ -28,4 +33,5 @@ void fake_key(int code, int value);
 struct pcm;
 long fake_take_back(struct pcm *p, unsigned long n);
 void fake_reset(void);
+bool fake_card_settled(void); /* the card knows all files that were put in place; asking starts over */
 #endif

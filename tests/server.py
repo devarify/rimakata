@@ -1,4 +1,5 @@
-"""Pretend LRCLIB over HTTPS, and under /cadangan the second source. server.py cert.pem key.pem port_file
+"""Pretend LRCLIB over HTTPS, under /cadangan the second source, and under /rilis and /rilis2 the two places of a release.
+server.py cert.pem key.pem port_file
 What they are asked goes into utama.txt and cadangan.txt beside the port file; jawab.txt there changes what is answered for the title Ragu,
 and with pelan.txt every answer but the one for Baru takes that many seconds."""
 import http.server, json, os, ssl, sys, time, urllib.parse
@@ -21,6 +22,7 @@ class H(http.server.BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path); q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}; t = q.get("track_name", "")
         assert self.headers["User-Agent"].startswith("Rimakata/")
         if u.path.startswith("/cadangan/"): return self.second(u.path, t, q)
+        if u.path.startswith(("/rilis/", "/rilis2/")): return self.release(*u.path[1:].split("/", 1))
         with open(f"{BESIDE}/utama.txt", "a") as f: f.write(f"{u.path} {t}\n")
         if t != "Baru": time.sleep(float(beside("pelan.txt") or 0))
         if t == "Sibuk":
@@ -70,6 +72,23 @@ class H(http.server.BaseHTTPRequestHandler):
         if t == "Salah Lagu": return self.reply(200, json.dumps(rec(trackName="Lagu Lain", syncedLyrics=S)).encode())
         if t == "Ditolak": self.send_response(429); self.send_header("Retry-After", "3600"); self.send_header("Content-Length", "2"); self.end_headers(); return self.wfile.write(b"{}")
         self.reply(404, b'{"title":"Not Found"}')
+    def release(self, place, path):
+        """The folder dist beside the port file: /rilis as whole files, /rilis2 in pieces. ulah.txt says who misbehaves, and how."""
+        name = path.split("/")[-1]; how = beside("ulah.txt").split()
+        with open(f"{BESIDE}/rilis.txt", "a") as f: f.write(f"{place} {name}\n")
+        with open(f"{BESIDE}/rilis-agen.txt", "a") as f: f.write(self.headers["User-Agent"] + "\n")
+        if f"mati:{place}" in how: return self.reply(503, b"sibuk")
+        if f"rusak:{name}" in how: return self.reply(500, b"rusak")
+        try: data = open(f"{BESIDE}/dist/{path}", "rb").read()
+        except OSError: return self.reply(404, b"404: Not Found")
+        if f"putus:{name}" in how: self.close_connection = True; return self.reply(200, data, len(data) // 2)
+        pieces = place == "rilis2"; self.send_response(200); self.send_header(*(("Transfer-Encoding", "chunked") if pieces else ("Content-Length", str(len(data))))); self.end_headers()
+        size = 512 if f"butir:{name}" in how else 65536
+        for i in range(0, len(data), size):
+            c = data[i:i + size]; self.wfile.write(b"%x\r\n%s\r\n" % (len(c), c) if pieces else c)
+            if f"pelan:{name}" in how: time.sleep(0.1)
+            if f"macet:{name}" in how and i > len(data) // 3: time.sleep(5)
+        if pieces: self.wfile.write(b"0\r\n\r\n")
 class Quiet(http.server.ThreadingHTTPServer):
     def handle_error(self, *a): pass  # the app hangs up when a newer song is asked for
 s = Quiet(("127.0.0.1", 0), H); s.daemon_threads = True

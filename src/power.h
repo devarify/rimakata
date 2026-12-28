@@ -13,9 +13,16 @@ void power_init(void);
 void power_times(int most, int lyrics, int lock);
 /* Dims and switches off when nothing was touched for a while. Returns ms until it wants to be asked again. */
 int power_update(screen_use use);
-/* A finger or a key: back to full light. Returns false when the touch only woke the screen and must do nothing else. */
-bool power_touch(void);
-void power_toggle(void);
+/* A finger or a key on a screen that is lit: back to full light. */
+void power_touch(void);
+/* The dark screen comes back. wait: what is still on it isn't to be seen, so the light only comes with power_show. */
+void power_wake(bool wait);
+bool power_waits(void);
+void power_show(void);
+/* The power key: dark at once, and the touch panel sleeps as well, as soon as no finger lies on it. */
+void power_dark(void);
+void power_finger(bool down);
+bool power_touch_sleeps(void);
 bool power_screen_off(void);
 /* When it last went dark. */
 uint64_t power_dark_since(void);

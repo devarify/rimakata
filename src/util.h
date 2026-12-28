@@ -32,6 +32,8 @@ void note(const char *format, ...) __attribute__((format(printf, 1, 2)));
 /* Everything remembered, oldest first; caller frees. */
 char *notes(void);
 bool has_ext(const char *path, const char *ext);
+/* How long ago a process began, or -1 when there is none with this number. */
+long process_age_ms(int pid);
 /* Runs "sh script command argument" and collects what it prints. Returns its exit code, -1 on time-out or stop. */
 int run_script(const char *script, const char *command, const char *argument, char *out, size_t size, int limit_ms, atomic_bool *stop);
 

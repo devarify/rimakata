@@ -3,6 +3,7 @@
 here=$(cd "$(dirname "$0")" && pwd); R=$(mktemp -d /tmp/rimakata-ui-XXXXXX); mkdir -p "$R/app" "$R/data" "$R/shots"
 if [ -n "$MUSIK" ]; then ln -s "$MUSIK" "$R/musik"; else python3 -I "$here/make_music.py" "$R/musik"; fi
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout "$R/k.pem" -out "$R/c.pem" -days 30 -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost" 2>/dev/null
+openssl ecparam -name prime256v1 -genkey -noout -out "$R/kunci.pem" 2>/dev/null; openssl ec -in "$R/kunci.pem" -pubout -out "$R/kunci.pub" 2>/dev/null # for signing releases
 python3 -I "$here/server.py" "$R/c.pem" "$R/k.pem" "$R/port" & server=$!
 for i in $(seq 100); do [ -s "$R/port" ] && break; sleep 0.05; done
 # A simple stand-in for wifi.sh; the real one is tested by net.sh.
@@ -12,9 +13,9 @@ up) touch "$R/radio"; sleep 0.4; [ ! -f "$R/salah" ];; down) rm -f "$R/radio";; 
 W
 # And one for bt.sh, with one known pair of headphones and one new one.
 cat > "$R/app/bt.sh" <<W
-case \$1 in on) sleep 0.3; [ ! -f "$R/bt-rusak" ] && touch "$R/bt-nyala";; off) rm -f "$R/bt-nyala";;
+case \$1 in on) echo "\$2" >> "$R/bt-hidup"; while [ -f "$R/bt-tahan" ]; do sleep 0.05; done; sleep 0.3; [ ! -f "$R/bt-rusak" ] && touch "$R/bt-nyala";; off) rm -f "$R/bt-nyala";;
 list|scan) [ \$1 = scan ] && sleep 0.5; printf 'AA:BB:CC:00:00:01\tpaired\tHeadphone Biru\nbukan alamat\t-\tx\n'; [ \$1 = scan ] && printf 'AA:BB:CC:00:00:02\t-\tSpeaker Baru\n'; exit 0;;
-connect) sleep 0.3; echo \$2 >> "$R/bt-sambung"; [ \$2 = AA:BB:CC:00:00:01 ] && [ ! -f "$R/bt-jauh" ];; disconnect) echo \$2 >> "$R/bt-lepas";; esac
+connect) sleep 0.3; echo \$2 >> "$R/bt-sambung"; while [ -f "$R/sambung-tahan" ]; do sleep 0.05; done; [ \$2 = AA:BB:CC:00:00:01 ] && [ ! -f "$R/bt-jauh" ];; disconnect) echo \$2 >> "$R/bt-lepas";; esac
 W
 mkdir -p "$R/stok"; python3 -I "$here/make_stock.py" "$R/stok" "$R/musik"
 export PATH="$here/alat:$PATH"; [ -x "$here/alat/sqlite3" ] || chmod +x "$here/alat/sqlite3"

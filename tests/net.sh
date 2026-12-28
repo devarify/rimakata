@@ -1,9 +1,11 @@
 #!/bin/bash
-# net.sh <program>: runs test_net with a local server and pretend Wi-Fi tools.
+# net.sh <program>: runs test_net or test_update with a local server and pretend Wi-Fi tools.
+exec 9> /tmp/rimakata-net.kunci; flock 9 # both use the real wifi.sh, and that has one folder for the whole computer: one after the other
 program=$1; R=$(mktemp -d /tmp/rimakata-net-XXXXXX); mkdir -p "$R/bin" "$R/musik"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout "$R/ca.key" -out "$R/ca.pem" -days 30 -subj "/CN=Uji CA" 2>/dev/null
 openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout "$R/s.key" -out "$R/s.csr" -subj "/CN=localhost" 2>/dev/null
 openssl x509 -req -in "$R/s.csr" -CA "$R/ca.pem" -CAkey "$R/ca.key" -CAcreateserial -days 30 -extfile <(echo "subjectAltName=DNS:localhost") -out "$R/s.pem" 2>/dev/null
+openssl ecparam -name prime256v1 -genkey -noout -out "$R/kunci.pem" 2>/dev/null; openssl ec -in "$R/kunci.pem" -pubout -out "$R/kunci.pub" 2>/dev/null # for signing releases
 export R
 tool() { printf '#!/bin/bash\n%s\n' "$2" > "$R/bin/$1"; chmod +x "$R/bin/$1"; }
 tool rfkill 'exit 0'

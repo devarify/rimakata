@@ -11,4 +11,5 @@
     font rk_font_bold, "assets/fonts/rhd-bold.ttf"
     font rk_font_black, "assets/fonts/rhd-black.ttf"
     font rk_font_icons, "assets/fonts/ikon.otf"
+    font rk_update_key, "assets/pembaruan.pub"
     .section .note.GNU-stack,"",%progbits

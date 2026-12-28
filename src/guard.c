@@ -2,9 +2,11 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,12 +17,14 @@
 
 #define MOST_BYTES (128 << 10)
 
-static char mark[700];
-static int fd = -1;
+static char mark[700], path[700], still_on[700];
+static atomic_int fd = -1;
+static atomic_bool opened = true; /* or tried to: before a visit there is nothing to open */
 static long written;
-static char waits[2000]; /* steps that are not on the card yet */
+static char waits[6000]; /* steps that are not on the card yet */
 static size_t waiting;
-static bool marked, quit;
+static bool marked, hurry, quit, goes_on;
+static atomic_bool careful; /* the visit before broke off, and the first minute of this one isn't over */
 static uint64_t began;
 static pthread_t thread;
 static bool running;
@@ -50,6 +54,10 @@ static size_t compose(char *row, size_t size, const char *format, va_list list)
 static void to_card(const char *row, size_t n)
 {
     char late[sizeof(waits)];
+    if (!opened) { /* the first time after the card was put in, this alone can take a second */
+        fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | (goes_on ? 0 : O_TRUNC), 0644);
+        opened = true;
+    }
     pthread_mutex_lock(&lock);
     size_t before = waiting;
     memcpy(late, waits, before);
@@ -64,6 +72,21 @@ static void to_card(const char *row, size_t n)
     fdatasync(fd);
 }
 
+/* Leaves a row for the thread below. False when there is no thread. */
+static bool leave(const char *row, size_t n, bool urgent)
+{
+    pthread_mutex_lock(&lock);
+    bool there = running;
+    if (there && waiting + n <= sizeof(waits)) {
+        memcpy(waits + waiting, row, n);
+        waiting += n;
+        hurry |= urgent;
+        pthread_cond_signal(&wake);
+    }
+    pthread_mutex_unlock(&lock);
+    return there;
+}
+
 void guard_step(const char *format, ...)
 {
     char row[300];
@@ -71,6 +94,8 @@ void guard_step(const char *format, ...)
     va_start(list, format);
     size_t n = compose(row, sizeof(row), format, list);
     va_end(list);
+    if (!careful && leave(row, n, true))
+        return;
     pthread_mutex_lock(&file_lock);
     to_card(row, n);
     pthread_mutex_unlock(&file_lock);
@@ -83,16 +108,10 @@ void guard_soon(const char *format, ...)
     va_start(list, format);
     size_t n = compose(row, sizeof(row), format, list);
     va_end(list);
-    pthread_mutex_lock(&lock);
-    if (running && waiting + n <= sizeof(waits)) {
-        memcpy(waits + waiting, row, n);
-        waiting += n;
-        pthread_cond_signal(&wake);
-    }
-    pthread_mutex_unlock(&lock);
+    leave(row, n, false);
 }
 
-/* Puts late steps on the card, and in the first minute the free memory too. Afterwards it only wakes for new steps. */
+/* Puts the steps on the card, and in the first minute the free memory too. Afterwards it only wakes for new steps. */
 static void *run(void *unused)
 {
     (void)unused;
@@ -106,15 +125,17 @@ static void *run(void *unused)
         struct timespec until;
         clock_gettime(CLOCK_MONOTONIC, &until);
         until.tv_sec += 2;
-        while (!quit && pthread_cond_timedwait(&wake, &lock, &until) != ETIMEDOUT)
-            ;
+        bool quiet = false;
+        while (!quit && !hurry && !quiet)
+            quiet = pthread_cond_timedwait(&wake, &lock, &until) == ETIMEDOUT;
         if (quit)
             break;
-        bool good = marked && now_ms() - began >= good_after();
-        double free_now = memory_free();
-        bool changed = marked && (free_now > before + (3 << 20) || free_now < before - (3 << 20));
+        hurry = false;
+        bool good = quiet && marked && now_ms() - began >= good_after();
+        double free_now = quiet && marked ? memory_free() : before;
+        bool changed = free_now > before + (3 << 20) || free_now < before - (3 << 20);
         if (good) {
-            marked = false;
+            careful = marked = false;
             unlink(mark);
         }
         bool late = waiting > 0;
@@ -134,22 +155,27 @@ static void *run(void *unused)
     return NULL;
 }
 
+void guard_goes_on(void)
+{
+    goes_on = true;
+}
+
 bool guard_start(const char *data, const char *app)
 {
-    char path[700], old[700];
+    char old[700];
+    began = now_ms();
     snprintf(mark, sizeof(mark), "%s/belum-selesai", data);
     snprintf(path, sizeof(path), "%s/jejak.txt", app);
     snprintf(old, sizeof(old), "%s/jejak-restart.txt", app);
-    bool careful = file_exists(mark);
-    if (careful)
+    snprintf(still_on, sizeof(still_on), "%s/jejak-menyala.txt", app);
+    bool broke = file_exists(mark);
+    if (broke)
         rename(path, old);
     marked = write_file(mark, "1\n", 2);
-    began = now_ms();
+    careful = broke;
     written = 0;
     waiting = 0;
-    quit = false;
-    fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC, 0644);
-    guard_step("Rimakata " RK_VERSION "%s", careful ? ", careful: the last visit broke off" : "");
+    quit = hurry = opened = false;
     pthread_condattr_t how;
     pthread_condattr_init(&how);
     pthread_condattr_setclock(&how, CLOCK_MONOTONIC);
@@ -158,7 +184,8 @@ bool guard_start(const char *data, const char *app)
     pthread_mutex_lock(&lock);
     running = pthread_create(&thread, NULL, run, NULL) == 0;
     pthread_mutex_unlock(&lock);
-    return careful;
+    guard_step("Rimakata " RK_VERSION "%s", broke ? ", careful: the last visit broke off" : "");
+    return broke;
 }
 
 void guard_stop(void)
@@ -173,14 +200,44 @@ void guard_stop(void)
         running = false;
         pthread_mutex_unlock(&lock);
     }
-    guard_step("closed");
+    guard_step("closed"); /* without the thread this waits, and what is left goes first */
     unlink(mark);
-    marked = false;
+    careful = marked = goes_on = false;
     pthread_mutex_lock(&file_lock);
     if (fd >= 0)
         close(fd);
     fd = -1;
     pthread_mutex_unlock(&file_lock);
+}
+
+static bool add(const char *format, va_list list)
+{
+    char row[300];
+    size_t n = compose(row, sizeof(row), format, list);
+    int file = open(path, O_WRONLY | O_APPEND | O_CLOEXEC);
+    if (file < 0)
+        return false;
+    if (write(file, row, n) > 0)
+        fsync(file);
+    close(file);
+    return true;
+}
+
+void guard_after(const char *format, ...)
+{
+    va_list list;
+    va_start(list, format);
+    add(format, list);
+    va_end(list);
+}
+
+void guard_still_on(const char *format, ...)
+{
+    va_list list;
+    va_start(list, format);
+    if (add(format, list))
+        rename(path, still_on);
+    va_end(list);
 }
 
 /* Only what is allowed inside a signal handler. */
@@ -196,7 +253,11 @@ static void on_crash(int number, siginfo_t *info, void *context)
     for (int i = (int)sizeof(void *) * 8 - 4; i >= 0; i -= 4)
         row[n++] = "0123456789abcdef"[(uintptr_t)info->si_addr >> i & 15];
     row[n++] = '\n';
-    if (fd >= 0 && write(fd, row, n) > 0)
+    for (int i = 0; i < 100 && !opened; ++i) /* the other thread is only just at it */
+        poll(NULL, 0, 10);
+    size_t left = waiting;
+    waiting = 0; /* the other thread may come by while the card is busy with this */
+    if (fd >= 0 && (!left || write(fd, waits, left) > 0) && write(fd, row, n) > 0)
         fsync(fd);
     raise(number); /* the usual end comes next, as this handler is gone by now */
 }

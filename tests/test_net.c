@@ -5,6 +5,7 @@
 #include <unistd.h>
 
 #include "check.h"
+#include "guard.h"
 #include "lyrics.h"
 #include "store.h"
 #include "fake_song.h"
@@ -71,6 +72,7 @@ static void names(void)
 static void answers(void)
 {
     int rest;
+    size_t size;
     struct { const char *text; int status; const char *body; } t[] = {
         {"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nabXX", 200, "ab"}, {"HTTP/1.1 200 OK\r\n\r\nabc", 200, "abc"},
         {"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n3\r\nabc\r\n2;x=1\r\nde\r\n0\r\n\r\n", 200, "abcde"},
@@ -79,13 +81,13 @@ static void answers(void)
         {"HTTP/1.1 200 OK", -1, 0}, {"SSH-2.0\r\n\r\n", -1, 0}, {"HTTP/1.1 999 x\r\n\r\n", -1, 0}, {"\r\n\r\n", -1, 0}};
     for (size_t i = 0; i < ARRAY_LEN(t); ++i) {
         char *d = strdup(t[i].text), *b = NULL;
-        CHECK(http_parse(d, strlen(d), &b, &rest) == t[i].status && (!t[i].body || !strcmp(b, t[i].body)) && rest == 0, "%zu", i);
+        CHECK(http_parse(d, strlen(d), &b, &size, &rest) == t[i].status && (!t[i].body || (!strcmp(b, t[i].body) && size == strlen(t[i].body))) && rest == 0, "%zu", i);
         free(d);
     }
     struct { const char *value; int seconds; } waits[] = {{"30", 30}, {" 5 ", 5}, {"0", 0}, {"-4", 0}, {"99999999999999999999", 86400}, {"Wed, 21 Oct 2015 07:28:00 GMT", 0}, {"", 0}, {"abc", 0}};
     for (size_t i = 0; i < ARRAY_LEN(waits); ++i) {
         char d[200], *b; snprintf(d, sizeof(d), "HTTP/1.1 429 Too Many Requests\r\nretry-after:%s\r\nContent-Length: 2\r\n\r\n{}", waits[i].value);
-        CHECK(http_parse(d, strlen(d), &b, &rest) == 429 && rest == waits[i].seconds && !strcmp(b, "{}"), "'%s' %d", waits[i].value, rest);
+        CHECK(http_parse(d, strlen(d), &b, &size, &rest) == 429 && rest == waits[i].seconds && !strcmp(b, "{}"), "'%s' %d", waits[i].value, rest);
     }
     srand(5);
     for (int i = 0; i < 30000; ++i) {
@@ -93,7 +95,7 @@ static void answers(void)
         size_t n = strlen(d);
         for (int k = 0; k < 3; ++k) { size_t p = 15 + (size_t)rand() % (n - 15); d[p] = (char)(rand() % 255 + 1); }
         d[(size_t)rand() % n] = d[0] ? d[1] : 'x';
-        http_parse(d, strlen(d), &b, &rest);
+        http_parse(d, strlen(d), &b, &size, &rest);
         free(d);
     }
     char e[20] = "q=";
@@ -110,7 +112,7 @@ int main(int argc, char **argv)
     char *ca = read_file(argv[3], 100000, NULL);
     http_server server = {"localhost", argv[2], "/api", ca}, spare = {"localhost", argv[2], "/cadangan/api", ca};
     if (!true || !ca) return 2;
-    store_init(at("data"));
+    store_init(at("data")); mkdir(at("app"), 0755); static char trace_data[600], trace_app[600]; snprintf(trace_data, 600, "%s", at("data")); snprintf(trace_app, 600, "%s", at("app")); CHECK(!guard_start(trace_data, trace_app));
     wifi_init("src/wifi.sh", at("disc.conf"));
     names();
     lyrics_start(NULL, &server, &spare);
@@ -322,5 +324,9 @@ int main(int argc, char **argv)
     char *kept = read_file(at("disc.conf"), 9999, NULL); CHECK(kept && strstr(kept, "disabled=1") && !strstr(kept, "4b616e")); free(kept); /* only read */
     srand(4); for (int i = 0; i < 300; ++i) { char junk[200]; for (int k = 0; k < 199; ++k) junk[k] = "ssid=\"\\xP{}\n\tnetwork"[rand() % 21]; junk[199] = 0; put("disc.conf", junk); wifi_from_disc(); }
     free(ca);
-    return CHECK_DONE("lirik dan jaringan");
+    /* The trace tells how long it all took and what came of it, but no name of a network or a song. */
+    guard_stop(); char *trace = read_file(at("app/jejak.txt"), 1 << 18, NULL); CHECK(trace != NULL); if (!trace) return 1;
+    static const char *const told[] = {"wifi: 4 networks in ", "wifi: on in ", "wifi: no connection after ", "wifi: off", "lyrics: found after ", "lyrics: not there, after ", "lyrics: no answer, after ", "lyrics: instrumental, after "}, *const never[] = {"Rumah", "Kantor", "Caf", "Band", "Baru", "Lanjut", "rahasia", "tepat", "localhost"};
+    for (size_t i = 0; i < ARRAY_LEN(told); ++i) CHECK(strstr(trace, told[i]), "tidak ada: %s", told[i]); for (size_t i = 0; i < ARRAY_LEN(never); ++i) CHECK(!strstr(trace, never[i]), "ada: %s", never[i]);
+    free(trace); return CHECK_DONE("lirik dan jaringan");
 }

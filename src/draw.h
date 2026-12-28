@@ -8,8 +8,10 @@
 
 typedef enum { F16, F18, F18B, F21X, F22X, F25X, F30X, F40X, I16, I20, I26, I34, I44, F_COUNT } font_id;
 
-/* cjk: the firmware's font for letters that Red Hat Display lacks. */
-void draw_init(const char *cjk);
+/* The app's own letters and signs. They come with the program, so this is quick. */
+void draw_init(void);
+/* The firmware's font, for letters that Red Hat Display lacks. */
+void draw_more_letters(const char *cjk);
 void draw_free(void);
 const lv_font_t *font(font_id id);
 

@@ -49,6 +49,10 @@ scan_state lyrics_scan_result(wifi_net *list, int max, int *count);
 bool lyrics_join(const char *hex, const char *password);
 /* The Wi-Fi goes off when nothing needs it. */
 void lyrics_rest(void);
+/* Something else that needs the Wi-Fi, done on the network thread: a search for lyrics ends for it, and later ones wait. It learns
+ * whether there is a connection, ends early when *stop is set, and says for how many ms the Wi-Fi had better stay on. A new errand
+ * ends the one under way, and NULL ends it without a new one. */
+void lyrics_errand(int (*job)(wifi_result network, atomic_bool *stop));
 
 /* Do two names mean the same? */
 bool lyrics_same(const char *a, const char *b);

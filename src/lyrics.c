@@ -10,6 +10,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "guard.h"
 #include "store.h"
 #include "tags.h"
 #include "util.h"
@@ -25,7 +26,7 @@
 
 static pthread_t thread;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t wake = PTHREAD_COND_INITIALIZER;
+static pthread_cond_t wake;
 static bool running;
 static void (*notify)(void);
 
@@ -42,8 +43,10 @@ static struct {
     lyrics_song songs[MAX_SONGS];
     int count;
     char hex[65], password[64];
+    int (*errand)(wifi_result, atomic_bool *);
 } ask;
-static atomic_bool quit, interrupt;
+static atomic_bool quit, interrupt, errand_over;
+static uint64_t stays_until; /* the Wi-Fi, although nothing is asked for; 0: it doesn't */
 
 static unsigned int serial;
 static lyrics_state state = LYR_WAITING;
@@ -502,6 +505,7 @@ static void search(const lyrics_song *songs, int count, unsigned int mine, bool 
         if (i == 0)
             publish(mine, LYR_SEARCHING, l);
         finding f = {0};
+        uint64_t from = now_ms();
         lyrics_state result = online(&songs[i], &f, only_spare, i || had_words ? 0 : mine);
         if (interrupt) {
             forget(&f);
@@ -509,6 +513,7 @@ static void search(const lyrics_song *songs, int count, unsigned int mine, bool 
                 publish(mine, LYR_WAITING, NULL);
             return;
         }
+        guard_soon("lyrics: %s after %d ms", result == LYR_READY ? "found" : result == LYR_INSTRUMENTAL ? "instrumental," : result == LYR_SERVER ? "no answer," : f.words ? "only words," : "not there,", (int)(now_ms() - from));
         char note[700];
         if (result == LYR_READY) {
             keep(songs[i].path, f.timed_text);
@@ -538,6 +543,19 @@ static void search(const lyrics_song *songs, int count, unsigned int mine, bool 
     }
 }
 
+static void doze(int ms)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    t.tv_sec += ms / 1000;
+    t.tv_nsec += ms % 1000 * 1000000L;
+    if (t.tv_nsec >= 1000000000L) {
+        t.tv_nsec -= 1000000000L;
+        ++t.tv_sec;
+    }
+    pthread_cond_timedwait(&wake, &lock, &t);
+}
+
 static void *run(void *unused)
 {
     (void)unused;
@@ -545,11 +563,18 @@ static void *run(void *unused)
     bool connected = false;
     pthread_mutex_lock(&lock);
     while (!quit) {
-        if (!ask.search && !ask.scan && !ask.join && !ask.rest) {
-            pthread_cond_wait(&wake, &lock);
+        if (!ask.search && !ask.scan && !ask.join && !ask.rest && !ask.errand) {
+            uint64_t now = now_ms();
+            if (!stays_until)
+                pthread_cond_wait(&wake, &lock);
+            else if (now < stays_until)
+                doze((int)(stays_until - now));
+            else
+                ask.rest = true;
             continue;
         }
         interrupt = false;
+        stays_until = 0;
         if (ask.join) {
             ask.join = false;
             retry_at = 0;
@@ -574,6 +599,19 @@ static void *run(void *unused)
             if (notify)
                 notify();
             pthread_mutex_lock(&lock);
+        } else if (ask.errand) {
+            int (*job)(wifi_result, atomic_bool *) = ask.errand;
+            ask.errand = NULL;
+            ask.rest = errand_over = false;
+            pthread_mutex_unlock(&lock);
+            wifi_result network = connected ? WIFI_OK : wifi_has_saved() ? wifi_up(&errand_over) : WIFI_NO_NETWORK;
+            connected = network == WIFI_OK;
+            int more = job(network, &errand_over);
+            pthread_mutex_lock(&lock);
+            if (more && connected && !errand_over)
+                stays_until = now_ms() + (uint64_t)more;
+            else if (!ask.search && !ask.scan && !ask.join && !ask.errand)
+                ask.rest = true;
         } else if (ask.search) {
             ask.search = false;
             ask.rest = false;
@@ -609,8 +647,17 @@ bool lyrics_start(void (*changed)(void), const http_server *server, const http_s
     if (second)
         spare.server = *second;
     quit = interrupt = false;
-    retry_at = 0;
+    retry_at = stays_until = 0;
     memset(&ask, 0, sizeof(ask));
+    static bool steady; /* the clock of the Disc can jump, so doze() goes by the one that only goes on */
+    if (!steady) {
+        pthread_condattr_t how;
+        pthread_condattr_init(&how);
+        pthread_condattr_setclock(&how, CLOCK_MONOTONIC);
+        pthread_cond_init(&wake, &how);
+        pthread_condattr_destroy(&how);
+        steady = true;
+    }
     scanned = SCAN_NONE;
     state = LYR_WAITING;
     if (!http_init())
@@ -624,7 +671,7 @@ void lyrics_stop(void)
     if (!running)
         return;
     pthread_mutex_lock(&lock);
-    quit = interrupt = true;
+    quit = interrupt = errand_over = true;
     pthread_cond_signal(&wake);
     pthread_mutex_unlock(&lock);
     pthread_join(thread, NULL);
@@ -711,6 +758,20 @@ void lyrics_rest(void)
     ask.online = false; /* a search that hasn't begun yet looks on the card only */
     interrupt = true;
     scanned = SCAN_NONE;
+    pthread_cond_signal(&wake);
+    pthread_mutex_unlock(&lock);
+}
+
+void lyrics_errand(int (*job)(wifi_result network, atomic_bool *stop))
+{
+    pthread_mutex_lock(&lock);
+    ask.errand = job;
+    errand_over = true;
+    stays_until = 0;
+    if (job)
+        interrupt = true;
+    else
+        ask.rest = true;
     pthread_cond_signal(&wake);
     pthread_mutex_unlock(&lock);
 }

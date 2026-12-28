@@ -17,7 +17,7 @@ static pthread_t thread;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t wake;
 static void (*tell)(void);
-static char script[600];
+static char script[600], slow_mark[700];
 static bool running;
 static atomic_bool quit, interrupt;
 static bt_status now;
@@ -162,7 +162,7 @@ static void switch_radio(void)
     }
     memset(&my, 0, sizeof(my));
     show(BT_STARTING, BT_FINE, "");
-    int code = run("on", "", out, sizeof(out), 60000);
+    int code = run("on", slow_mark, out, sizeof(out), 60000);
     my.on = code == 0;
     out[strcspn(out, "\n")] = '\0';
     guard_soon("bluetooth: on %d in %d ms, %.120s", code, (int)(now_ms() - from), out);
@@ -320,9 +320,10 @@ static void *work(void *unused)
     return unused;
 }
 
-bool bt_start(const char *path, void (*changed)(void))
+bool bt_start(const char *path, const char *slow, void (*changed)(void))
 {
     snprintf(script, sizeof(script), "%s", path);
+    snprintf(slow_mark, sizeof(slow_mark), "%s", slow);
     tell = changed;
     memset(&now, 0, sizeof(now));
     memset(&want, 0, sizeof(want));

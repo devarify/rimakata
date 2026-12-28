@@ -10,9 +10,13 @@ echo bluetooth > "$R/rfkill/rfkill1/type"; echo bt_power > "$R/rfkill/rfkill1/na
 # Time runs about seven times faster here: a pause of 0.2 s takes 0.03 s.
 tool sleep '/bin/sleep $(awk "BEGIN{print $1 * 0.15}")'
 tool pidof '[ -f "$R/dipakai" ]'
-tool brcm_patchram_plus 'touch "$R/pengendali"; trap "rm -f $R/pengendali; exit 0" TERM; [ -f "$R/patch-rusak" ] && exit 1; while :; do /bin/sleep 0.05; done'
-tool hciconfig '[ "$2" = down ] || [ -f "$R/pengendali" ]'
-tool bluetoothd 'touch "$R/layanan"; trap "rm -f $R/layanan; exit 0" TERM; while :; do /bin/sleep 0.05; done'
+# With "cepat" it can send the firmware at full speed, as some versions can; with "cepat-rusak" it says so, but then nothing comes of it.
+tool brcm_patchram_plus 'case "$*" in *--help*) [ -f "$R/bantuan-macet" ] && exec /bin/sleep 60; printf "Usage: brcm_patchram_plus:\n\t<--patchram patchram_file>\n"; [ -f "$R/cepat" ] && printf "\t<--use_baudrate_for_download> - Uses the\n\t\tbaudrate for downloading the firmware\n"; exit 0;; esac
+echo "$*" >> "$R/pemuat"; case "$*" in *use_baudrate*) [ -f "$R/cepat" ] || exit 1; [ -f "$R/cepat-rusak" ] && { trap "exit 0" TERM; while :; do /bin/sleep 0.05; done; };; esac
+[ -f "$R/patch-rusak" ] && exit 1; touch "$R/pengendali"; trap "rm -f $R/pengendali; exit 0" TERM; while :; do /bin/sleep 0.05; done'
+# The kernel gives a chip that doesn't answer ten seconds. "bisu" says after which way it is like that: cepat or semua.
+tool hciconfig '[ "$2" = down ] && exit 0; [ -f "$R/pengendali" ] || exit 1; case "$(cat "$R/bisu" 2>/dev/null)" in semua) exec /bin/sleep 61;; cepat) tail -n 1 "$R/pemuat" | grep -q use_baudrate && exec /bin/sleep 61;; esac; exit 0'
+tool bluetoothd '[ -f "$R/layanan-rusak" ] && exit 1; touch "$R/layanan"; trap "rm -f $R/layanan; exit 0" TERM; while :; do /bin/sleep 0.05; done'
 tool bluealsa 'if [ "$1" = --help ]; then [ -f "$R/versi" ] && cat "$R/versi"; exit 0; fi; echo "$*" > "$R/bluealsa"; [ -f "$R/bandel" ] && trap "" TERM || trap "exit 0" TERM; while :; do /bin/sleep 0.05; done'
 # As in BlueZ 5.54: with --timeout it stays until the time is over, without it leaves after its answer.
 tool bluetoothctl 'most=0; while [ "${1#--}" != "$1" ]; do [ "$1" = --timeout ] && most=$2; shift 2; done; [ -t 0 ] && exit 9; a=$2
@@ -27,9 +31,9 @@ connect) sleep 2; echo "connect $a" >> "$R/catatan"; [ -f "$R/jauh" ] && exit 1;
 power) [ -s "$R/bluealsa" ] || touch "$R/radio-duluan";; disconnect) rm -f "$R/sambung-$a" "$R/suara-$a";; esac'
 echo "61 61" > "$R/keras"
 tool bluealsa-cli '[ -s "$R/bluealsa" ] || exit 1; case $1 in list-pcms) for f in "$R"/suara-*; do [ -f "$f" ] && echo "/org/bluealsa/hci0/dev_$(echo ${f##*-} | tr : _)/a2dpsrc/sink"; done; exit 0;;
-volume) [ -n "$3" ] && echo "$3 ${4:-$3}" > "$R/keras" || { read a b < "$R/keras"; echo "Volume: L: $a R: $b"; };; mute) echo "$3" > "$R/bisu";; esac'
+volume) [ -n "$3" ] && echo "$3 ${4:-$3}" > "$R/keras" || { read a b < "$R/keras"; echo "Volume: L: $a R: $b"; };; mute) echo "$3" > "$R/senyap";; esac'
 cat > "$R/tiruan" <<E
-patch=$R/patch.hcd; bluez=$R/bin/bluetoothd; rfkills=$R/rfkill; PATH=$R/bin:\$PATH
+patch=$R/patch.hcd; bluez=$R/bin/bluetoothd; rfkills=$R/rfkill; patience=2; quick=3; usual=5; PATH=$R/bin:\$PATH
 E
 bt() { RIMAKATA_BT_TEST="$R/tiruan" timeout 20 sh src/bt.sh "$@"; }
 running() { pgrep -f "$R/bin/$1" > /dev/null; }
@@ -40,7 +44,7 @@ took() { most=$1; shift; for try in 1 2 3; do eval "$first" > /dev/null; t0=$(da
 
 # First what measures time.
 printf "Usage:\n  -h, --help\t\tprint this help and exit\n  --a2dp-force-mono\tforce\n  --a2dp-keep-alive=SEC\tkeep A2DP transport alive\n" > "$R/versi"; ok "aliran ditahan sebentar, nama lama" 'first="bt off" took 12000 bt on && grep -q -- " --a2dp-keep-alive=20$" $R/bluealsa && bt off'; rm -f "$R/versi" "$R/bluealsa"
-ok "menyala" 'bt on && running bluetoothd && running bluealsa && running brcm_patchram_plus && [ "$(cat $R/rfkill/rfkill1/state)" = 1 ]'
+rm -f "$R/pemuat"; ok "menyala" 'bt on > $R/jawab && running bluetoothd && running bluealsa && running brcm_patchram_plus && [ "$(cat $R/rfkill/rfkill1/state)" = 1 ]'
 ok "hanya sakelar Bluetooth" '[ "$(cat $R/rfkill/rfkill0/state)" = 1 ] && grep -q "profile=a2dp-source" $R/bluealsa'
 ok "menyala dua kali tidak menggandakan" 'bt on && [ $(pgrep -fc "$R/bin/bluealsa") = 1 ]'
 ok "BlueALSA siap sebelum radio" '[ ! -f $R/radio-duluan ]'
@@ -51,7 +55,7 @@ ok "sudah tersambung: langsung siap" 'took 2900 bt connect AA:BB:CC:00:00:01'
 
 ok "daftar" '[ "$(bt list)" = "$(printf "AA:BB:CC:00:00:01\tpaired\tHeadphone Biru")" ]'
 bt scan > "$R/hasil"; ok "pencarian" '[ $(wc -l < $R/hasil) = 3 ] && grep -q "$(printf "^AA:BB:CC:00:00:02\t-\tSpeaker Baru$")" $R/hasil'
-ok "volume BlueALSA dinaikkan dan tidak bisu" '[ "$(cat $R/keras)" = "96 96" ] && [ "$(cat $R/bisu)" = n ]'
+ok "volume BlueALSA dinaikkan dan tidak bisu" '[ "$(cat $R/keras)" = "96 96" ] && [ "$(cat $R/senyap)" = n ]'
 ok "tersambung lagi: volume lama tetap diingat" 'bt connect AA:BB:CC:00:00:01 | grep -q "stream ready" && bt disconnect AA:BB:CC:00:00:01; [ "$(cat $R/keras)" = "61 61" ]'
 echo 1 > "$R/tanpa-suara"; ok "tersambung tanpa jalur suara: dicoba lagi" 'bt connect AA:BB:CC:00:00:01 | grep -q "second try" && [ -f $R/suara-AA:BB:CC:00:00:01 ]'; bt disconnect AA:BB:CC:00:00:01
 echo 9 > "$R/tanpa-suara"; ok "tetap tanpa jalur suara: gagal, bukan pura-pura" 'bt connect AA:BB:CC:00:00:01 | grep -q "no way for the sound"'; rm -f "$R/tanpa-suara"; bt disconnect AA:BB:CC:00:00:01
@@ -66,6 +70,18 @@ ok "mati dua kali" 'bt off'
 ok "BlueALSA lama: tanpa pilihan yang tidak dikenal" '! grep -q keep-alive $R/bluealsa'
 printf "Usage:\n  --keep-alive=SEC\tkeep Bluetooth transport alive\n" > "$R/versi"; ok "aliran ditahan sebentar, nama baru" 'bt on && grep -q -- " --keep-alive=20$" $R/bluealsa && bt off'; rm -f "$R/versi"
 touch "$R/bandel"; ok "yang bandel dihentikan juga" 'bt on && bt off && ! running bluealsa'; rm -f "$R/bandel"
+ok "pemuat tanpa cara cepat: tidak diberi pilihan asing" '[ $(wc -l < $R/pemuat) -ge 1 ] && ! grep -q use_baudrate $R/pemuat'
+touch "$R/cepat"; rm -f "$R/pemuat"; ok "pemuat dengan cara cepat" 'bt on $R/pelan > $R/jawab && [ $(wc -l < $R/pemuat) = 1 ] && grep -q -- "--use_baudrate_for_download" $R/pemuat && grep -q "loader [0-9]* s, quick, service" $R/jawab && [ ! -e $R/pelan ] && bt off'
+touch "$R/cepat-rusak"; rm -f "$R/pemuat"; ok "cara cepat gagal: cara lama, dan itu diingat" 'bt on $R/pelan > $R/jawab && [ $(wc -l < $R/pemuat) = 2 ] && ! tail -n 1 $R/pemuat | grep -q use_baudrate && [ $(pgrep -fc "$R/bin/brcm_patchram_plus") = 1 ] && grep -q "the quick way failed" $R/jawab && [ -e $R/pelan ] && bt off'
+rm -f "$R/pemuat"; ok "sesudah itu langsung cara lama" 'bt on $R/pelan > $R/jawab && [ $(wc -l < $R/pemuat) = 1 ] && ! grep -q use_baudrate $R/pemuat && bt off'; rm -f "$R/pelan"
+rm -f "$R/cepat-rusak" "$R/pemuat"; touch "$R/layanan-rusak"; ok "cara cepat jalan, tetapi sesudahnya gagal: itu juga diingat" '! bt on $R/pelan > $R/jawab; bt off; grep -q "service ended, quick" $R/jawab && [ -e $R/pelan ]'
+ok "jadi berikutnya cara lama, dan gagalnya bukan karena itu" '! bt on $R/pelan > $R/jawab; bt off; [ $(wc -l < $R/pemuat) = 2 ] && ! tail -n 1 $R/pemuat | grep -q use_baudrate && grep -qx "service ended" $R/jawab'; rm -f "$R/layanan-rusak" "$R/pelan"; touch "$R/cepat-rusak"
+echo show > "$R/macet"; ok "layanan yang tidak menjawab: gagal, tanpa menunggu semenit" '! bt on > $R/jawab; bt off; grep -q "no adapter" $R/jawab'; rm -f "$R/macet"
+touch "$R/patch-rusak"; rm -f "$R/pemuat"; ok "dua-duanya gagal: jujur, dan cara cepat tidak diulang terus" '! bt on $R/pelan > $R/jawab; bt off; [ $(wc -l < $R/pemuat) = 2 ] && grep -q "no controller" $R/jawab && [ -e $R/pelan ] && [ ! -d /tmp/rimakata-bt ]'; rm -f "$R/patch-rusak" "$R/pelan"
+ok "ingatan yang tidak bisa ditulis tidak menggagalkan apa pun" 'bt on $R/tidak/ada > $R/jawab 2> $R/keluhan && running bluealsa && grep -q "the quick way failed" $R/jawab && [ ! -s $R/keluhan ] && bt off'; bt off; rm -f "$R/cepat-rusak"
+echo cepat > "$R/bisu"; rm -f "$R/pemuat"; ok "chip yang diam sesudah cara cepat: cara lama" 'bt on $R/pelan > $R/jawab && [ $(wc -l < $R/pemuat) = 2 ] && grep -q "the quick way failed" $R/jawab && [ -e $R/pelan ] && ! pgrep -f "^/bin/sleep 61" > /dev/null && bt off'; bt off; rm -f "$R/pelan" "$R/cepat"
+echo semua > "$R/bisu"; ok "chip yang selalu diam: gagal, tanpa menunggu semenit" '! bt on $R/pelan > $R/jawab; bt off; grep -qx "no controller" $R/jawab && [ ! -e $R/pelan ]'; rm -f "$R/bisu"
+touch "$R/bantuan-macet"; ok "pemuat yang tidak menjawab tidak menahan apa pun" 'bt on > $R/jawab && running bluealsa && ! running "brcm_patchram_plus --help" && bt off'; rm -f "$R/bantuan-macet"
 touch "$R/patch-rusak"; ok "pemuat gagal" '! bt on > /dev/null; bt off; [ ! -d /tmp/rimakata-bt ]'; rm -f "$R/patch-rusak"
 touch "$R/dipakai"; ok "dipakai pemutar bawaan: tidak diganggu" '[ "$(bt on)" = busy ] && ! running bluealsa'; rm -f "$R/dipakai"
 rm -f "$R/patch.hcd"; ok "tanpa file firmware" '! bt on > /dev/null'

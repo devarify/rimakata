@@ -1,26 +1,39 @@
 #include "fake_hw.h"
 
 #include <asoundlib.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
 
 #include "disc_hw.h"
 
 fake_hw hw = {.screen = 60, .touch = 1};
-#define RULE(x) do { if (!(x)) { fprintf(stderr, "SDK rule broken: %s (%s)\n", #x, __func__); abort(); } } while (0)
+#define RULE(x) do { if (!(x)) { fflush(stdout); fprintf(stderr, "SDK rule broken: %s (%s)\n", #x, __func__); abort(); } } while (0)
 
 struct disc_hw_audio { unsigned int rate; int powered, muted; };
-struct pcm { int usb; struct pcm_config c; unsigned int size; int running, ready, dead; long long written, played; double since; };
+struct pcm { int usb, fd; struct pcm_config c; unsigned int size; int running, ready, dead; long long written, played; double since; };
 static struct disc_hw_audio dac;
 static struct pcm *the_pcm;
 static int dac_open;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* As on the Disc: the library opens the card without closing it to other programs, and the kernel lets nobody in until all that have it open have let go. */
+static int take_card(void)
+{
+    static int card = -1; char path[40];
+    if (card < 0) card = memfd_create("pcm", MFD_CLOEXEC);
+    snprintf(path, sizeof(path), "/proc/self/fd/%d", card); int fd = open(path, O_RDWR); RULE(fd >= 0); while (flock(fd, LOCK_EX)) RULE(errno == EINTR); return fd;
+}
 
 static double clock_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
 
@@ -49,15 +62,57 @@ int disc_hw_audio_set_mute(disc_hw_audio *a, int m) { if (!a->powered) return -E
 int disc_hw_audio_set_power(disc_hw_audio *a, int p) { RULE(!the_pcm); if (p && !a->powered) a->muted = 1; a->powered = p; hw.dac_powered = p; return 0; }
 
 int disc_hw_backlight_get(unsigned int *p) { *p = (unsigned int)hw.screen; return 0; }
-int disc_hw_backlight_set(unsigned int p) { RULE(hw.screen > 0); hw.screen = (int)p; hw.screen_changes++; return 0; }
-int disc_hw_screen_set(unsigned int p) { hw.screen = (int)p; hw.screen_changes++; return 0; }
-int disc_hw_touch_set_awake(int a) { hw.touch = a; return 0; }
+/* At one percent nobody can make out what is on it. */
+static int light(unsigned int p) { bool up = hw.screen <= 1 && p > 1; hw.screen = (int)p; hw.screen_changes++; if (up && hw.on_light) hw.on_light(); return 0; }
+int disc_hw_backlight_set(unsigned int p) { RULE(hw.screen > 0); return light(p); }
+int disc_hw_screen_set(unsigned int p) { return light(p); }
+int disc_hw_touch_set_awake(int a) { if (hw.touch_fails > 0) { --hw.touch_fails; return -EIO; } hw.touch = a; return 0; }
 int disc_hw_battery_current_raw(int *c) { *c = -120; return 0; }
 int disc_hw_battery_voltage_uv(int *v) { *v = 3900000; return 0; }
 int disc_hw_battery_temperature_decic(int *t) { *t = 301; return 0; }
 
+/* Only the trace waits like this for the card. */
+int fdatasync(int fd) { usleep((useconds_t)hw.card_ms * 1000); return (int)syscall(SYS_fdatasync, fd); }
+
+/* The card has FAT, and this is how the kernel of the Disc writes it (4.4, fs/fat). A rename by itself is only a plan: that the old name is gone is written along
+ * with the folder, the entry under the new name along with the file it leads to, and the space of the file that was there before is given back as soon as nobody has
+ * that open, which the card may learn at any time. So for the files of an update, whose fresh ones end with ".baru": the old one is held until the card knows the
+ * new one, each is settled before the next, and never do two names lie on the card for the same space, or clearing one away would take the other along. And if the
+ * kernel has begun to write that entry by itself just before, the fsync of the file doesn't wait for it: only syncing the whole card does. */
+static struct { ino_t old, now; bool gone, there; } plan;
+static bool held(ino_t file)
+{
+    bool yes = false; DIR *d = opendir("/proc/self/fd");
+    for (struct dirent *e; d && (e = readdir(d));) { struct stat s; yes |= e->d_name[0] != '.' && fstat(atoi(e->d_name), &s) == 0 && s.st_ino == file && !s.st_nlink; }
+    if (d) closedir(d);
+    return yes;
+}
+#define THE_OLD_FILE_IS_HELD (!plan.old || held(plan.old))
+int rename(const char *from, const char *to)
+{
+    size_t n = strlen(from); struct stat was = {0}, is = {0}; if (n < 5 || strcmp(from + n - 5, ".baru")) return (int)syscall(SYS_rename, from, to);
+    bool the_one_before_is_on_the_card = !plan.now; stat(to, &was); stat(from, &is); int r = (int)syscall(SYS_rename, from, to); if (r) return r;
+    RULE(the_one_before_is_on_the_card); plan.old = was.st_ino; plan.now = is.st_ino; plan.gone = plan.there = false; RULE(THE_OLD_FILE_IS_HELD); return 0;
+}
+int fsync(int fd)
+{
+    struct stat s; usleep((useconds_t)hw.crash_ms * 1000);
+    if (plan.now && fstat(fd, &s) == 0) {
+        bool the_old_name_is_gone = plan.gone; RULE(THE_OLD_FILE_IS_HELD);
+        if (S_ISDIR(s.st_mode)) plan.gone = true;
+        else if (s.st_ino == plan.now) { RULE(the_old_name_is_gone); plan.there = true; if (hw.card_fails == 1) { plan.now = 0; errno = EIO; return -1; } }
+    }
+    return (int)syscall(SYS_fsync, fd);
+}
+int syncfs(int fd)
+{
+    if (plan.now) { bool the_new_name_was_written_first = plan.there; RULE(THE_OLD_FILE_IS_HELD); RULE(the_new_name_was_written_first); plan.now = 0; if (hw.card_fails == 2) { errno = EIO; return -1; } }
+    return (int)syscall(SYS_syncfs, fd);
+}
+bool fake_card_settled(void) { bool all = !plan.now; plan.now = 0; return all; }
+
 static int key_pipe[2] = {-1, -1};
-int disc_hw_keys_open(void) { if (pipe(key_pipe)) return -errno; fcntl(key_pipe[0], F_SETFL, O_NONBLOCK); return key_pipe[0]; }
+int disc_hw_keys_open(void) { if (pipe2(key_pipe, O_CLOEXEC)) return -errno; fcntl(key_pipe[0], F_SETFL, O_NONBLOCK); return key_pipe[0]; }
 int disc_hw_keys_read(int fd, unsigned int *code, int *value)
 { int k[2]; ssize_t n = read(fd, k, sizeof(k)); if (n < 0) return -errno; if (n != sizeof(k)) return -ENODEV; *code = (unsigned int)k[0]; *value = k[1]; return 1; }
 void fake_key(int code, int value) { int k[2] = {code, value}; if (write(key_pipe[1], k, sizeof(k)) < 0) abort(); }
@@ -79,7 +134,7 @@ struct pcm *pcm_open(unsigned int card, unsigned int dev, unsigned int flags, co
     int bytes = c->format == PCM_FORMAT_S32_LE ? 4 : c->format == PCM_FORMAT_S24_3LE ? 3 : c->format == PCM_FORMAT_S16_LE ? 2 : 0;
     RULE(!the_pcm && flags == PCM_OUT && c->channels == 2 && bytes);
     RULE(card ? (int)card == hw.usb_card && dev == 0 && !(dac_open && dac.powered) : dev == 3 && bytes == 4 && dac_open && dac.powered && dac.rate == c->rate);
-    struct pcm *p = calloc(1, sizeof(*p));
+    struct pcm *p = calloc(1, sizeof(*p)); p->fd = take_card();
     if (card) {
         p->usb = bytes; p->c = *c; p->size = c->period_size * c->period_count;
         p->ready = !hw.usb_gone && bytes <= hw.usb_most_bytes && (int)c->rate <= hw.usb_most_rate && p->size * bytes * 2 <= 1 << 20;
@@ -94,7 +149,7 @@ struct pcm *pcm_open(unsigned int card, unsigned int dev, unsigned int flags, co
     the_pcm = p; hw.pcm_opens++; heard_at = hw.frames;
     return p;
 }
-int pcm_close(struct pcm *p) { RULE(p == the_pcm); pthread_mutex_lock(&lock); advance(p); the_pcm = NULL; pthread_mutex_unlock(&lock); free(p); return 0; }
+int pcm_close(struct pcm *p) { RULE(p == the_pcm); pthread_mutex_lock(&lock); advance(p); the_pcm = NULL; pthread_mutex_unlock(&lock); close(p->fd); free(p); return 0; }
 int pcm_is_ready(const struct pcm *p) { return p->ready; }
 unsigned int pcm_get_buffer_size(const struct pcm *p) { return p->size; }
 const char *pcm_get_error(const struct pcm *p) { (void)p; return "pretend failure"; }
@@ -137,5 +192,5 @@ long fake_take_back(struct pcm *p, unsigned long n)
     p->written -= (long long)n; heard_at -= (long long)n; hw.taken_back++;
     return (long)n;
 }
-int pcm_get_file_descriptor(const struct pcm *p) { (void)p; return -1; }
+int pcm_get_file_descriptor(const struct pcm *p) { return p->fd; }
 long pcm_get_delay(struct pcm *p) { advance(p); if (hw.no_delay) return -1; return (long)(p->written - p->played); }

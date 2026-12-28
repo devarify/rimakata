@@ -22,7 +22,8 @@ typedef struct {
     bt_device list[24];
 } bt_status;
 
-bool bt_start(const char *script, void (*changed)(void));
+/* slow: a file that is made when this Disc doesn't take the chip's firmware at full speed. */
+bool bt_start(const char *script, const char *slow, void (*changed)(void));
 void bt_stop(void);
 void bt_get(bt_status *out);
 /* These return at once; the answer shows up in bt_get. */

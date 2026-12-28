@@ -3,6 +3,7 @@ import sys
 from PIL import Image, ImageDraw
 
 LISTS = {
+    "pembuka": ("D1-pembuka", "D3-bt-menyala", "D4-menunggu"),
     "layar": ("67-baterai", "68-baterai-player", "05-lirik"),
     "daftar": ("02-album", "03-isi-album", "18-isi-playlist"),
     "bagikan": ("80-bagikan-lirik", "76-bagikan-info", "78-bagikan-sampul"),
@@ -11,6 +12,7 @@ LISTS = {
     "saku": ("86-kunci", "85-privasi-id", "82-lirik-headphone"),
     "pilihan": ("88-layar", "89-latar-1", "91-baterai-sehat"),
     "sumber": ("94-tanpa-waktu", "96b-lirik-internet", "97-cadangan"),
+    "tentang": ("F0-tentang", "F3-tersedia", "F4-mengunduh"),
     "disc": ("25-bluetooth", "23-setelan-disc", "09-geser-waktu"),
     "wifi": ("30-tanpa-wifi", "33-wifi", "34-papan-ketik"),
     "cek": ("22-pengaturan", "28-cek"),

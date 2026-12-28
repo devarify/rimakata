@@ -11,7 +11,7 @@
 static enum { LIGHT_ON, LIGHT_DIM, LIGHT_OFF } light;
 static unsigned int full = 60;
 static uint64_t touched, off_since;
-static bool touch_asleep;
+static bool touch_asleep, waits, rests, finger; /* rests: no touch is to wake the screen; finger: one lies on the glass */
 static int most_s = 30, lyrics_s = 300, lock_s = 8;
 
 void power_init(void)
@@ -19,7 +19,7 @@ void power_init(void)
     unsigned int now = 0;
     light = LIGHT_ON;
     touched = now_ms();
-    touch_asleep = false;
+    touch_asleep = finger = false;
     if (disc_hw_backlight_get(&now) == 0 && now > 0)
         full = now;
     else
@@ -43,34 +43,69 @@ static void limits(screen_use use, uint64_t *dim, uint64_t *dark)
         *dim = 20000;
 }
 
+/* Not under a finger: it wouldn't tell when that goes, and the kernel would keep the next touch to itself. */
 static void sleep_touch(void)
 {
-    touch_asleep = disc_hw_touch_set_awake(0) == 0;
+    if (!finger && !touch_asleep)
+        touch_asleep = disc_hw_touch_set_awake(0) == 0;
 }
 
-static void wake(void)
+/* Nobody gets past the lock without it, so it is told more than once. */
+static void wake_touch(void)
+{
+    for (int i = 0; touch_asleep && i < 3; ++i)
+        touch_asleep = disc_hw_touch_set_awake(1) != 0;
+}
+
+void power_finger(bool down)
+{
+    finger = down;
+    if (light == LIGHT_OFF && rests)
+        sleep_touch();
+}
+
+void power_wake(bool wait)
 {
     if (light == LIGHT_DIM)
         disc_hw_backlight_set(full);
     if (light == LIGHT_OFF) {
-        int result = disc_hw_screen_set(full);
+        int result = disc_hw_screen_set(wait ? 1 : full);
         if (result) {
             note("Screen on: %s", strerror(-result));
             return;
         }
-        if (touch_asleep && disc_hw_touch_set_awake(1) == 0)
-            touch_asleep = false;
+        wake_touch();
+        waits = wait;
     }
     light = LIGHT_ON;
     touched = now_ms();
 }
 
-static void screen_off(void)
+bool power_waits(void)
 {
-    if (disc_hw_screen_set(0))
+    return waits;
+}
+
+void power_show(void)
+{
+    if (waits && disc_hw_backlight_set(full))
+        disc_hw_screen_set(full);
+    waits = false;
+}
+
+/* rest: no touch is to wake it. The touch panel then sleeps first, as the SDK asks. */
+static void screen_off(bool rest)
+{
+    rests = rest;
+    if (rest)
+        sleep_touch();
+    if (disc_hw_screen_set(0)) {
+        wake_touch();
         return;
+    }
     light = LIGHT_OFF;
     off_since = now_ms();
+    waits = false;
 }
 
 int power_update(screen_use use)
@@ -79,14 +114,14 @@ int power_update(screen_use use)
     limits(use, &dim, &dark);
     if (light == LIGHT_OFF) {
         /* For a minute a touch still wakes the screen; after that the touch chip rests and the power key does. */
-        if (!touch_asleep && now - off_since >= TOUCH_REST_MS)
-            sleep_touch();
-        return touch_asleep ? 60000 : (int)(TOUCH_REST_MS - (now - off_since));
+        if (now - off_since < TOUCH_REST_MS)
+            return (int)(TOUCH_REST_MS - (now - off_since));
+        finger = false; /* whatever has lain on it for so long */
+        sleep_touch();
+        return 60000;
     }
     if (idle >= dark) {
-        if (use == USE_LOCKED)
-            sleep_touch(); /* before the screen, as the SDK asks */
-        screen_off();
+        screen_off(use == USE_LOCKED);
         return 1000;
     }
     if (idle >= dim) {
@@ -101,28 +136,21 @@ int power_update(screen_use use)
     return (int)(dim - idle);
 }
 
-bool power_touch(void)
+void power_touch(void)
 {
-    bool was_off = light == LIGHT_OFF;
-    if (light != LIGHT_ON)
-        wake();
-    touched = now_ms();
-    return !was_off;
+    if (light == LIGHT_OFF)
+        return;
+    power_wake(false);
 }
 
-void power_toggle(void)
+void power_dark(void)
 {
-    if (light == LIGHT_OFF) {
-        wake();
-        return;
-    }
-    if (light == LIGHT_DIM)
-        disc_hw_backlight_set(full);
-    light = LIGHT_ON;
-    sleep_touch(); /* before the screen, as the SDK asks */
-    screen_off();
-    if (light != LIGHT_OFF && touch_asleep && disc_hw_touch_set_awake(1) == 0)
-        touch_asleep = false;
+    screen_off(true);
+}
+
+bool power_touch_sleeps(void)
+{
+    return light == LIGHT_OFF && touch_asleep;
 }
 
 bool power_screen_off(void)
@@ -142,6 +170,6 @@ bool power_screen_dim(void)
 
 void power_restore(void)
 {
-    if (light != LIGHT_ON)
-        wake();
+    power_wake(false);
+    power_show();
 }

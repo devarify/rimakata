@@ -225,7 +225,7 @@ static void part_bluetooth(void)
 }
 
 /* A DAC on the cable. The numbers it gets must be those of the song, whatever kind of samples it takes. */
-static char place[10][200];
+static char place[11][200];
 static const char *at_place(int i, const char *name, const char *text, size_t n) { snprintf(place[i], 200, "%s/%s", dir, name); if (text && !write_file(place[i], text, n)) exit(2); return place[i]; }
 static void cards(const char *text) { at_place(0, "cards", text, strlen(text)); }
 /* Headphones need two seconds to start, so while the music rests they are given silence, and that may never run out, whatever they tell about
@@ -376,6 +376,23 @@ static void part_clocks(void)
     CHECK(turns >= 9 && hw.pcm_opens == opens && !bad && !hw.underruns, "%u lagu, dibuka lagi %d kali, %d lompatan", turns, hw.pcm_opens - opens, bad); hw.speed = 0;
 }
 
+/* Other programs are started while the music plays, and stay for a while: for the words from the internet, for instance. They must not keep the sound card.
+ * On the listener's own Disc the next song waited 12.6 seconds for it, and going on after a pause 4.9, each time until the Wi-Fi was off again. */
+static void quick(const char *when) { uint64_t t = now_ms(); CHECK(wait_state(PLAYER_PLAYING, 6000), "%s", when); int took = (int)(now_ms() - t); CHECK(took < 700, "%s: %d ms", when, took); rest(150); }
+static void part_others(void)
+{
+    static const char stays[] = "sleep 3 > /dev/null 2>&1 &\nls -l /proc/$$/fd\n"; char out[4000]; const char *a = song("a.flac", "ms=20000"), *b = song("b.flac", "ms=20000"), *script = at_place(8, "lain.sh", stays, sizeof(stays) - 1);
+    at_place(1, "card2", NULL, 0); mkdir(place[1], 0755); at_place(1, "card2/pcm0p", "", 0); port.sound = dir; cards(" 2 [PD6 ]: USB-Audio - AKLIAM PD6\n"); hw.usb_card = 2; hw.usb_most_rate = 192000; hw.usb_most_bytes = 4;
+    for (int i = 0; i < 2; ++i) {
+        const char *way = i ? "USB" : "colokan"; ao_route(i ? AO_USB : ""); player_play(a, 0, false); quick(way);
+        CHECK(run_script(script, "x", "y", out, sizeof(out), 2500, NULL) == 0 && strstr(out, "lain.sh"), "%s", out);
+        char *more; for (char *row = strtok_r(out, "\n", &more); row; row = strtok_r(NULL, "\n", &more)) { char *to = strstr(row, " -> "), *n = to; while (n && n > row && n[-1] != ' ') --n; CHECK(!to || atoi(n) < 3 || strstr(to, "lain.sh"), "%s: %s", way, row); }
+        player_play(b, 0, false); quick(way);
+        CHECK(run_script(script, "x", "y", out, sizeof(out), 2500, NULL) == 0); player_pause(true); CHECK(wait_state(PLAYER_PAUSED, 1000)); player_pause(false); quick(way);
+        FILE *f = popen("sleep 3 > /dev/null 2>&1 & echo ya", "r"); CHECK(f && fgets(out, sizeof(out), f)); if (f) pclose(f); player_play(a, 0, false); quick(way);
+    }
+}
+
 /* Charging, as the firmware's supervisor does it. */
 static struct { unsigned long what[4000]; int count, plugged, level, broken; atomic_int news; } line;
 static void charger_news(void) { ++line.news; }
@@ -406,6 +423,12 @@ static void part_charge(void)
     line.broken = 2; rest(60); n = times(ON); CHECK(port_battery() == 95 && port_charger() == CHARGER_NONE); CHECK(line.what[line.count - 1] == METER_END || times(OFF) > 1); rest(80); CHECK(times(ON) == n); line.broken = 0; rest(200); CHECK(times(ON) == n + 3, "%d %d", times(ON), n); port_stop();
     line.broken = 1; charging("n", "device\n", true); CHECK(times(ON) == 0); port_stop(); line.broken = 0;
     port.status = at_place(8, "s", "Charging\n", 9); CHECK(port_battery() == 95 && port_charger() == CHARGER_FILLS); battery("101\n"); CHECK(port_battery() == -1); battery(""); CHECK(port_battery() == -1); port.status = at_place(8, "s", "Discharging\n", 12);
+    /* Where the firmware looks after it: the numbers are from the listener's own Disc, and its gauge has no word. One that always says 0 tells nothing. */
+    port.status = "/tidak/ada"; static const struct { const char *flows; bool cable; } gauge[] = {{"1363200\n", true}, {"800\n", true}, {"-1600\n", true}, {"-24000\n", false}, {"-136000\n", false}, {"0\n", false}, {"\n", false}};
+    for (int i = 0; i < 7; ++i) { at_place(10, "current_now", gauge[i].flows, strlen(gauge[i].flows)); CHECK(port_powered() == gauge[i].cable && port_charger() == CHARGER_NONE, "%s", gauge[i].flows); }
+    unlink(place[10]); CHECK(!port_powered()); port.status = at_place(8, "s", "Charging\n", 9); CHECK(port_powered()); port.status = at_place(8, "s", "Discharging\n", 12);
+    /* Its own look at the cable counts more than the gauge. */
+    at_place(10, "current_now", "800\n", 4); battery("50\n"); line.plugged = 0; charging("n", "device\n", true); CHECK(!port_powered()); line.plugged = 1; rest(60); CHECK(port_powered()); port_stop(); unlink(place[10]);
     /* The drivers have ways of their own: nothing filled in, or an odd number, is no charger. The meter may well say 0 and have told something. */
     battery("50\n"); line.broken = 3; charging("n", "device\n", true); CHECK(times(ON) == 0); port_stop(); line.broken = 0; line.plugged = 2; charging("n", "device\n", true); CHECK(times(ON) == 0); port_stop(); line.plugged = 1; line.broken = 4; charging("n", "device\n", true); CHECK(times(ON) == 3); port_stop(); line.broken = 0;
     /* The Disc's own limit is told apart from a charger that isn't there. */
@@ -440,6 +463,7 @@ int main(int argc, char **argv)
     else if (!strcmp(part, "charge")) part_charge();
     else if (!strcmp(part, "gapless")) part_gapless();
     else if (!strcmp(part, "clocks")) part_clocks();
+    else if (!strcmp(part, "lain")) part_others();
     else part_sleep();
     CHECK(hw.silent == 0, "%lld bagian dikirim ke jalur bisu", hw.silent); /* everything sent was heard */
     player_stop(); decoder_unload();

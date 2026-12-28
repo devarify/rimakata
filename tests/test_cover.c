@@ -7,6 +7,7 @@
 
 #include "check.h"
 #include "cover.h"
+#include "fake_hw.h"
 #include "guard.h"
 #include "jpeg.h"
 #include "tags.h"
@@ -161,23 +162,48 @@ static bool holds(const char *file, const char *what)
 {
     char *s = read_file(file, 1 << 20, NULL); bool yes = s && strstr(s, what); free(s); return yes;
 }
+/* The same within that time. */
+static bool comes(const char *file, const char *what, int ms) { for (int i = 0; i <= ms / 20; ++i) { if (holds(file, what)) return true; usleep(20000); } return false; }
+/* All of these, one after the other. */
+static bool in_order(const char *file, const char *const *rows, int count)
+{
+    char *s = read_file(file, 1 << 20, NULL), *p = s; for (int i = 0; p && i < count; ++i) if ((p = strstr(p, rows[i]))) p += strlen(rows[i]); free(s); return p != NULL;
+}
+
+static int times_in(const char *file, const char *what)
+{
+    char *s = read_file(file, 1 << 20, NULL); int n = 0; for (char *p = s; p && (p = strstr(p, what)); p += strlen(what)) ++n; free(s); return n;
+}
 
 static void test_guard(void)
 {
     const char *data = at("data"), *app = at("app"); char d[600], a[600]; snprintf(d, sizeof(d), "%s", data); snprintf(a, sizeof(a), "%s", app); mkdir(d, 0755); mkdir(a, 0755);
-    CHECK(!guard_start(d, a)); guard_step("langkah %d", 1); CHECK(file_exists(at("data/belum-selesai")) && holds(at("app/jejak.txt"), "langkah 1") && holds(at("app/jejak.txt"), " MB ")); guard_stop();
-    CHECK(!file_exists(at("data/belum-selesai")) && holds(at("app/jejak.txt"), "closed")); guard_step("sesudah"); guard_soon("sesudah"); CHECK(!holds(at("app/jejak.txt"), "sesudah"));
-    /* A restart: the process is simply gone. */
-    if (fork() == 0) { guard_start(d, a); guard_step("sebelum mati"); _exit(0); }
-    sleep(1); CHECK(file_exists(at("data/belum-selesai"))); setenv("RIMAKATA_GOOD_MS", "1500", 1);
-    CHECK(guard_start(d, a)); CHECK(holds(at("app/jejak-restart.txt"), "sebelum mati") && holds(at("app/jejak.txt"), "careful")); guard_soon("halaman"); sleep(5);
-    CHECK(!file_exists(at("data/belum-selesai")) && holds(at("app/jejak.txt"), "went well")); /* that minute was fine */
-    if (fork() == 0) { for (int i = 0; i < 9000; ++i) guard_step("panjang sekali"); _exit(0); }
-    guard_stop(); CHECK(!guard_start(d, a)); for (int i = 0; i < 400; ++i) guard_step("%0900d", i); guard_stop(); struct stat st; CHECK(stat(at("app/jejak.txt"), &st) == 0 && st.st_size < 135 << 10);
+    CHECK(!guard_start(d, a)); guard_step("langkah %d", 1); CHECK(file_exists(at("data/belum-selesai")) && comes(at("app/jejak.txt"), "langkah 1", 600) && holds(at("app/jejak.txt"), " MB ")); guard_stop();
+    CHECK(!file_exists(at("data/belum-selesai")) && holds(at("app/jejak.txt"), "closed")); guard_step("sesudah"); guard_soon("sesudah"); usleep(100000); CHECK(!holds(at("app/jejak.txt"), "sesudah"));
+    /* The card takes its time: whoever tells a step doesn't wait for it, and nothing is lost or mixed up. */
+    hw.card_ms = 600; uint64_t t = now_ms(); CHECK(!guard_start(d, a)); for (int i = 0; i < 12; ++i) if (i % 3) guard_step("baris %02d", i); else guard_soon("baris %02d", i); CHECK(now_ms() - t < 500, "%d ms", (int)(now_ms() - t));
+    static const char *const twelve[] = {"Rimakata ", "baris 00", "baris 01", "baris 02", "baris 03", "baris 04", "baris 05", "baris 06", "baris 07", "baris 08", "baris 09", "baris 10", "baris 11"};
+    CHECK(comes(at("app/jejak.txt"), "baris 11", 3000) && in_order(at("app/jejak.txt"), twelve, 13)); t = now_ms(); guard_step("terakhir"); CHECK(now_ms() - t < 100, "%d ms", (int)(now_ms() - t)); guard_stop(); static const char *const end[] = {"baris 11", "terakhir", "closed"}; CHECK(in_order(at("app/jejak.txt"), end, 3)); hw.card_ms = 0;
+    /* It goes there at once though, not within two seconds. */
+    CHECK(!guard_start(d, a)); usleep(300000); guard_step("segera"); CHECK(comes(at("app/jejak.txt"), "segera", 700)); guard_stop();
+    /* A restart: the process is simply gone. What it told a moment before is safe. */
+    if (fork() == 0) { guard_start(d, a); guard_step("sebelum mati"); usleep(400000); _exit(0); }
+    sleep(1); CHECK(file_exists(at("data/belum-selesai")));
+    /* The visit after that waits for the card at each step, so its trace would end exactly where it broke off. */
+    if (fork() == 0) { guard_start(d, a); guard_step("persis sebelum mati"); _exit(0); }
+    sleep(1); CHECK(holds(at("app/jejak-restart.txt"), "sebelum mati") && holds(at("app/jejak.txt"), "careful") && holds(at("app/jejak.txt"), "persis sebelum mati")); setenv("RIMAKATA_GOOD_MS", "1500", 1);
+    CHECK(guard_start(d, a)); CHECK(holds(at("app/jejak-restart.txt"), "persis sebelum mati") && holds(at("app/jejak.txt"), "careful")); guard_soon("halaman"); CHECK(comes(at("app/jejak.txt"), "went well", 6000) && holds(at("app/jejak.txt"), "halaman"));
+    CHECK(!file_exists(at("data/belum-selesai"))); /* that minute was fine */
+    hw.card_ms = 600; t = now_ms(); guard_step("tidak menunggu lagi"); CHECK(now_ms() - t < 100, "%d ms", (int)(now_ms() - t)); hw.card_ms = 0;
+    /* It never grows without end. */
+    guard_stop(); setenv("RIMAKATA_GOOD_MS", "60000", 1); CHECK(write_file(at("data/belum-selesai"), "1\n", 2) && guard_start(d, a)); for (int i = 0; i < 600; ++i) guard_step("%0900d", i); guard_stop(); struct stat st; CHECK(stat(at("app/jejak.txt"), &st) == 0 && st.st_size > 120 << 10 && st.st_size < 135 << 10, "%ld", (long)st.st_size);
     /* No card and no data folder: nothing happens, and it isn't careful for ever. */
     CHECK(!guard_start("/tidak/ada", "/tidak/ada")); guard_step("x"); guard_stop(); unsetenv("RIMAKATA_GOOD_MS");
     pid_t p = fork(); if (!p) { guard_start(d, a); guard_signals(); abort(); }
     sleep(1); CHECK(holds(at("app/jejak.txt"), "crash: signal 06")); CHECK(guard_start(d, a)); guard_stop();
+    /* What still waited for the card goes before the crash, and only once, also when the other thread comes by meanwhile. */
+    if (fork() == 0) { hw.card_ms = 800; guard_start(d, a); guard_signals(); usleep(300000); hw.crash_ms = 1200; guard_step("belum tertulis"); abort(); }
+    usleep(2000000); static const char *const last[] = {"Rimakata ", "belum tertulis", "crash: signal 06"}; CHECK(in_order(at("app/jejak.txt"), last, 3)); CHECK(times_in(at("app/jejak.txt"), "belum tertulis") == 1, "%d kali", times_in(at("app/jejak.txt"), "belum tertulis")); CHECK(guard_start(d, a)); guard_stop();
 }
 
 int main(int argc, char **argv)

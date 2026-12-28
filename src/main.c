@@ -6,12 +6,15 @@
 #include <link.h>
 #include <malloc.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
+#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <lvgl/lvgl.h>
@@ -20,19 +23,24 @@
 #include "disc_hw.h"
 #include "fbdev.h"
 #include "guard.h"
+#include "power.h"
 #include "stock.h"
 #include "ui.h"
 #include "util.h"
 
 #define SIZE 360
+#define POWEROFF "/sbin/poweroff"
+#define AGAIN "lanjut" /* started by the version before, after an update */
 
 static volatile sig_atomic_t stop;
+static char self[600]; /* the file of this program: an update puts another one in its place, so it is remembered from the start */
 static lv_color_t pixels[SIZE * SIZE];
 static int touch_fd = -1;
 static struct {
     int x, y;
     bool down;
 } touch;
+static bool stale; /* the finger came down on the logo: that was meant for nobody */
 
 static void on_signal(int number)
 {
@@ -87,12 +95,16 @@ static void read_touch(lv_indev_drv_t *driver, lv_indev_data_t *data)
 {
     (void)driver;
     bool more = read_report();
+    if (power_touch_sleeps()) /* left over from before, and it doesn't tell when a finger goes */
+        touch.down = false;
+    stale &= touch.down;
+    bool down = touch.down && !stale;
     int x = clamp(touch.x), y = clamp(touch.y);
     /* The panel is mounted upside down; LVGL turns these points together with the picture. */
-    bool pass = ui_touch(touch.down, SIZE - 1 - x, SIZE - 1 - y);
+    bool pass = ui_touch(down, SIZE - 1 - x, SIZE - 1 - y);
     data->point.x = (lv_coord_t)x;
     data->point.y = (lv_coord_t)y;
-    data->state = touch.down && pass ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    data->state = down && pass ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
     data->continue_reading = more;
 }
 
@@ -116,6 +128,9 @@ static void read_keys(int *fd)
 
 static void loop(void)
 {
+    while (read_report()) /* whoever got impatient has tapped on a page that wasn't there yet */
+        ;
+    stale = touch.down;
     int keys = disc_hw_keys_open();
     uint64_t before = now_ms();
     while (!stop && !ui_done() && fbdev_is_ready()) {
@@ -134,24 +149,48 @@ static void loop(void)
         close(keys);
 }
 
-/* The program lives on the card: hold its pages in memory, so pulling the card out doesn't crash it. */
-static int keep_in_memory(struct dl_phdr_info *info, size_t size, void *folder)
+/* The program lives on the card: hold its pages in memory, so pulling the card out doesn't crash it. All of it has to be
+ * read for that, so the first page doesn't wait for it. */
+static struct {
+    void *at;
+    size_t size;
+} parts[16];
+static size_t part_count;
+
+static int find_parts(struct dl_phdr_info *info, size_t size, void *folder)
 {
     (void)size;
     if (info->dlpi_name[0] && strncmp(info->dlpi_name, folder, strlen(folder)))
         return 0;
-    for (int i = 0; i < info->dlpi_phnum; ++i)
-        if (info->dlpi_phdr[i].p_type == PT_LOAD)
-            mlock((void *)(info->dlpi_addr + info->dlpi_phdr[i].p_vaddr), info->dlpi_phdr[i].p_memsz);
+    for (int i = 0; i < info->dlpi_phnum && part_count < ARRAY_LEN(parts); ++i)
+        if (info->dlpi_phdr[i].p_type == PT_LOAD) {
+            parts[part_count].at = (void *)(info->dlpi_addr + info->dlpi_phdr[i].p_vaddr);
+            parts[part_count++].size = info->dlpi_phdr[i].p_memsz;
+        }
     return 0;
+}
+
+static void *hold_parts(void *unused)
+{
+    (void)unused;
+    for (size_t i = 0; i < part_count; ++i)
+        mlock(parts[i].at, parts[i].size);
+    return NULL;
+}
+
+static void keep_in_memory(char *folder)
+{
+    pthread_t thread;
+    dl_iterate_phdr(find_parts, folder);
+    if (pthread_create(&thread, NULL, hold_parts, NULL) == 0)
+        pthread_detach(thread);
 }
 
 static void app_folder(char *out, size_t size)
 {
-    char exe[600];
-    ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
-    exe[n > 0 ? n : 0] = '\0';
-    path_dir(out, size, n > 0 ? exe : "./x");
+    ssize_t n = readlink("/proc/self/exe", self, sizeof(self) - 1);
+    self[n > 0 ? n : 0] = '\0';
+    path_dir(out, size, n > 0 ? self : "./x");
 }
 
 /* If memory ever runs out in spite of all care, the system shall end Rimakata and not something the Disc needs to stay up. */
@@ -167,8 +206,71 @@ static void step_back(void)
     mallopt(M_ARENA_MAX, 2);
 }
 
-int main(void)
+static char *const poweroff[] = {"poweroff", NULL};
+
+/* The Disc is to go off, and something in here doesn't end: it must not lie there in the dark until its battery is empty. So the
+ * system is asked all the same, and if that is of no use either, the Disc's own player shall come back. */
+static void overdue(int number)
 {
+    static volatile sig_atomic_t asked;
+    (void)number;
+    if (asked++)
+        _exit(1);
+    int kept = errno;
+    alarm(60);
+    if (!vfork()) {
+        execve(POWEROFF, poweroff, environ);
+        _exit(127);
+    }
+    errno = kept;
+}
+
+/* It was only to be closed, and something doesn't end: nobody shall be left in front of a picture that answers nothing. */
+static void give_up(int number)
+{
+    (void)number;
+    _exit(1);
+}
+
+/* As in the example of the Disc's makers: everything is closed by now, and the system is asked. It ends this program too, and
+ * that is waited for: if it left first, the Disc's own player would come back for a moment and light up the room. */
+static void switch_off(void)
+{
+    pid_t pid = 0;
+    int status = 0;
+    sync();
+    int error = posix_spawn(&pid, POWEROFF, NULL, NULL, poweroff, environ);
+    if (error) {
+        guard_still_on("the Disc was not switched off: %s", strerror(error));
+        return;
+    }
+    for (int i = 0; i < 30; ++i) {
+        if (waitpid(pid, &status, WNOHANG) == pid && WIFEXITED(status) && WEXITSTATUS(status)) {
+            guard_still_on("the Disc was not switched off: poweroff ended with %d", WEXITSTATUS(status));
+            return;
+        }
+        sleep(1);
+    }
+    guard_still_on("the Disc was not switched off: it is still on");
+}
+
+/* The version that was just fetched takes over in this same process, so for the Disc's own player the app was never closed. The
+ * last picture stays until the new one draws, which has to know what lay on the screen before the app was opened. */
+static void open_again(const struct fb_var_screeninfo *original)
+{
+    char row[12], nap[30];
+    ui_nap n = ui_nap_left();
+    snprintf(row, sizeof(row), "%u", original->yoffset);
+    snprintf(nap, sizeof(nap), "%d/%d", n.left, n.whole);
+    alarm(0); /* it would go along, and there nobody waits for it */
+    execv(self, (char *[]){self, AGAIN, row, nap, NULL});
+    guard_after("the new version was not opened: %s", strerror(errno));
+}
+
+int main(int argc, char **argv)
+{
+    bool again = argc > 2 && !strcmp(argv[1], AGAIN); /* later versions may say more than this one does */
+    long age = again ? process_age_ms(getpid()) : 0; /* of the version before */
     step_back();
     guard_signals();
     char app[600];
@@ -191,6 +293,8 @@ int main(void)
         fprintf(stderr, "This needs the 360 x 360 screen of the Snowsky Disc\n");
         return 1;
     }
+    if (again)
+        original.yoffset = atoi(argv[2]) == SIZE ? SIZE : 0;
     touch_fd = open_touch();
     if (touch_fd < 0) {
         fprintf(stderr, "Touch screen not found\n");
@@ -199,7 +303,7 @@ int main(void)
     lv_init();
     fbdev_init();
     int result = 1;
-    if (fbdev_is_ready() && decoder_load()) {
+    if (fbdev_is_ready()) {
         static lv_disp_draw_buf_t buffer;
         static lv_disp_drv_t display;
         static lv_indev_drv_t pointer;
@@ -216,17 +320,51 @@ int main(void)
         pointer.read_cb = read_touch;
         lv_indev_drv_register(&pointer);
 
-        static const http_server server = {"lrclib.net", "443", "/api", NULL}, spare = {"api.lrcmux.dev", "443", "/compat/lrclib/api", NULL};
+        static const http_server server = {.host = "lrclib.net", .port = "443", .base = "/api"};
+        static const http_server spare = {.host = "api.lrcmux.dev", .port = "443", .base = "/compat/lrclib/api"};
+        static const http_server files = {.host = "raw.githubusercontent.com", .port = "443", .base = "/devarify/rimakata/main/dist", .accept = "*/*"};
+        static const http_server api = {.host = "api.github.com", .port = "443", .base = "/repos/devarify/rimakata/contents/dist", .accept = "application/vnd.github.raw+json"};
         ui_options options = {.music = "/tmp/sdcard", .data = "/usr/data/rimakata", .app = app,
-                              .cjk_font = "/usr/project/config/fonts/SourceHanSans-Regular.ttc", .server = &server, .spare = &spare, .stock_songs = STOCK_SONGS, .stock_settings = STOCK_SETTINGS, .stock_wifi = STOCK_WIFI};
-        ui_start(&options);
-        dl_iterate_phdr(keep_in_memory, app);
-        loop();
-        ui_stop();
-        decoder_unload();
-        result = fbdev_is_ready() ? 0 : 1;
+                              .cjk_font = "/usr/project/config/fonts/SourceHanSans-Regular.ttc", .server = &server, .spare = &spare, .update = &files, .update_again = &api, .stock_songs = STOCK_SONGS, .stock_settings = STOCK_SETTINGS, .stock_wifi = STOCK_WIFI,
+                              .can_switch_off = access(POWEROFF, X_OK) == 0 && geteuid() == 0};
+        if (again)
+            guard_goes_on();
+        if (again && argc > 3 && sscanf(argv[3], "%d/%d", &options.nap.left, &options.nap.whole) != 2)
+            options.nap = (ui_nap){0};
+        ui_welcome(&options);
+        long logo = process_age_ms(getpid()) - age;
+        if (decoder_load()) {
+            long decoder = process_age_ms(getpid()) - age;
+            ui_start();
+            ui_step();
+            lv_refr_now(NULL);
+            long page = process_age_ms(getpid()) - age;
+            if (again)
+                guard_step("opened: logo after %ld ms, decoder %ld, first page %ld; started by the version before", logo, decoder, page);
+            else
+                guard_step("opened: logo after %ld ms, decoder %ld, first page %ld; started by one that is %ld ms older", logo, decoder, page, process_age_ms(getppid()) - page);
+            keep_in_memory(app);
+            loop();
+            action.sa_handler = ui_switch_off() ? overdue : give_up; /* for all that follows, until this program has ended */
+            action.sa_flags = SA_RESTART;
+            sigaction(SIGALRM, &action, NULL);
+            alarm(90);
+            ui_stop();
+            decoder_unload();
+            result = fbdev_is_ready() ? 0 : 1;
+        } else {
+            guard_step("no decoder in this firmware");
+            guard_stop();
+        }
     }
     fbdev_exit();
+    if (ui_opens_again() && !stop)
+        open_again(&original);
+    if (ui_switch_off()) {
+        if (!stop) /* somebody ended it from outside meanwhile */
+            switch_off();
+        power_restore(); /* it is still there: so the Disc's own player takes over, as always */
+    }
     ioctl(fb, FBIOPAN_DISPLAY, &original);
     close(fb);
     close(touch_fd);

@@ -3,6 +3,7 @@
 #include <asoundlib.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -141,6 +142,15 @@ static struct {
     uint64_t at;     /* when that was last changed */
     bool refused, told;
 } kept;
+
+/* tinyalsa leaves the card open to every program that is started meanwhile, and nobody can open it again before that has ended. */
+static struct pcm *open_card(unsigned int card, unsigned int device, struct pcm_config *config)
+{
+    struct pcm *p = pcm_open(card, device, PCM_OUT, config);
+    if (p && pcm_is_ready(p))
+        fcntl(pcm_get_file_descriptor(p), F_SETFD, FD_CLOEXEC);
+    return p;
+}
 
 /* tinyalsa has no name for it. Returns how many frames came back. */
 static long take_back(struct pcm *p, unsigned long frames)
@@ -317,7 +327,7 @@ static bool open_pcm(unsigned int rate)
             .start_threshold = rate / shapes[i].per_second * shapes[i].start,
         };
         guard_soon("sound: PCM at %u Hz", rate);
-        pcm = pcm_open(DISC_HW_PCM_CARD, DISC_HW_PCM_DEVICE, PCM_OUT, &config);
+        pcm = open_card(DISC_HW_PCM_CARD, DISC_HW_PCM_DEVICE, &config);
         if (pcm && pcm_is_ready(pcm)) {
             int result = disc_hw_audio_set_mute(dac, 0);
             if (result)
@@ -357,7 +367,7 @@ static bool open_usb(unsigned int rate)
             .format = kinds[i / 3].format,
             .start_threshold = rate / 50 * 4,
         };
-        pcm = pcm_open((unsigned int)card, 0, PCM_OUT, &config);
+        pcm = open_card((unsigned int)card, 0, &config);
         if (pcm && pcm_is_ready(pcm)) {
             usb_bytes = kinds[i / 3].bytes;
             usb_told = false;

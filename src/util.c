@@ -98,6 +98,27 @@ bool write_file(const char *path, const void *data, size_t length)
     return ok;
 }
 
+long process_age_ms(int pid)
+{
+    char path[40], text[600];
+    size_t n = 0;
+    snprintf(path, sizeof(path), "/proc/%d/stat", pid);
+    FILE *f = fopen(path, "re");
+    if (f) {
+        n = fread(text, 1, sizeof(text) - 1, f);
+        fclose(f);
+    }
+    text[n] = '\0';
+    char *at = strrchr(text, ')'); /* the end of the second value, a name that may hold anything; the 22nd is wanted */
+    for (int i = 2; at && i < 22; ++i)
+        at = strchr(at + 1, ' ');
+    struct timespec now;
+    if (!at || clock_gettime(CLOCK_BOOTTIME, &now))
+        return -1;
+    long long began = strtoll(at, NULL, 10) * 1000 / sysconf(_SC_CLK_TCK), ms = now.tv_sec * 1000LL + now.tv_nsec / 1000000 - began;
+    return ms < 0 ? 0 : (long)ms;
+}
+
 double memory_free(void)
 {
     char text[2000];
@@ -306,7 +327,9 @@ char *notes(void)
 
 int run_script(const char *script, const char *command, const char *argument, char *out, size_t size, int limit_ms, atomic_bool *stop)
 {
-    int pipes[2];
+    int pipes[2], most = (int)sysconf(_SC_OPEN_MAX);
+    if (most < 0 || most > 1024)
+        most = 1024;
     if (pipe2(pipes, O_CLOEXEC))
         return -1;
     pid_t child = fork();
@@ -315,6 +338,10 @@ int run_script(const char *script, const char *command, const char *argument, ch
         int nothing = open("/dev/null", O_RDWR);
         dup2(nothing, 0);
         dup2(pipes[1], 1);
+        /* Not every library keeps its files to this program. The sound card is one of them: what the script leaves running, for
+         * the Wi-Fi, would have it open as well, and the next song would have to wait until that is over. */
+        for (int fd = 3; fd < most; ++fd)
+            close(fd);
         sigset_t none;
         sigemptyset(&none);
         sigprocmask(SIG_SETMASK, &none, NULL);

@@ -6,17 +6,19 @@ DEPS ?= $(HOME)/rimakata-dev
 SDK ?= $(DEPS)/sdk
 MBEDTLS ?= $(DEPS)/mbedtls
 BUILD ?= $(DEPS)/build/make
-VERSION := 1.4.1
+VERSION := 1.6.0
 # Waktu rilis, dipasang tetap supaya kode yang sama selalu menghasilkan program yang sama. Naikkan bersama VERSION:
-# date -u -d 2026-12-28 +%s
-BUILD_TIME := 1798416000
+# date -u -d "2026-12-28 12:00" +%s
+BUILD_TIME := 1798459200
+# Kunci pribadi untuk menandatangani rilis. Tidak pernah masuk ke repositori; pasangannya assets/pembaruan.pub.
+KEY ?= $(DEPS)/kunci-pembaruan.pem
 
 T := $(SDK)/third_party
 CROSS ?= $(SDK)/toolchain/bin/mips-linux-gnu-
 # libisl yang dibutuhkan kompiler SDK, bila sistem tidak punya
 export LD_LIBRARY_PATH := $(DEPS)/hostlibs/root/usr/lib/x86_64-linux-gnu:$(LD_LIBRARY_PATH)
 
-NAMES := util guard eq bt lrc tags decoder library store player audio_out http roots wifi lyrics jpeg cover text power draw roll queue search lists stock port cell report ui
+NAMES := util guard eq bt lrc tags decoder library store player audio_out http roots wifi lyrics update jpeg cover text power draw logo splash about roll queue search lists stock port cell report ui
 INCLUDES := -Isrc -Ithird_party -I$(MBEDTLS)/include -I$(SDK)/include -I$(T)/fiio_decoder/include \
     -I$(T)/tinyalsa/include/tinyalsa -I$(T)/lvgl/include -I$(T)/lvgl/include/lvgl/src -I$(T)/freetype/include/freetype2
 # 64 bit: tanpa ini, map di kartu tertentu terbaca kosong dan file di atas 2 GB terlewat.
@@ -46,7 +48,7 @@ $(O)/%.o: src/%.c Makefile | $(O)
 # Semua bergantung pada Makefile juga: objek dari opsi lama membuat hasilnya beda dengan bangun dari awal.
 $(O)/cJSON.o: third_party/cJSON.c Makefile | $(O)
 	$(CROSS)gcc $(DISC_FLAGS) -c $< -o $@
-$(O)/fonts_data.o: src/fonts_data.S $(wildcard assets/fonts/*.?tf) | $(O)
+$(O)/fonts_data.o: src/fonts_data.S $(wildcard assets/fonts/*.?tf) assets/pembaruan.pub | $(O)
 	$(CROSS)gcc -c $< -o $@
 $(O)/fbdev.o: $(T)/lv_drivers/display/fbdev.c Makefile | $(O)
 	$(CROSS)gcc $(DISC_FLAGS) $(DRIVER) -c $< -o $@
@@ -63,6 +65,7 @@ package: $(O)/rimakata
 	$(CROSS)strip -o $(OUT)/rimakata $(O)/rimakata
 	cp $(SDK)/lib/libdisc_hw.so.1 assets/app.json assets/icon.png src/wifi.sh src/bt.sh LISENSI.txt $(OUT)/
 	$(MAKE) zip
+	python3 tools/buat_terbaru.py $(VERSION) $(KEY) assets/pembaruan.pub dist
 # Isinya hanya folder apps, supaya pengguna tidak salah menyalin seluruh kode sumber.
 zip:
 	python3 tools/buat_zip.py
@@ -73,8 +76,9 @@ SAN ?= address,undefined
 PC_FLAGS := -O1 -g -fno-omit-frame-pointer -fsanitize=$(SAN) -fno-sanitize-recover=undefined -pthread -Itests $(INCLUDES) $(DEFINES) -DRK_TEST
 PC_OBJ := $(NAMES:%=$(H)/%.o) $(H)/fake_hw.o $(H)/cJSON.o $(H)/fonts_data.o
 PC_LIBS = $(H)/liblvgl.a $(H)/ft/libfreetype.a $(H)/libmbed.a -lm -ldl
-PROGRAMS := $(H)/test_core $(H)/test_cover $(H)/test_player $(H)/test_net $(H)/sim
+PROGRAMS := $(H)/test_core $(H)/test_cover $(H)/test_player $(H)/test_net $(H)/test_update $(H)/test_main $(H)/sim
 
+$(H)/test_main.o: WARN += $(DRIVER) -Wno-return-local-addr
 $(H)/%.o: src/%.c Makefile | $(H)
 	gcc $(WARN) $(PC_FLAGS) -c $< -o $@
 $(H)/%.o: tests/%.c Makefile | $(H)
@@ -83,7 +87,7 @@ $(H)/fast_player.o: src/player.c Makefile | $(H)
 	gcc $(WARN) $(PC_FLAGS) -DSLEEP_AFTER_MS=2000 -c $< -o $@
 $(H)/cJSON.o: third_party/cJSON.c Makefile | $(H)
 	gcc $(PC_FLAGS) -c $< -o $@
-$(H)/fonts_data.o: src/fonts_data.S $(wildcard assets/fonts/*.?tf) | $(H)
+$(H)/fonts_data.o: src/fonts_data.S $(wildcard assets/fonts/*.?tf) assets/pembaruan.pub | $(H)
 	gcc -c $< -o $@
 $(H)/tls/%.o: $(MBEDTLS)/library/%.c src/mbedtls_config.h Makefile | $(H)
 	gcc -O1 -w $(INCLUDES) $(DEFINES) -c $< -o $@

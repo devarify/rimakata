@@ -26,6 +26,7 @@
 #define METER_OFF 0x20004116ul
 #define METER_USB 500 /* above this there is power on the cable */
 #define PROTECT_AT 80
+#define FLOWS_OUT -5000 /* microamperes; measured on the Disc: about 800 with a cable while nothing is charged, -136000 without one */
 #define COLDEST 0 /* tenths of a degree: outside of these the firmware's own charging screen doesn't charge either */
 #define HOTTEST 550
 
@@ -171,6 +172,16 @@ charger_state port_charger(void)
         return (charger_state)charger_now;
     peek(port.status, s, sizeof(s)); /* the firmware looks after it: not every gauge tells */
     return !strncmp(s, "Charging", 8) ? CHARGER_FILLS : CHARGER_NONE;
+}
+
+/* Where the firmware looks after the charger, the Disc's gauge has no word for it. But then nothing flows out of the battery.
+ * A plain 0 is what a gauge says that doesn't measure. */
+bool port_powered(void)
+{
+    long current;
+    if (port_charger() != CHARGER_NONE)
+        return true;
+    return !running && port_gauge("current_now", &current) && current && current > FLOWS_OUT;
 }
 
 int port_battery(void)

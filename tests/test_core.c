@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <signal.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "cell.h"
@@ -545,6 +547,14 @@ static uint64_t flow(uint64_t t, int *percent, int to, double mah, long ua)
     return t;
 }
 
+/* How long ago a process began: tells how much of the wait for the first page was before our time. */
+static void test_age(void)
+{
+    pid_t p = fork(); if (!p) { usleep(900000); _exit(0); }
+    usleep(500000); long age = process_age_ms(p); CHECK(age >= 450 && age < 800, "%ld ms", age);
+    kill(p, SIGKILL); waitpid(p, NULL, 0); CHECK(process_age_ms(p) == -1 && process_age_ms(0) == -1); CHECK(process_age_ms(1) > 1000);
+}
+
 static void test_cell(void)
 {
     int p = 6;
@@ -600,6 +610,7 @@ int main(int argc, char **argv)
     test_library(root);
     test_equalizer();
     test_cell();
+    test_age();
     if (!*part)
         test_presets(from, to);
     test_stock(root);

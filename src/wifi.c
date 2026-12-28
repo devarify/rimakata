@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "guard.h"
 #include "http.h"
 #include "store.h"
 #include "util.h"
@@ -247,8 +248,11 @@ bool wifi_import(const char *path)
 int wifi_scan(wifi_net *list, int max, atomic_bool *stop)
 {
     static char out[16384];
-    if (run("scan", out, sizeof(out), 30000, stop) != 0)
+    uint64_t from = now_ms();
+    if (run("scan", out, sizeof(out), 30000, stop) != 0) {
+        guard_soon("wifi: no list after %d ms", (int)(now_ms() - from));
         return -1;
+    }
     is_up = true;
     saved_net saved[MAX_SAVED];
     char theirs[40][65];
@@ -303,6 +307,7 @@ int wifi_scan(wifi_net *list, int max, atomic_bool *stop)
             list[k] = list[k - 1];
             list[k - 1] = t;
         }
+    guard_soon("wifi: %d networks in %d ms", count, (int)(now_ms() - from));
     return count;
 }
 
@@ -312,13 +317,18 @@ wifi_result wifi_up(atomic_bool *stop)
         return WIFI_NO_NETWORK;
     char out[256];
     is_up = true;
-    return run("up", out, sizeof(out), 45000, stop) == 0 ? WIFI_OK : WIFI_FAILED;
+    uint64_t from = now_ms();
+    bool there = run("up", out, sizeof(out), 45000, stop) == 0;
+    guard_soon("wifi: %s %d ms", there ? "on in" : stop && *stop ? "called off after" : "no connection after", (int)(now_ms() - from));
+    return there ? WIFI_OK : WIFI_FAILED;
 }
 
 void wifi_down(void)
 {
     char out[64];
-    if (is_up)
+    if (is_up) {
         run("down", out, sizeof(out), 8000, NULL);
+        guard_soon("wifi: off");
+    }
     is_up = false;
 }

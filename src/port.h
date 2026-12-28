@@ -34,6 +34,8 @@ bool port_gauge(const char *name, long *value);
 /* The same for a word. Empty when it isn't told. */
 void port_gauge_word(const char *name, char *out, size_t size);
 charger_state port_charger(void);
+/* Whether the cable brings power, so that nothing is used up. This can be told even where port_charger can't. */
+bool port_powered(void);
 
 /* Only the tests change these. */
 typedef struct {
