@@ -5,6 +5,8 @@
 #include <stdint.h>
 
 #define THEME_COUNT 8
+/* Behind the lyrics: a colour of the album, its picture out of focus, black, or a dark tone of one of the themes. */
+enum { BACK_ALBUM, BACK_PICTURE, BACK_BLACK, BACK_COLOR, BACK_COUNT = BACK_COLOR + THEME_COUNT };
 #define EARS_REST 1 /* remind of a break */
 #define EARS_USB 2  /* ask before a DAC gets loud */
 
@@ -13,6 +15,7 @@ typedef struct {
     int32_t position_ms;
     bool playing, on_lyrics;
     int volume, far_volume, usb_volume; /* sockets, Bluetooth, USB */
+    int volume_before_14;   /* of the sockets, as versions up to 1.3.0 counted it; -1: none was saved */
     int eq;                 /* -1 as on the Disc, 0 off, or a preset */
     int color;              /* of the menus, 0 to THEME_COUNT - 1 */
     int ears;               /* EARS_REST and EARS_USB, both on at first */
@@ -20,8 +23,13 @@ typedef struct {
     char lang[12]; /* empty: follow the system */
     bool shuffle;
     bool online;      /* look for lyrics on the internet; on at first */
+    bool spare;       /* and also ask the second source; off at first */
     bool disc_wifi;   /* use the networks the Disc knows; on at first */
     bool lock;        /* a touch that woke the screen opens nothing; on at first */
+    int lock_shows, lock_after;  /* seconds: how long the locked screen stays lit, and how long after it went dark it locks */
+    int dark_after, lyrics_dark; /* seconds until the screen goes dark; on lyrics 0 is never */
+    int lyrics_back;  /* what is behind the lyrics, one of BACK_ or BACK_COLOR + a theme */
+    int battery_mah;  /* as measured, or 0 */
     bool carry_on;    /* songs like the last one follow when the queue is over; on at first */
     int repeat;       /* 0 off, 1 all, 2 one */
     int source;       /* what the queue was made from, and its name */

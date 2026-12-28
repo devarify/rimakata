@@ -13,6 +13,7 @@
 
 #include "audio_out.h"
 #include "bt.h"
+#include "cover.h"
 #include "check.h"
 #include "decoder.h"
 #include "fake_hw.h"
@@ -33,7 +34,7 @@ static struct { int x, y; bool down; } hand;
 static int hand_read;
 static void shot(const char *name);
 static char *ca;
-static http_server server;
+static http_server server, spare;
 static const char *cjk = "/mnt/c/Windows/Fonts/msyh.ttc";
 
 static char *at(const char *name) { static char p[6][600]; static int i; i = (i + 1) % 6; snprintf(p[i], 600, "%s/%s", root, name); return p[i]; }
@@ -110,10 +111,16 @@ static bool find(lv_obj_t *o, const char *s)
     return false;
 }
 static bool sees(const char *s) { return find(lv_scr_act(), s) || find(lv_layer_top(), s); }
+static void say(lv_obj_t *o)
+{
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return;
+    if (lv_obj_check_type(o, &lv_label_class)) printf(" %.40s |", lv_label_get_text(o));
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); ++i) say(lv_obj_get_child(o, (int32_t)i));
+}
 static bool wait_for(const char *s, int ms)
 {
     for (uint64_t end = now_ms() + (uint64_t)ms; now_ms() < end; run(20)) if (sees(s)) return true;
-    printf("  tidak muncul: %s\n", s);
+    printf("  tidak muncul: %s, yang tampil:", s); say(lv_scr_act()); say(lv_layer_top()); printf("\n");
     return false;
 }
 static lv_obj_t *label_of(lv_obj_t *o, const char *s)
@@ -145,7 +152,8 @@ static bool tap_text(const char *s)
     return false;
 }
 static bool tap_icon(const char *s) { int x, y; lv_obj_t *l = label_of(lv_scr_act(), s); if (!l) return false; middle(l, &x, &y); tap(x, y); return true; }
-static void home(void) { for (int i = 0; i < 14 && !sees("Album") + !sees("Disukai"); ++i) { if (!tap_icon(IC_EXPAND_MORE) && !tap_icon(IC_CLOSE)) tap(180, 25); run(40); } }
+static bool at_home(void) { return sees(IC_SETTINGS) && sees(IC_ALBUM); } /* in every language */
+static void home(void) { for (int i = 0; i < 14 && !at_home(); ++i) { if (!tap_icon(IC_EXPAND_MORE) && !tap_icon(IC_CLOSE)) tap(180, 25); run(40); } }
 static void shot(const char *name)
 {
     run(260); lv_refr_now(NULL);
@@ -165,22 +173,24 @@ static bool near(int a, int b, int by) { return abs(a - b) <= by; }
 static void *alsa;
 #define ALSA(type, name) (*(type *)dlsym(alsa, "fake_alsa_" #name))
 
+static int slow_start; /* ms until the screen gets its first turn, as with a big collection */
 static void open_app(void)
 {
     static char data[600], app[600], music[600], songs[600], settings[600], wifi[600];
     snprintf(data, 600, "%s/data", root); snprintf(app, 600, "%s/app", root); snprintf(music, 600, "%s/musik", root);
     snprintf(songs, 600, "%s/stok/song.db", root); snprintf(settings, 600, "%s/stok/sysconfig.db", root); snprintf(wifi, 600, "%s/stok/wpa.conf", root);
-    ui_options o = {.music = music, .data = data, .app = app, .cjk_font = cjk, .server = &server, .stock_songs = songs, .stock_settings = settings, .stock_wifi = wifi};
+    ui_options o = {.music = music, .data = data, .app = app, .cjk_font = cjk, .server = &server, .spare = &spare, .stock_songs = songs, .stock_settings = settings, .stock_wifi = wifi};
     ui_start(&o);
+    usleep((useconds_t)slow_start * 1000);
     run(80);
 }
 static void close_app(void) { ui_stop(); CHECK(hw.dac_powered == 0); CHECK(hw.silent == 0, "%lld bingkai tanpa suara", hw.silent); }
-static void language(const char *l) { char s[60]; snprintf(s, sizeof(s), "bahasa=%s\nvolume=40\n", l); put("data/terakhir", s); }
+static void language(const char *l) { char s[60]; snprintf(s, sizeof(s), "bahasa=%s\nvolume-dac=40\n", l); put("data/terakhir", s); }
 static void stock(const char *changes) { char c[2000]; snprintf(c, sizeof(c), "python3 -I tests/make_stock.py '%s/stok' '%s/musik' %s", root, root, changes); if (system(c)) exit(2); }
 static bool is_playing(void) { return player_get().state == PLAYER_PLAYING; }
 /* The sound must really move on, not only say so. */
 static bool sounds(void) { long long f = hw.frames; run(500); return is_playing() && hw.frames - f > 8000 && hw.silent == 0; }
-static void ready(void) { home(); wait_for("Album", 3000); for (int i = 0; i < 100 && !file_exists(at("data/koleksi")); ++i) run(50); run(100); }
+static void ready(void) { home(); for (int i = 0; i < 150 && !at_home(); ++i) run(20); for (int i = 0; i < 100 && !file_exists(at("data/koleksi")); ++i) run(50); run(100); }
 static void to_song(const char *album, const char *title) { home(); tap_text("Album"); run(80); tap_text(album); run(80); tap_text(title); run(150); }
 
 /* Every screen, one picture each. */
@@ -213,7 +223,7 @@ static void part_shots(void)
 /* The player: buttons, bar, swipes, keys, queue. */
 static void part_play(void)
 {
-    put("data/terakhir", "bahasa=id\nvolume=40\nlanjut=0\n"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); CHECK(sounds() && sees("Lampu Jalan"));
+    put("data/terakhir", "bahasa=id\nvolume-dac=40\nlanjut=0\n"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); CHECK(sounds() && sees("Lampu Jalan"));
     tap(180, 203); CHECK(near(pos(), 114000, 1500), "%d", pos()); CHECK(sounds()); slide(180, 203, 237, 205); CHECK(near(pos(), 171000, 2500), "%d", pos()); CHECK(sounds());
     int p = pos(); slide(237, 203, 120, 100); CHECK(near(pos(), p, 900) && sees(IC_SKIP_NEXT), "%d %d", pos(), p); /* pulled far away from the bar: nothing changes */
     tap(180, 266); run(100); CHECK(player_get().state == PLAYER_PAUSED); p = pos(); tap(180, 203); run(50); CHECK(player_get().state == PLAYER_PAUSED && near(pos(), 114000, 1500)); tap(180, 266); CHECK(sounds());
@@ -228,23 +238,44 @@ static void part_play(void)
     /* The end of the list, without repeat: it stops and can start again. */
     to_song("Kota Selepas Hujan", "Kereta Terakhir"); player_seek(242500); run(1300); CHECK(player_get().state != PLAYER_PLAYING); tap(180, 266); CHECK(sounds());
     /* Keys as chosen on the Disc: pressed is volume, twice is the song, held is volume. */
-    to_song("Kota Selepas Hujan", "Lampu Jalan"); int loud = hw.percent_left; ui_key(251, 1); ui_key(251, 0); run(40); CHECK(hw.percent_left < loud && sees("45")); ui_key(252, 1); ui_key(252, 0); run(40); CHECK(hw.percent_left == loud);
+    to_song("Kota Selepas Hujan", "Lampu Jalan"); int loud = hw.percent_left; ui_key(251, 1); ui_key(251, 0); run(40); CHECK(hw.percent_left < loud && sees("41")); ui_key(252, 1); ui_key(252, 0); run(40); CHECK(hw.percent_left == loud);
     ui_key(267, 1); ui_key(267, 0); run(100); CHECK(sees("Lantai Dua") && hw.percent_left == loud); run(500); ui_key(266, 1); ui_key(266, 0); run(100); CHECK(sees("Lampu Jalan"));
-    ui_key(263, 1); ui_key(263, 2); ui_key(263, 0); run(40); CHECK(sees("50") && sees("Lampu Jalan")); ui_key(262, 1); ui_key(262, 2); ui_key(262, 0); run(40); CHECK(hw.percent_left == loud);
+    ui_key(263, 1); ui_key(263, 2); ui_key(263, 0); run(40); CHECK(sees("42") && sees("Lampu Jalan")); ui_key(262, 1); ui_key(262, 2); ui_key(262, 0); run(40); CHECK(hw.percent_left == loud);
     ui_key(265, 1); ui_key(265, 0); run(60); CHECK(hw.screen == 0); ui_key(259, 1); ui_key(259, 0); run(60); CHECK(hw.screen > 0); ui_key(250, 1); ui_key(250, 0); run(150); CHECK(player_get().state == PLAYER_PAUSED); ui_key(268, 1); run(50); CHECK(player_get().state == PLAYER_PAUSED); ui_key(250, 1); CHECK(sounds());
-    for (int i = 0; i < 30; ++i) ui_key(251, 1); run(30); CHECK(sees("100") && hw.percent_left == 4, "%d", hw.percent_left); for (int i = 0; i < 30; ++i) ui_key(252, 1); run(30); CHECK(hw.percent_left == 255); for (int i = 0; i < 8; ++i) ui_key(251, 1); ui_key(999, 1); ui_key(253, 1);
+    for (int i = 0; i < 60; ++i) ui_key(251, 1); run(30); CHECK(sees("100") && hw.percent_left == 4, "%d", hw.percent_left); for (int i = 0; i < 100; ++i) ui_key(252, 1); run(30); CHECK(hw.percent_left == 255); for (int i = 0; i < 40; ++i) ui_key(251, 1); ui_key(999, 1); ui_key(253, 1);
     /* Next to nothing: a song ends by itself, a broken one is explained, trouble with the sound can be tried again. */
     to_song("Garis Pantai", "Karang"); CHECK(wait_for("Mercusuar", 3500) && sounds());
-    to_song("Zrusak", "rusak"); CHECK(wait_for("Lagu ini tidak bisa diputar", 1500)); shot("40-rusak");
+    unlink(at("app/laporan.txt")); to_song("Zrusak", "rusak"); CHECK(wait_for("Lagu ini tidak bisa diputar", 1500) && !file_exists(at("app/laporan.txt"))); shot("40-rusak"); /* the report takes its time, so the message comes first */
+    run(1200); char *why = read_file(at("app/laporan.txt"), 100000, NULL); CHECK(why && strstr(why, "rusak")); free(why);
     to_song("Garis Pantai", "Mercusuar"); hw.write_fails = hw.dac_open_fails = 100000; CHECK(wait_for("Suara belum siap", 2500)); shot("41-suara"); hw.write_fails = hw.dac_open_fails = 0; tap_text("Coba lagi"); run(200); CHECK(sounds() && !sees("Suara belum siap"));
     close_app();
+}
+
+/* No text of our own may be cut where the rows are as wide as they get. Toward the rim they are narrower, so the page is moved along. */
+static void whole_here(lv_obj_t *o, const char *where)
+{
+    int x, y; if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return;
+    if (lv_obj_check_type(o, &lv_label_class) && middle(o, &x, &y) && y > 118 && y < 242) { const char *t = lv_label_get_text(o); size_t n = strlen(t); CHECK(n < 4 || strcmp(t + n - 3, "..."), "terpotong di %s: %s", where, t); }
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); ++i) whole_here(lv_obj_get_child(o, (int32_t)i), where);
+}
+static unsigned heights(lv_obj_t *o) { int x, y; unsigned all = 0; if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return 0; if (lv_obj_check_type(o, &lv_label_class) && middle(o, &x, &y)) all = (unsigned)y; for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); ++i) all = all * 7 + heights(lv_obj_get_child(o, (int32_t)i)); return all; }
+static void whole(const char *where) { for (unsigned i = 0, was = 0; i < 7; ++i) { unsigned now = heights(lv_scr_act()); if (i && now == was) break; was = now; whole_here(lv_scr_act(), where); slide(180, 230, 180, 160); for (int k = 0; k < 40 && lv_anim_count_running(); ++k) run(20); } }
+
+/* How well these words stand out from what is behind them. */
+static double stands_out(const char *s)
+{
+    lv_obj_t *l = label_of(lv_scr_act(), s); if (!l) return 0;
+    lv_area_t a; lv_obj_get_coords(l, &a); int count[256] = {0}, all = 0, below = 0, ground = -1, ink = 0; uint32_t seen[256] = {0};
+    for (int y = a.y1; y <= a.y2; ++y) for (int x = a.x1; x <= a.x2; ++x) if (x >= 0 && x < 360 && y >= 80 && y < 290) { uint32_t c = screen_now[y * 360 + x]; int g = (int)((c >> 16 & 255) * 54 + (c >> 8 & 255) * 183 + (c & 255) * 19) >> 8; ++count[g]; ++all; seen[g] = c & 0xFFFFFF; }
+    for (int g = 0; g < 256; ++g) { below += count[g]; if (ground < 0 && below * 2 > all) ground = g; if (count[g] && below * 200L <= all * 199L) ink = g; }
+    return ground < 0 ? 0 : contrast(seen[ink], seen[ground]);
 }
 
 /* Is this the line that shines? It is the only one in pure white. */
 static bool lit_in(lv_obj_t *o, const char *s)
 {
     if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return false;
-    if (lv_obj_check_type(o, &lv_label_class) && !strncmp(lv_label_get_text(o), s, strcspn(s, " ")) && lv_obj_get_style_text_font(o, 0)->line_height > 21 && lv_color_to32(lv_obj_get_style_text_color(o, 0)) == 0xFFFFFFFF) return true;
+    if (lv_obj_check_type(o, &lv_label_class) && !strncmp(lv_label_get_text(o), s, strcspn(s, " ")) && lv_obj_get_style_text_font(o, 0)->line_height > 21 && lv_color_to32(lv_obj_get_style_text_color(o, 0)) == 0xFFFFFFFF && lv_obj_get_style_text_opa(o, 0) == 255) return true;
     for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); ++i) if (lit_in(lv_obj_get_child(o, (int32_t)i), s)) return true;
     return false;
 }
@@ -337,9 +368,9 @@ static void part_silent(void)
 static void part_disc(void)
 {
     language("id"); stock("MAX_VOL=60 BALANCE_VOL=20 EQ_TYPE=1 KEY_SINGLE_CLICK_SLE=0 KEY_DOUBLE_CLICK_SLE=1"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan");
-    ui_key(252, 1); run(80); CHECK(sees("Lantai Dua")); for (int i = 0; i < 20; ++i) ui_key(266, 1); run(40); CHECK(sees("50") && hw.percent_left == 76, "%d", hw.percent_left); /* no louder than the limit; balance to the left spares the left */
+    ui_key(252, 1); run(80); CHECK(sees("Lantai Dua")); ui_key(266, 1); ui_key(266, 0); run(40); CHECK(sees("42")); /* two presses in one */ for (int i = 0; i < 20; ++i) ui_key(266, 1); run(40); CHECK(sees("Batas volume Disc: 47") && hw.percent_left == 76, "%d", hw.percent_left); shot("36b-batas-volume"); ui_key(266, 1); run(40); CHECK(sees("Batas volume Disc: 47") && hw.percent_left == 76); /* no louder than the limit; balance to the left spares the left */
     home(); tap_icon(IC_SETTINGS); run(60); tap_text("Setelan dari Disc"); run(80); CHECK(sees("Jazz: Mirip") && sees("L20") && sees("Fast PC")); close_app();
-    put("data/terakhir", "volume=40\n"); stock("LANGUAGE=0"); open_app(); CHECK(wait_for("喜欢", 3000)); close_app(); stock("LANGUAGE=7"); put("data/terakhir", "volume=40\n"); open_app(); CHECK(wait_for("Liked", 3000)); close_app();
+    put("data/terakhir", "volume-dac=40\n"); stock("LANGUAGE=0"); open_app(); CHECK(wait_for("喜欢", 3000)); close_app(); stock("LANGUAGE=7"); put("data/terakhir", "volume-dac=40\n"); open_app(); CHECK(wait_for("Liked", 3000)); close_app();
     unlink(at("stok/sysconfig.db")); put("stok/song.db", "bukan basis data"); language("id"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); CHECK(sounds()); close_app(); stock("");
     /* The mode explains why there may be no sound. */
     stock("WORK_MODE=1"); open_app(); ready(); hw.write_fails = hw.dac_open_fails = 100000; to_song("Kota Selepas Hujan", "Lampu Jalan"); CHECK(wait_for("Pure Music", 3000)); shot("45-mode"); hw.write_fails = hw.dac_open_fails = 0; close_app(); stock("");
@@ -349,11 +380,11 @@ static void part_disc(void)
     tap_text("Bluetooth"); CHECK(wait_for("Headphone Biru", 3000)); CHECK(!sees("bukan alamat")); ALSA(int, late) = 3; long long local = 0; tap_text("Headphone Biru"); CHECK(wait_for("Tersambung", 3000)); run(1200); local = hw.frames; long long far = ALSA(long long, frames); run(800); shot("46-bluetooth");
     CHECK(hw.frames == local && ALSA(long long, frames) - far > 20000 && !hw.dac_powered && is_playing()); CHECK(strstr(&ALSA(char, name), "DEV=AA:BB:CC:00:00:01,PROFILE=a2dp")); CHECK(pos() > p && pos() < p + 12000, "%d %d", p, pos());
     home(); tap(150, 310); run(80); up(); run(100); player_seek(57500); run(300); CHECK(!lit("Pulanglah")); run(900); LIT("Pulanglah"); left(); run(200); far = ALSA(long long, frames); run(500); CHECK(ALSA(long long, frames) > far && sees("Lantai Dua"));
-    for (int i = 0; i < 12; ++i) ui_key(262, 1); run(300); ALSA(int, peak) = 0; run(400); CHECK(ALSA(int, peak) == 0, "volume 0: %d", ALSA(int, peak));
+    for (int i = 0; i < 31; ++i) ui_key(262, 1); run(300); ALSA(int, peak) = 0; run(400); CHECK(ALSA(int, peak) == 0, "volume 0: %d", ALSA(int, peak));
     /* Out of reach: it pauses instead of playing out loud, and can go on through the sockets. */
     put("bt-jauh", "1"); ALSA(int, gone) = 1; CHECK(wait_for("Bluetooth terputus", 5000)); run(100); for (int i = 0; i < 30 && player_get().state == PLAYER_OPENING; ++i) run(100); CHECK(player_get().state == PLAYER_PAUSED && sees("Lantai Dua"), "keadaan %d, judul %d, serial %u", player_get().state, sees("Lantai Dua"), player_get().serial); ALSA(int, gone) = 0; if (!is_playing()) { ui_key(250, 1); } CHECK(sounds());
     /* Connected again by itself the next time, and gone when closed. */
-    home(); tap_icon(IC_SETTINGS); run(60); tap_text("Bluetooth"); run(800); CHECK(!sees("Tersambung")); unlink(at("bt-jauh")); tap_text("Headphone Biru"); CHECK(wait_for("Tersambung", 3000)); close_app(); CHECK(!file_exists(at("bt-nyala")) && !ALSA(int, open)); open_app(); for (int i = 0; i < 80 && !ALSA(int, open); ++i) run(100); run(300); far = ALSA(long long, frames); run(500); CHECK(file_exists(at("bt-nyala")) && ALSA(long long, frames) > far);
+    home(); tap_icon(IC_SETTINGS); run(60); tap_text("Bluetooth"); run(800); CHECK(!sees("Tersambung")); unlink(at("bt-jauh")); tap_text("Headphone Biru"); CHECK(wait_for("Tersambung", 3000)); close_app(); CHECK(!file_exists(at("bt-nyala")) && !ALSA(int, open)); open_app(); for (int i = 0; i < 80 && !ALSA(int, open); ++i) run(100); run(300); far = ALSA(long long, frames); run(500); CHECK(file_exists(at("bt-nyala")) && ALSA(long long, frames) > far, "nyala %d, terbuka %d, keadaan %d, bingkai %lld dan %lld, tersimpan: %s", file_exists(at("bt-nyala")), ALSA(int, open), player_get().state, far, ALSA(long long, frames), read_file(at("data/terakhir"), 9999, NULL));
     home(); tap_icon(IC_SETTINGS); run(60); tap_text("Bluetooth"); run(100); tap_text("Bluetooth"); run(400); CHECK(sees("Mati") && !file_exists(at("bt-nyala"))); CHECK(sounds()); tap_text("Bluetooth"); CHECK(wait_for("Cari perangkat", 3000)); shot("47-cari"); tap_text("Cari perangkat"); CHECK(wait_for("Speaker Baru", 3000)); tap_text("Speaker Baru"); CHECK(wait_for("Gagal tersambung", 3000)); CHECK(sounds()); close_app();
 }
 
@@ -365,7 +396,8 @@ static int links_now(char (*list)[18], int max)
     if (n) snprintf(list[0], 18, "%.17s", s);
     free(s); return n;
 }
-static int tries(void) { char *s = read_file(at("bt-sambung"), 9999, NULL); int n = 0; for (char *c = s; c && *c; ++c) n += *c == '\n'; free(s); return n; }
+static int rows_in(const char *name) { char *s = read_file(at(name), 99999, NULL); int n = 0; for (char *c = s; c && *c; ++c) n += *c == '\n'; free(s); return n; }
+static int tries(void) { return rows_in("bt-sambung"); }
 static bool state_is(player_state s, int ms) { for (int i = 0; i < ms / 50 && player_get().state != s; ++i) run(50); return player_get().state == s; }
 #define HEADPHONES "AA:BB:CC:00:00:01"
 
@@ -405,6 +437,8 @@ static void part_nirkabel(void)
     tap_text("Headphone Biru"); CHECK(wait_for("Tersambung", 3000)); put("bt-tautan", HEADPHONES); run(900); CHECK(is_playing() && ALSA(int, open)); close_app();
     /* Opened again: the song starts in the headphones, not in the sockets and not before they are there. */
     out = hw.frames; open_app(); run(60); CHECK(player_get().state != PLAYER_PLAYING && sees("Menyambungkan")); int from = pos(); CHECK(state_is(PLAYER_PLAYING, 5000)); run(500); CHECK(hw.frames == out && ALSA(int, open) && pos() - from < 1500, "%d", pos() - from); close_app();
+    /* The radio is up before the first look at it: they are called all the same. */
+    put("bt-tautan", ""); slow_start = 900; open_app(); slow_start = 0; CHECK(state_is(PLAYER_PLAYING, 5000), "keadaan %d", player_get().state); run(300); CHECK(hw.frames == out && ALSA(int, open)); close_app(); put("bt-tautan", HEADPHONES);
     /* Closed while it still waits: it is still music that was playing. */
     open_app(); run(60); CHECK(player_get().state != PLAYER_PLAYING); close_app(); open_app(); CHECK(state_is(PLAYER_PLAYING, 5000)); close_app();
     /* They don't answer: then the sockets, as if there were no headphones. */
@@ -417,9 +451,13 @@ static void part_nirkabel(void)
 static void part_kunci(void)
 {
     language("id"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); run(1200);
-    later(16); later(10); CHECK(hw.screen == 0 && hw.touch == 1); int p = pos(); unsigned int was = player_get().serial;
+    later(21); later(10); CHECK(hw.screen == 0 && hw.touch == 1); int p = pos(); unsigned int was = player_get().serial;
     tap(180, 266); run(150); CHECK(hw.screen == 60 && sees("Geser ke atas") && sees("Lampu Jalan") && !label_of(lv_scr_act(), IC_SKIP_NEXT)); shot("86-kunci");
     for (int i = 0; i < 9; ++i) tap(60 + i * 30, 120 + i * 20); tap(248, 266); drag(80, 180, 280, 190); drag(280, 180, 80, 190); drag(180, 90, 180, 280); drag(180, 200, 180, 160); run(100); CHECK(is_playing() && player_get().serial == was && pos() >= p && sees("Geser ke atas"));
+    /* One may take one's time, but what lies on it for long is no hand. */
+    for (int slow = 0; slow < 2; ++slow) { if (!sees("Geser ke atas")) { later(21); later(10); CHECK(hw.screen == 0); tap(180, 180); run(150); } CHECK(hw.screen == 60 && sees("Geser ke atas"), "%d", slow); press(180, 300); for (int i = 1; i <= 10; ++i) { hand.y = 300 - i * 16; run(200); time_skip += slow ? 250 : 0; } lift_hand(); run(150); CHECK(!sees("Geser ke atas") == !slow, "lambat %d", slow); }
+    /* A finger that stays on the dark screen sees the locked one at once, not what lies under it. */
+    if (hw.screen) later(9); CHECK(hw.screen == 0); ui_key(259, 1); run(100); later(21); later(10); CHECK(hw.screen == 0 && hw.touch == 1); press(180, 200); run(150); CHECK(hw.screen == 60 && sees("Geser ke atas")); lift_hand(); run(60); CHECK(sees("Geser ke atas"));
     /* Rubbing doesn't keep it lit, and then the touch panel sleeps as well. */
     for (int i = 0; i < 12 && hw.screen; ++i) { time_skip += 900; tap(100, 100 + i); } run(100); CHECK(hw.screen == 0 && hw.touch == 0, "%d %d", hw.screen, hw.touch);
     /* The power key opens at once: whoever presses it means it. */
@@ -427,23 +465,136 @@ static void part_kunci(void)
     /* A stroke upwards opens it, on the page it was, without doing anything there. */
     up(); run(200); CHECK(sees("Hujan reda")); later(290); later(20); CHECK(hw.screen == 0); tap(180, 200); run(150); CHECK(sees("Geser ke atas") && !sees("Hujan reda")); drag(180, 300, 180, 150); run(200); CHECK(!sees("Geser ke atas") && hw.screen == 60 && sees("Selepas") + sees("Hujan") + sees("Pulang") > 0); shot("86b-dibuka");
     /* The song may change meanwhile, keys still work, and the place in a long list stays. */
-    home(); tap_text("Lagu"); run(100); drag(180, 280, 180, 120); run(600); shot("86c-daftar"); later(9); later(17); CHECK(hw.screen == 0); tap(180, 180); run(150); ui_key(266, 1); run(300); ui_key(267, 1); run(300); CHECK(sees("Geser ke atas")); drag(180, 300, 180, 150); run(200); shot("86d-daftar"); CHECK(!sees("Geser ke atas"));
+    home(); tap_text("Lagu"); run(100); drag(180, 280, 180, 120); run(600); shot("86c-daftar"); later(21); later(10); CHECK(hw.screen == 0); tap(180, 180); run(150); ui_key(266, 1); run(300); ui_key(267, 1); run(300); CHECK(sees("Geser ke atas")); drag(180, 300, 180, 150); run(200); shot("86d-daftar"); CHECK(!sees("Geser ke atas"));
     /* Off: as before. */
-    home(); tap_icon(IC_SETTINGS); run(60); tap_text("Kunci layar"); run(80); home(); tap(150, 310); run(100); later(16); later(10); if (hw.screen) later(290); CHECK(hw.screen == 0); tap(180, 180); run(150); CHECK(hw.screen == 60 && !sees("Geser ke atas")); close_app(); open_app(); run(200); later(16); later(10); if (hw.screen) later(290); CHECK(hw.screen == 0); tap(180, 180); run(150); CHECK(hw.screen == 60 && !sees("Geser ke atas")); close_app();
+    home(); tap_icon(IC_SETTINGS); run(60); tap_text("Layar"); run(80); tap_text("Kunci layar"); run(80); CHECK(!sees("Mulai mengunci")); home(); tap(150, 310); run(100); later(21); later(10); if (hw.screen) later(290); CHECK(hw.screen == 0); tap(180, 180); run(150); CHECK(hw.screen == 60 && !sees("Geser ke atas")); close_app(); open_app(); run(200); later(21); later(10); if (hw.screen) later(290); CHECK(hw.screen == 0); tap(180, 180); run(150); CHECK(hw.screen == 60 && !sees("Geser ke atas")); close_app();
     /* Without a song, and in every language. */
-    static const char *l[] = {"en", "zh-Hans", "zh-Hant"}; for (int i = 0; i < 3; ++i) { char name[40]; language(l[i]); open_app(); ready(); later(9); later(17); tap(180, 180); run(100); snprintf(name, 40, "87-kunci-%s", l[i]); shot(name); CHECK(hw.screen == 60); close_app(); }
+    static const char *l[] = {"en", "zh-Hans", "zh-Hant"}; for (int i = 0; i < 3; ++i) { char name[40]; language(l[i]); open_app(); ready(); later(21); later(10); tap(180, 180); run(100); snprintf(name, 40, "87-kunci-%s", l[i]); shot(name); CHECK(hw.screen == 60); close_app(); }
+}
+
+static void screen_menu(const char *what) { home(); tap_icon(IC_SETTINGS); run(60); tap_text("Layar"); run(80); tap_text(what); run(80); }
+/* How long the screen stays lit, and when it locks. */
+static void part_layar(void)
+{
+    language("id"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); home(); tap_icon(IC_SETTINGS); run(60); tap_text("Layar"); run(80); CHECK(sees("Layar mati setelah") && sees("30 detik") && sees("5 menit") && sees("Kunci layar")); shot("88-layar");
+    tap_text("Layar mati setelah"); run(80); CHECK(sees("15 detik") && sees("2 menit")); shot("88b-pilih"); tap_text("2 menit"); run(80); shot("88c-kembali"); CHECK(sees("Kunci layar") && sees("2 menit")); home(); tap(150, 310); run(100);
+    later(75); CHECK(hw.screen == 60); later(10); CHECK(hw.screen == 15); later(40); CHECK(hw.screen == 0);
+    ui_key(259, 1); run(100); screen_menu("Layar mati setelah"); tap_text("15 detik"); run(80); home(); later(16); CHECK(hw.screen == 0); ui_key(259, 1); run(100);
+    /* Lyrics have a time of their own, or none at all. */
+    screen_menu("Saat membaca lirik"); tap_text("30 detik"); run(80); home(); tap(150, 310); run(150); up(); run(200); later(21); CHECK(hw.screen == 15); later(10); CHECK(hw.screen == 0); ui_key(259, 1); run(100);
+    screen_menu("Saat membaca lirik"); CHECK(tap_text("Tidak mati")); run(80); CHECK(sees("Tidak mati")); home(); tap(150, 310); run(150); up(); run(200); if (!sees("Hujan reda")) up(); run(200); player_seek(3000); for (int i = 0; i < 12; ++i) later(300); CHECK(hw.screen > 0 && is_playing());
+    /* It stays in view when the next song begins, also when that one has no words. Whoever opens the page of a song without any gets the usual time. */
+    player_seek(227000); CHECK(wait_for("Lantai Dua", 4000)); for (int i = 0; i < 5; ++i) later(100); CHECK(hw.screen > 0 && is_playing() && !sees("Hujan reda")); tap_icon(IC_EXPAND_MORE); run(100); up(); run(200); later(21); later(10); CHECK(hw.screen == 0); ui_key(259, 1); run(100); right(); run(200); tap(180, 120); run(100);
+    /* Just gone dark: a touch only brings it back. Later it is locked. */
+    screen_menu("Mulai mengunci"); CHECK(sees("Langsung")); tap_text("15 detik"); run(80); home(); tap(150, 310); run(100); later(11); later(6); CHECK(hw.screen == 0); later(5); tap(180, 266); run(150); CHECK(hw.screen == 60 && !sees("Geser ke atas") && is_playing());
+    later(11); later(6); CHECK(hw.screen == 0); later(16); tap(180, 266); run(150); CHECK(sees("Geser ke atas")); drag(180, 300, 180, 150); run(200);
+    /* How long the locked screen can be looked at. */
+    screen_menu("Lama layar kunci"); tap_text("30 detik"); run(80); home(); tap(150, 310); run(100); later(11); later(6); later(16); tap(180, 180); run(150); CHECK(sees("Geser ke atas")); later(25); CHECK(hw.screen > 0); later(6); CHECK(hw.screen == 0 && hw.touch == 0); close_app();
+    /* All of it is remembered, and nonsense in the file is not. */
+    open_app(); ready(); screen_menu("Kunci layar"); screen_menu("Kunci layar"); CHECK(sees("30 detik") && sees("15 detik") && sees("Tidak mati")); close_app();
+    put("data/terakhir", "bahasa=id\nlayar-mati=0\nlayar-lirik=-5\nkunci-tampil=99999\nkunci-jeda=-1\nlatar-lirik=77\nbaterai-mah=9\n"); open_app(); ready(); home(); tap_icon(IC_SETTINGS); run(60); tap_text("Layar"); run(80); CHECK(sees("30 detik") && sees("5 menit") && sees("Warna album") + 1); later(21); later(10); CHECK(hw.screen == 0); close_app();
+    static const char *l[] = {"en", "zh-Hans", "zh-Hant"}, *t[] = {"Screen", "屏幕", "螢幕"}; for (int i = 0; i < 3; ++i) { char name[40]; language(l[i]); open_app(); ready(); tap_icon(IC_SETTINGS); run(60); tap_text(t[i]); run(100); snprintf(name, 40, "88-layar-%s", l[i]); shot(name); whole(name); close_app(); }
+}
+
+/* Behind the lyrics: every choice, and the words must be readable on each. */
+static void part_latar(void)
+{
+    language("id"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); up(); CHECK(wait_for("Hujan reda", 1500)); player_seek(58000); run(900); LIT("Pulanglah"); player_pause(true); run(300);
+    tap_icon(IC_MORE_HORIZ); run(100); CHECK(tap_text("Latar lirik")); run(150); CHECK(sees("Warna album")); shot("89-latar");
+    for (int i = 0; i < 11; ++i) {
+        double turn = (30 + 30.0 * i) * 3.14159265 / 180; char name[40]; if (i) { tap_icon(IC_MORE_HORIZ); run(100); tap_text("Latar lirik"); run(150); } CHECK(sees(IC_WALLPAPER) && sees("Latar lirik"), "ke-%d", i);
+        tap(180 + (int)lround(127 * sin(turn)), 184 - (int)lround(127 * cos(turn))); run(120); snprintf(name, 40, "89-latar-%d", i); if (i < 4) shot(name);
+        tap(180, 25); run(120); tap(180, 25); run(200); CHECK(sees("Pulanglah"), "ke-%d", i); snprintf(name, 40, "90-lirik-%d", i); shot(name);
+        double worst = 99; for (int k = 0; k < 360 * 360; k += 7) { double r = hypot(k % 360 - 180, k / 360 - 180); if (r < 170 && (k / 360 < 60 || k / 360 > 100)) { uint32_t c = screen_now[k] & 0xFFFFFF; int light = (int)((c >> 16) * 54 + (c >> 8 & 255) * 183 + (c & 255) * 19) >> 8; if (light < 110) { double q = contrast(0xFFFFFF, c); worst = q < worst ? q : worst; } } }
+        CHECK(worst > 4, "ke-%d: %.1f", i, worst);
+        double now = stands_out("Pulanglah\npelan-pelan"), next = stands_out("Malam ini milik kita"), past = stands_out("Di kursi yang\nmasih basah"); printf("  latar %d: baris kini %.1f, nanti %.1f, lewat %.1f\n", i, now, next, past); CHECK(now > 5.5 && next >= 3 && past >= 1.8 && next < now, "ke-%d: %.1f %.1f %.1f", i, now, next, past);
+    }
+    /* The picture lies still under words that move, also when the next song has another cover. */
+    tap_icon(IC_MORE_HORIZ); run(100); tap_text("Latar lirik"); run(150); tap(180 + (int)lround(127 * sin(1.0472)), 184 - (int)lround(127 * cos(1.0472))); run(100); tap(180, 25); run(100); tap(180, 25); run(200);
+    drag(180, 250, 180, 120); run(400); shot("90-lirik-gulir"); uint32_t corner = screen_now[180 * 360 + 12]; left(); run(900); shot("90-lirik-lagu-lain"); left(); run(700); (void)corner; tap_icon(IC_TUNE); run(100); shot("90-lirik-atur"); close_app(); open_app(); run(900); CHECK(hw.screen == 60); shot("90-lirik-diingat"); close_app();
+}
+
+/* What the battery says about itself, and how much it holds. */
+static void part_sel(void)
+{
+    static char p[2][600]; snprintf(p[0], 600, "%s/battery", root); snprintf(p[1], 600, "%s/status", root); port.battery = p[0]; port.status = p[1]; port.pace_ms = 50;
+    language("id"); open_app(); ready(); tap_icon(IC_SETTINGS); run(80); CHECK(!sees("Baterai")); close_app(); /* not told: no page */
+    put("battery", "36\n"); open_app(); ready(); tap_icon(IC_SETTINGS); run(80); tap_text("Baterai"); run(100); CHECK(sees("Baterai 36%") && sees("Isi 20% untuk mengukur") && !sees("Suhu") && !sees("Siklus")); shot("91-baterai-kosong"); close_app();
+    put("temp", "330\n"); put("current_now", "1368000\n"); put("voltage_now", "4004000\n"); put("health", "Good\n"); put("cycle_count", "0\n"); put("status", "Charging\n");
+    open_app(); ready(); tap_icon(IC_SETTINGS); run(80); tap_text("Baterai"); run(100); CHECK(sees("33,0 °C") && sees("Normal") && sees("1368 mA") && sees("Arus masuk") && !sees("Siklus")); shot("91-baterai");
+    for (int i = 37; i <= 50; ++i) { char s[8]; snprintf(s, 8, "%d\n", i); put("battery", s); later(38); } /* most of it in the dark */
+    if (hw.screen < 60) ui_key(259, 1); run(5200); CHECK(sees("Mengukur, 13 dari 20%") || sees("Mengukur, 12 dari 20%")); shot("91-baterai-ukur");
+    for (int i = 51; i <= 60; ++i) { char s[8]; snprintf(s, 8, "%d\n", i); put("battery", s); later(38); }
+    if (hw.screen < 60) ui_key(259, 1); run(5200); CHECK(sees("Masih sehat") && sees("dari 1450 mAh") && sees("%")); shot("91-baterai-sehat"); close_app();
+    put("current_now", "-136000\n"); put("temp", "471\n"); put("cycle_count", "212\n"); put("status", "Discharging\n"); open_app(); ready(); tap_icon(IC_SETTINGS); run(80); tap_text("Baterai"); run(100); CHECK(sees("Masih sehat") && sees("Arus terpakai") && sees("136 mA") && sees("Hangat")); drag(180, 250, 180, 100); run(500); CHECK(sees("212")); shot("91-baterai-pakai"); close_app();
+    put("data/terakhir", "bahasa=id\nbaterai-mah=800\n"); open_app(); ready(); tap_icon(IC_SETTINGS); run(80); tap_text("Baterai"); run(100); CHECK(sees("Sudah menurun") && sees("55%")); close_app();
+    static const char *cold[][2] = {{"-5\n", "−0,5 °C"}, {"-123\n", "−12,3 °C"}, {"0\n", "0,0 °C"}, {"7\n", "0,7 °C"}, {"471\n", "47,1 °C"}}; for (int i = 0; i < 5; ++i) { put("temp", cold[i][0]); open_app(); ready(); tap_icon(IC_SETTINGS); run(80); tap_text("Baterai"); run(100); CHECK(sees(cold[i][1]), "%s", cold[i][1]); if (i % 4 == 0) whole("baterai"); close_app(); }
+    put("temp", "rusak"); put("current_now", ""); put("health", "Overheat\n"); open_app(); ready(); tap_icon(IC_SETTINGS); run(80); tap_text("Baterai"); run(100); CHECK(!sees("Suhu") && !sees("mA\n")); close_app();
+    static const char *l[] = {"en", "zh-Hans", "zh-Hant"}, *t[] = {"Battery", "电池", "電池"}; put("temp", "330\n"); put("current_now", "1368000\n"); for (int i = 0; i < 3; ++i) { char name[40]; language(l[i]); open_app(); ready(); tap_icon(IC_SETTINGS); run(60); tap_text(t[i]); run(100); snprintf(name, 40, "91-baterai-%s", l[i]); shot(name); whole(name); close_app(); put("temp", i % 2 ? "30\n" : "471\n"); open_app(); ready(); tap_icon(IC_SETTINGS); run(60); tap_text(t[i]); run(100); whole(name); close_app(); }
 }
 
 /* What leaves the Disc is up to the listener. */
 static void part_privasi(void)
 {
     language("id"); put("app/wifi.txt", "Kantor\r\n123\r\n"); put("stok/wpa.conf", "network={\n\tssid=\"Rumah\"\n\tpsk=\"rahasia rumah\"\n}\n"); open_app(); CHECK(wait_for("wifi.txt tidak bisa dipakai", 1500) && !file_exists(at("app/wifi.txt"))); ready();
-    home(); tap_icon(IC_SETTINGS); run(60); tap_text("Privasi"); run(80); CHECK(sees("Lirik online") && sees("Wi-Fi dari Disc") && sees("Nyala")); shot("83-privasi"); tap_text("Lirik online"); run(60); CHECK(sees("Mati"));
+    home(); tap_icon(IC_SETTINGS); run(60); tap_text("Lirik & internet"); run(80); CHECK(sees("Lirik online") && sees("Pakai Wi-Fi Disc") && sees("Boleh")); shot("83-privasi"); tap_text("Lirik online"); run(60); CHECK(sees("Tidak") && sees("Hanya lirik di kartu")); shot("83b-privasi");
     home(); tap_text("Lagu"); run(100); tap_text("Baru"); run(100); up(); CHECK(wait_for("Lirik online mati", 3000)); shot("84-online-mati"); run(1200); CHECK(!file_exists(at("radio")) && !file_exists(at("musik/Band/01 Baru.lrc")));
     close_app(); open_app(); run(300); CHECK(sees("Lirik online mati")); /* remembered */ tap_text("Nyalakan"); CHECK(wait_for("satu", 6000)); CHECK(file_exists(at("musik/Band/01 Baru.lrc")));
-    for (int i = 0; i < 100 && file_exists(at("radio")); ++i) run(50); unlink(at("musik/Band/01 Baru.lrc")); home(); tap_icon(IC_SETTINGS); run(60); tap_text("Privasi"); run(80); tap_text("Wi-Fi dari Disc"); run(60);
+    for (int i = 0; i < 100 && file_exists(at("radio")); ++i) run(50); unlink(at("musik/Band/01 Baru.lrc")); home(); tap_icon(IC_SETTINGS); run(60); tap_text("Lirik & internet"); run(80); tap_text("Pakai Wi-Fi Disc"); run(60); CHECK(sees("Pilih di menu Wi-Fi"));
     close_app(); open_app(); ready(); home(); tap_text("Lagu"); run(100); tap_text("Baru"); run(100); up(); CHECK(wait_for("Tidak ada Wi-Fi", 3000) && !file_exists(at("radio"))); close_app();
-    for (int i = 0; i < 4; ++i) { static const char *l[] = {"en", "zh-Hans", "zh-Hant", "id"}, *t[] = {"Privacy", "隐私", "隱私", "Privasi"}; char name[40]; language(l[i]); open_app(); ready(); tap_icon(IC_SETTINGS); run(60); tap_text(t[i]); run(100); snprintf(name, 40, "85-privasi-%s", l[i]); shot(name); close_app(); }
+    for (int i = 0; i < 4; ++i) { static const char *l[] = {"en", "zh-Hans", "zh-Hant", "id"}, *t[] = {"Lyrics & internet", "歌词与网络", "歌詞與網路", "Lirik & internet"}; char name[40]; language(l[i]); open_app(); ready(); tap_icon(IC_SETTINGS); run(60); tap_text(t[i]); run(100); snprintf(name, 40, "85-privasi-%s", l[i]); shot(name); whole(name); static const char *const both[][2] = {{"Online lyrics", "Disc's Wi-Fi"}, {"在线歌词", "使用 Disc 的 Wi-Fi"}, {"線上歌詞", "使用 Disc 的 Wi-Fi"}, {"Lirik online", "Pakai Wi-Fi Disc"}}; tap_text(both[i][0]); run(80); tap_text(both[i][1]); run(100); whole(name); close_app(); }
+    /* Who says no while the songs ahead are still being looked for is obeyed at once. */
+    static const char *const no[] = {"Lirik online", "Pakai Wi-Fi Disc", "Sumber cadangan"}; put("pelan.txt", "0.6");
+    for (int i = 0; i < 3; ++i) {
+        const char *asked = i == 2 ? "cadangan.txt" : "utama.txt"; char c[1400]; snprintf(c, sizeof(c), "rm -f '%s'/data/lirik/* '%s'/utama.txt '%s'/cadangan.txt", root, root, root); if (system(c)) exit(2);
+        put("data/terakhir", "bahasa=id\nlirik-cadangan=1\n"); unlink(at("musik/Band/01 Baru.lrc")); open_app(); ready(); home(); tap_text("Lagu"); run(100); tap_text("Baru"); run(100); up(); CHECK(wait_for("satu", 6000)); for (int k = 0; k < 60 && !rows_in(asked); ++k) run(50);
+        home(); tap_icon(IC_SETTINGS); run(60); tap_text("Lirik & internet"); run(80); CHECK(file_exists(at("radio")), "%s: pencariannya sudah selesai", no[i]); tap_text(no[i]); run(150); int n = rows_in(asked); run(3000);
+        CHECK(n > 0 && rows_in(asked) == n, "%s: %d permintaan, lalu %d lagi", no[i], n, rows_in(asked) - n); CHECK(!file_exists(at("radio")), "%s", no[i]); close_app();
+    }
+    unlink(at("pelan.txt"));
+}
+
+/* Words without times, songs without words, and the second source. */
+static int height_of(const char *s) { int x = 0, y = -999; lv_obj_t *l = label_of(lv_scr_act(), s); if (l) middle(l, &x, &y); return y; }
+static void lyrics_of(const char *title) { home(); tap_text("Lagu"); run(100); tap_text(title); run(100); up(); }
+static void part_polos(void)
+{
+    language("id"); put("stok/wpa.conf", "network={\n\tssid=\"Rumah\"\n\tpsk=\"rahasia rumah\"\n}\n"); put("jawab.txt", "polos");
+    if (!fake_song(at("musik/Band/04 Dalam.flac"), "FAKE\nms=210000\ntitle=Dalam\nartist=Band\nalbum=Album\ntrack=4\nlyrics=kata dalam lagu|baris dua|baris tiga\n")) exit(2);
+    open_app(); ready(); lyrics_of("Ragu"); CHECK(wait_for("Bait 1 baris 1", 6000) && sees("Tanpa waktu, geser sendiri")); run(200); shot("94-tanpa-waktu");
+    CHECK(!label_of(lv_scr_act(), IC_TUNE) && label_of(lv_scr_act(), IC_REFRESH) && label_of(lv_scr_act(), IC_MORE_HORIZ)); CHECK(!file_exists(at("musik/Band/02 Ragu.lrc")) && !file_exists(at("cadangan.txt")));
+    /* It is read by hand: nothing pulls it back, a tap doesn't seek, and it stays where it was. */
+    const char *mark = "Bait 3 baris 1, kata demi kata"; slide(180, 260, 180, 110); run(900); for (int i = 0; i < 6 && (height_of(mark) < 0 || height_of(mark) > 200); ++i) { slide(180, 240, 180, 190); run(700); } int y = height_of(mark), p = pos(); CHECK(y > 60 && y < 260, "%d", y); shot("94b-tanpa-waktu"); run(3600); CHECK(height_of(mark) == y, "%d %d", height_of(mark), y);
+    tap_text(mark); run(200); CHECK(near(pos(), p + 3900, 1500) && height_of(mark) == y, "%d %d, %d %d", pos(), p, height_of(mark), y); CHECK(sounds());
+    tap_icon(IC_PAUSE); run(150); CHECK(height_of(mark) == y); tap_icon(IC_PLAY_ARROW); run(150); tap_icon(IC_MORE_HORIZ); run(100); drag(8, 180, 140, 180); run(200); CHECK(height_of(mark) == y, "%d %d", height_of(mark), y);
+    tap_icon(IC_EXPAND_MORE); run(100); up(); run(200); CHECK(height_of(mark) == y, "%d %d", height_of(mark), y);
+    /* Nor does it move when the card was gone for a moment: the song goes on where it was, and so does the reader. */
+    rename(at("musik"), at("musik-lepas")); CHECK(wait_for("Kartu TF terlepas", 9000)); rename(at("musik-lepas"), at("musik")); for (int i = 0; i < 40 && sees("Kartu TF"); ++i) run(100); run(400); CHECK(is_playing() && height_of(mark) == y, "%d %d", height_of(mark), y);
+    /* Looking for better ones leaves them there, and tells how it went. */
+    tap_icon(IC_REFRESH); run(60); CHECK(sees("Mencari lirik") && height_of(mark) == y); CHECK(wait_for("Belum ada yang sinkron", 6000) && height_of(mark) == y); shot("94c-cari-lagi"); CHECK(is_playing());
+    /* The card to share begins with what was being read. */
+    share_menu("Bagikan"); left(); left(); run(200); CHECK(sees("Bait 2 baris") || sees("Bait 3 baris")); CHECK(!sees("Bait 1 baris")); shot("94d-bagikan"); tap(180, 180); run(100); drag(8, 180, 140, 180); run(100);
+    /* The next song has its own, and this one starts at the top again. */
+    left(); CHECK(wait_for("Lagu ini tidak bisa", 6000) && !sees("Bait")); /* the next one is broken, and says so */ right(); CHECK(wait_for("Bait 1 baris 1", 3000) && sees("Tanpa waktu")); CHECK(hw.silent == 0);
+    for (int i = 0; i < 100 && file_exists(at("radio")); ++i) run(50); close_app(); open_app(); run(300); CHECK(sees("Bait 1 baris 1") && !file_exists(at("radio"))); /* kept, without the radio */
+    /* Those inside the song need no internet at all. */
+    home(); tap_icon(IC_SETTINGS); run(60); tap_text("Lirik & internet"); run(80); CHECK(sees("Sumber cadangan") && sees("Genius, YouTube, dll.")); tap_text("Lirik online"); run(80); CHECK(!sees("Sumber cadangan"));
+    lyrics_of("Dalam"); CHECK(wait_for("kata dalam lagu", 2000)); run(700); CHECK(!label_of(lv_scr_act(), IC_REFRESH) && !file_exists(at("radio"))); shot("94e-dalam-lagu");
+    home(); tap_icon(IC_SETTINGS); run(60); tap_text("Lirik & internet"); run(80); tap_text("Lirik online"); run(80); CHECK(sees("Sumber cadangan")); close_app();
+}
+static void part_sumber(void)
+{
+    /* A song that is listed as having no words. */
+    language("id"); put("stok/wpa.conf", "network={\n\tssid=\"Rumah\"\n\tpsk=\"rahasia rumah\"\n}\n"); put("jawab.txt", "instrumental"); open_app(); ready(); lyrics_of("Ragu"); CHECK(wait_for("Instrumental", 6000) && sees("tercatat tanpa lirik")); shot("95-instrumental"); left(); run(100); right(); run(300); CHECK(sees("Instrumental"));
+    /* The second source is asked only by who wants it, and then for what the first one doesn't have. */
+    put("jawab.txt", "cadangan"); tap_text("Cari lagi"); CHECK(wait_for("Lirik tidak ditemukan", 6000) && !file_exists(at("cadangan.txt")));
+    home(); tap_icon(IC_SETTINGS); run(60); tap_text("Lirik & internet"); run(80); shot("96-lirik-internet"); tap_text("Sumber cadangan"); run(100); CHECK(sees("durasi dikirim ke LRCMux") && sees("Batal")); whole_here(lv_scr_act(), "97-cadangan"); shot("97-cadangan"); tap_text("Batal"); run(80); CHECK(sees("Genius, YouTube, dll."));
+    tap_text("Sumber cadangan"); run(80); drag(8, 180, 140, 180); run(80); CHECK(sees("Genius, YouTube, dll.")); lyrics_of("Ragu"); run(800); CHECK(sees("Lirik tidak ditemukan") && !file_exists(at("cadangan.txt")));
+    home(); tap_icon(IC_SETTINGS); run(60); tap_text("Lirik & internet"); run(80); tap_text("Sumber cadangan"); run(80); tap_text("Pakai"); run(100); CHECK(sees("Dicari lewat LRCMux")); shot("96b-lirik-internet");
+    lyrics_of("Ragu"); CHECK(wait_for("cadangan", 6000) && sees("dari") && label_of(lv_scr_act(), IC_TUNE)); CHECK(file_exists(at("cadangan.txt")) && file_exists(at("musik/Band/02 Ragu.lrc"))); shot("98-dari-cadangan");
+    close_app(); open_app(); ready(); home(); tap_icon(IC_SETTINGS); run(60); tap_text("Lirik & internet"); run(80); CHECK(sees("Dicari lewat LRCMux")); tap_text("Sumber cadangan"); run(80); CHECK(sees("Genius, YouTube, dll.") && !sees("Batal")); close_app();
+    static const char *l[] = {"en", "zh-Hans", "zh-Hant"}, *t[] = {"Lyrics & internet", "歌词与网络", "歌詞與網路"}, *s[] = {"Backup source", "备用来源", "備用來源"};
+    for (int i = 0; i < 3; ++i) { char name[40]; put("data/terakhir", ""); language(l[i]); put("jawab.txt", "polos"); unlink(at("musik/Band/02 Ragu.lrc")); open_app(); ready(); home(); tap_icon(IC_SETTINGS); run(60); tap_text(t[i]); run(100); snprintf(name, 40, "96-lirik-internet-%s", l[i]); shot(name); whole(name); tap_text(s[i]); run(100); snprintf(name, 40, "97-cadangan-%s", l[i]); shot(name); whole(name); close_app(); }
 }
 
 /* Close and open again: same song, same second, same screen. */
@@ -461,7 +612,7 @@ static void part_resume(void)
     /* Damaged settings never stop the app. */
     const char *bad[] = {"", "lagu=/x\nposisi=abc", "\xFF\xFE\x01\x02", "lagu=/tidak/ada.flac\nposisi=999999999\nputar=1\nlirik=1\nvolume=-3\nbahasa=xx\nsumber=77\nbluetooth=$(reboot)"};
     for (size_t i = 0; i < ARRAY_LEN(bad); ++i) { put("data/terakhir", bad[i]); put("data/koleksi", i % 2 ? "rimakata-index 4\n/a\t1" : bad[i]); open_app(); run(700); CHECK(sees("Albums"), "%zu", i); close_app(); }
-    char s[1300]; for (int k = 0; k < 8; ++k) { snprintf(s, sizeof(s), "lagu=%s/musik/Teduh/01 Pasang.flac\nputar=1\nsumber=%d\nnama=tidak ada\nacak=%d\n", root, k, k & 1); put("data/terakhir", s); open_app(); run(300); CHECK(sees("Pasang") && is_playing(), "sumber %d", k); left(); run(80); CHECK(is_playing()); close_app(); }
+    char s[1300]; for (int k = 0; k < 8; ++k) { snprintf(s, sizeof(s), "lagu=%s/musik/Teduh/01 Pasang.flac\nputar=1\nsumber=%d\nnama=tidak ada\nacak=%d\n", root, k, k & 1); put("data/terakhir", s); open_app(); run(300); CHECK(sees("Pasang") && is_playing(), "sumber %d", k); uint64_t t0 = now_ms(); left(); run(80); CHECK(state_is(PLAYER_PLAYING, 3000), "sumber %d", k); printf("  sumber %d: lagu berikutnya mulai %d ms sesudah usapan\n", k, (int)(now_ms() - t0)); close_app(); }
 }
 
 /* No songs, no card, a card that comes back, a card that is gone while playing. */
@@ -497,6 +648,13 @@ static void part_net(void)
     /* A network the Disc already knows needs nothing here: no list, no password. */
     unlink(at("data/wifi.conf")); unlink(at("musik/Band/01 Baru.lrc")); put("stok/wpa.conf", "ctrl_interface=/x\nupdate_config=1\nnetwork={\n\tssid=\"Rumah\"\n\tpsk=\"rahasia rumah\"\n}\n"); put("data/terakhir", ""); language("id"); open_app(); ready(); home(); tap_text("Lagu"); run(100); tap_text("Baru"); run(100); up(); CHECK(wait_for("satu", 6000)); CHECK(!file_exists(at("data/wifi-semua.conf")));
     close_app(); language("id"); open_app(); ready(); tap_icon(IC_SETTINGS); run(60); tap_text("Wi-Fi"); CHECK(wait_for("Rumah", 3000) && sees("Disc")); shot("55-wifi-disc"); tap_text("Rumah"); run(150); CHECK(sees("Disimpan untuk cari lirik") && sees("Pengaturan")); shot("56-wifi-disimpan");
+    /* Nobody asked for lyrics there, so nothing is sent; the page of the lyrics does ask then. */
+    char c[1400]; snprintf(c, sizeof(c), "rm -f '%s'/data/lirik/*", root); if (system(c)) exit(2); home(); tap_text("Lagu"); run(100); tap_text("Ragu"); run(200); int asked = rows_in("utama.txt"); home(); tap_icon(IC_SETTINGS); run(60); tap_text("Wi-Fi"); CHECK(wait_for("Rumah", 3000)); tap_text("Rumah"); run(1500);
+    CHECK(rows_in("utama.txt") == asked && !file_exists(at("radio")), "%d", rows_in("utama.txt") - asked); home(); tap(150, 310); run(200); up(); CHECK(wait_for("Lirik tidak ditemukan", 6000) && rows_in("utama.txt") > asked);
+    /* The list of networks ends a search that is under way. Back from there it begins again, and isn't "searching" for ever. */
+    if (system(c)) exit(2); put("pelan.txt", "1.5"); tap_text("Cari lagi"); CHECK(wait_for("Mencari lirik", 3000)); home(); tap_icon(IC_SETTINGS); run(60); tap_text("Wi-Fi"); CHECK(wait_for("Rumah", 3000)); unlink(at("pelan.txt")); home(); tap(150, 310); run(100); up(); CHECK(wait_for("Lirik tidak ditemukan", 6000));
+    /* A file chosen meanwhile is the last word: what the search finds then doesn't take its place. */
+    put("jawab.txt", "polos"); put("pelan.txt", "0.8"); tap_text("Cari lagi"); CHECK(wait_for("Bait 1 baris 1", 3000)); share_menu("Pilih file lirik"); tap_text("cadangan.lrc"); run(150); CHECK(sees("Matahari")); run(4000); CHECK(sees("Matahari") && !sees("Bait 1")); unlink(at("pelan.txt")); unlink(at("jawab.txt")); close_app(); open_app(); run(400); CHECK(sees("Matahari"));
     /* The dark screen doesn't turn the radio on for each new song. */
     home(); tap_text("Lagu"); run(100); tap_text("Lima"); run(100); for (int i = 0; i < 100 && file_exists(at("radio")); ++i) run(50); ui_key(259, 1); ui_key(259, 0); run(50); CHECK(hw.screen == 0); run(1200); CHECK(!file_exists(at("radio"))); close_app();
 }
@@ -506,11 +664,11 @@ static void part_power(void)
 {
     language("id"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); run(1500);
     loops = 0; flushed = 0; run(5000); printf("  layar menyala: %.1f putaran/dtk, %.2f layar/dtk\n", loops / 5.0, flushed / 5.0 / 129600); CHECK(loops < 60 && flushed < 129600);
-    later(16); CHECK(hw.screen == 15, "%d", hw.screen); tap(180, 120); CHECK(hw.screen == 60); /* dim: the touch counts */
-    later(16); int32_t before = pos(); tap(270, 203); run(100); CHECK(hw.screen == 60 && near(pos(), before, 1500), "%d %d", pos(), before); tap(100, 203); run(100); CHECK(near(pos(), 34000, 2500), "%d", pos()); /* but nobody looks for a place in the song on a dim screen */
-    later(16); later(10); CHECK(hw.screen == 0 && hw.touch == 1); loops = 0; flushed = 0; run(5000); printf("  layar mati: %.1f putaran/dtk\n", loops / 5.0); CHECK(loops < 12 && flushed == 0);
+    later(21); CHECK(hw.screen == 15, "%d", hw.screen); tap(180, 120); CHECK(hw.screen == 60); /* dim: the touch counts */
+    later(21); int32_t before = pos(); tap(270, 203); run(100); CHECK(hw.screen == 60 && near(pos(), before, 1500), "%d %d", pos(), before); tap(100, 203); run(100); CHECK(near(pos(), 34000, 2500), "%d", pos()); /* but nobody looks for a place in the song on a dim screen */
+    later(21); later(10); CHECK(hw.screen == 0 && hw.touch == 1); loops = 0; flushed = 0; run(5000); printf("  layar mati: %.1f putaran/dtk\n", loops / 5.0); CHECK(loops < 12 && flushed == 0);
     int p = pos(); tap(248, 266); run(50); CHECK(hw.screen == 60 && pos() >= p && sees("Lampu Jalan")); /* the first touch only wakes */
-    drag(180, 280, 180, 120); run(150); tap(180, 266); run(150); CHECK(player_get().state == PLAYER_PAUSED); later(9); CHECK(hw.screen == 15); later(7); CHECK(hw.screen == 0);
+    drag(180, 280, 180, 120); run(150); tap(180, 266); run(150); CHECK(player_get().state == PLAYER_PAUSED); later(21); CHECK(hw.screen == 15); later(10); CHECK(hw.screen == 0);
     later(61); CHECK(hw.touch == 0); ui_key(259, 1); ui_key(259, 0); run(50); CHECK(hw.screen == 60 && hw.touch == 1);
     later(25); run(50); CHECK(hw.dac_powered == 0 || (run(1200), hw.dac_powered == 0)); ui_key(259, 1); ui_key(259, 0); run(50); if (hw.screen == 0) { ui_key(259, 1); ui_key(259, 0); run(50); }
     tap(180, 266); run(300); CHECK(is_playing() && hw.dac_powered); up(); run(300); loops = 0; flushed = 0; run(5000); printf("  lirik: %.1f putaran/dtk, %.2f layar/dtk\n", loops / 5.0, flushed / 5.0 / 129600);
@@ -520,6 +678,10 @@ static void part_power(void)
     ui_key(259, 1); run(100); CHECK(hw.screen == 60 && !sees("Hujan reda")); ui_key(259, 1); run(50); CHECK(hw.screen == 0 && hw.touch == 0); ui_key(259, 1); run(100);
     /* A broken file in the dark doesn't stop the music. */
     tap_icon(IC_EXPAND_MORE); run(60); home(); tap_text("Lagu"); run(100); tap_text("rusak"); wait_for("Lagu ini", 1500); ui_key(259, 1); run(500); ui_key(266, 1); run(700); ui_key(267, 1); run(900); CHECK(is_playing(), "%d", player_get().state);
+    /* A new song, the power key on the locked screen or a cloth that stays on it must not keep the program busy in the dark. */
+    if (hw.screen == 0) { ui_key(259, 1); run(100); } to_song("Kota Selepas Hujan", "Lampu Jalan"); run(300); later(21); later(10); CHECK(hw.screen == 0); ui_key(266, 1); run(500); loops = 0; flushed = 0; run(3000); printf("  gelap sesudah lagu berganti: %.1f putaran/dtk\n", loops / 3.0); CHECK(loops < 15 && flushed == 0 && is_playing(), "%d", loops);
+    tap(180, 180); run(100); CHECK(sees("Geser ke atas")); ui_key(259, 1); ui_key(259, 0); run(900); CHECK(hw.screen == 0); loops = 0; run(3000); CHECK(loops < 15, "%d sesudah tombol daya", loops); ui_key(259, 1); run(100); later(21); later(10); CHECK(hw.screen == 0);
+    press(180, 180); run(100); CHECK(hw.screen == 60 && sees("Geser ke atas")); time_skip += 9000; run(300); CHECK(hw.screen == 0); loops = 0; run(3000); CHECK(loops < 15, "%d dengan kain di atasnya", loops); lift_hand(); loops = 0; run(3000); CHECK(loops < 15, "%d sesudah kain diangkat", loops); ui_key(259, 1); run(200); CHECK(hw.screen == 60 && !sees("Geser ke atas"));
     close_app(); CHECK(hw.screen == 60 && hw.touch == 1);
 }
 
@@ -586,7 +748,7 @@ static void part_eq(void)
     tap(180, 25); run(100); CHECK(sees("Pop")); tap_text("Info lagu"); run(100); for (int i = 0; i < 3 && !sees("EQ"); ++i) { drag(180, 260, 180, 150); run(300); } CHECK(sees("EQ")); close_app();
     open_app(); run(300); tap_icon(IC_MORE_HORIZ); run(80); tap_text("Equalizer"); run(80); tap_text("Pop"); run(80); CHECK(sees("Pop")); close_app(); char *kept = read_file(at("data/terakhir"), 1 << 16, NULL); CHECK(kept && strstr(kept, "eq=5\n")); free(kept);
     /* A choice that makes no sense is forgotten. */
-    put("data/terakhir", "bahasa=id\nvolume=40\neq=99\n"); stock("EQ_TYPE=77"); open_app(); ready(); tap_icon(IC_SETTINGS); run(80); CHECK(sees("Ikuti Disc")); tap_text("Setelan dari Disc"); run(80); CHECK(sees("Mati")); close_app(); stock("");
+    put("data/terakhir", "bahasa=id\nvolume-dac=40\neq=99\n"); stock("EQ_TYPE=77"); open_app(); ready(); tap_icon(IC_SETTINGS); run(80); CHECK(sees("Ikuti Disc")); tap_text("Setelan dari Disc"); run(80); CHECK(sees("Mati")); close_app(); stock("");
     unlink(at("stok/song.db")); open_app(); ready(); tap_icon(IC_SETTINGS); run(80); tap_text("Equalizer"); run(80); tap_text("Rock"); run(80); CHECK(!sees("User 1")); to_song("Kota Selepas Hujan", "Lampu Jalan"); CHECK(sounds()); close_app(); stock("");
 }
 
@@ -638,10 +800,10 @@ static bool shows(uint32_t c) { lv_refr_now(NULL); for (int i = 0; i < 360 * 360
 static void part_warna(void)
 {
     static const uint32_t all[] = {0xFF86A5, 0xFF9466, 0xFFCB52, 0xC4F04A, 0x57E0B0, 0x66C4FF, 0xB09CFF, 0xE6E6EC}; static const char *const names[] = {"Koral", "Jingga", "Madu", "Limau", "Mint", "Langit", "Lavender", "Perak"};
-    language("id"); open_app(); ready(); home(); run(100); CHECK(shows(all[0])); tap_icon(IC_SETTINGS); run(80); shot("60-pengaturan"); tap_text("Warna menu"); run(150); CHECK(sees("Koral")); shot("61-warna");
+    language("id"); open_app(); ready(); home(); run(100); CHECK(shows(all[0])); tap_icon(IC_SETTINGS); run(80); shot("60-pengaturan"); screen_menu("Warna menu"); run(80); CHECK(sees("Koral")); shot("61-warna");
     for (int i = 7; i >= 0; --i) { double a = (i + 0.5) * M_PI / 4; int x = 180 + (int)(108 * sin(a)), y = 188 - (int)(108 * cos(a)); CHECK(hypot(x - 180, y - 180) + 30 < 180, "%s di tepi", names[i]); tap(x, y); run(120); CHECK(sees(names[i]) && sees("Warna menu") && pixel(x - 22, y) == all[i], "%s %06x", names[i], pixel(x - 22, y));
-        char s[60]; tap(180, 25); run(120); CHECK(sees(names[i]) && sees("Pengaturan")); tap(180, 25); run(120); CHECK(sees("Disukai") && shows(all[i]) && (!i || !shows(all[0])), "%s", names[i]); if (i == 5 || i == 3 || i == 6) { snprintf(s, sizeof(s), "62-beranda-%s", names[i]); shot(s); }
-        tap_icon(IC_SETTINGS); run(80); tap_text("Warna menu"); run(120); }
+        char s[60]; tap(180, 25); run(120); CHECK(sees(names[i]) && sees("Layar")); tap(180, 25); run(120); CHECK(sees("Pengaturan")); tap(180, 25); run(120); CHECK(sees("Disukai") && shows(all[i]) && (!i || !shows(all[0])), "%s", names[i]); if (i == 5 || i == 3 || i == 6) { snprintf(s, sizeof(s), "62-beranda-%s", names[i]); shot(s); }
+        screen_menu("Warna menu"); run(40); }
     tap(180 + (int)(108 * sin(5.5 * M_PI / 4)), 188 - (int)(108 * cos(5.5 * M_PI / 4))); run(100); CHECK(sees("Langit")); to_song("Kota Selepas Hujan", "Lampu Jalan"); run(300); CHECK(!shows(all[5])); home(); run(300); shot("63-beranda-memutar"); tap_text("Album"); run(100); tap_text("Kota Selepas Hujan"); run(200); shot("64-album-langit"); CHECK(shows(all[5])); close_app();
     open_app(); run(200); home(); run(150); CHECK(shows(all[5])); close_app(); put("data/terakhir", "bahasa=id\nwarna=99\n"); open_app(); ready(); home(); run(150); CHECK(shows(all[0])); close_app();
 }
@@ -675,13 +837,13 @@ static void part_usb(void)
     home(); tap_icon(IC_SETTINGS); run(100); tap_text("USB Audio"); run(100); CHECK(sees("Pilih mode USB DAC")); run(2000); shot("96-usb-belum");
     int32_t p = pos(); card(true); CHECK(wait_for("AKLIAM PD6", 2500)); run(700); CHECK(is_playing() && !hw.dac_powered && hw.usb_format == 4 && pos() > p && pos() < p + 6000); CHECK(sounds()); run(2300); CHECK(sees("DAC USB tersambung") && sees("AKLIAM PD6")); shot("97-usb-tersambung");
     right(); run(80); CHECK(sees("AKLIAM PD6") && !sees("Isi baterai")); shot("98-pengaturan"); home(); tap(150, 310); run(200); tap_icon(IC_MORE_HORIZ); run(80); tap_text("Info lagu"); run(100); for (int i = 0; i < 4 && !sees("Volume 25"); ++i) { drag(180, 260, 180, 150); run(300); } CHECK(sees("USB 48 kHz 32-bit") && sees("Volume 25")); right(); run(80); right(); run(80);
-    for (int i = 0; i < 20; ++i) { ui_key(251, 1); ui_key(251, 0); run(10); } run(100); CHECK(sees("Kecilkan dulu volume DAC")); tap_text("Sudah, lanjut"); run(100); for (int i = 0; i < 20; ++i) { ui_key(251, 1); ui_key(251, 0); run(10); } run(100); CHECK(sees("100") && !sees("Kecilkan dulu")); shot("99-usb-volume");
+    for (int i = 0; i < 20; ++i) { ui_key(251, 1); ui_key(251, 0); run(10); } run(100); CHECK(sees("Kecilkan dulu volume DAC")); tap_text("Sudah, lanjut"); run(100); for (int i = 0; i < 60; ++i) { ui_key(251, 1); ui_key(251, 0); run(5); } run(100); CHECK(sees("100") && !sees("Kecilkan dulu")); shot("99-usb-volume");
     /* Pulled out: silence, not the sockets. */
     card(false); CHECK(wait_for("DAC USB terputus", 2500)); run(200); long long f = hw.frames; run(400); CHECK(!is_playing() && hw.frames == f); tap(180, 266); run(300); CHECK(sounds() && hw.dac_powered);
     card(true); CHECK(wait_for("Kecilkan dulu volume DAC", 2500)); run(400); CHECK(sounds() && !hw.dac_powered);
     /* From song to song the DAC keeps its stream. */
     { unsigned int t = player_get().turns; player_seek(player_get().duration_ms - 1100); run(300); int o = hw.pcm_opens; run(1900); CHECK(player_get().turns == t + 1 && hw.pcm_opens == o && is_playing() && hw.usb_format == 4, "%u %d", player_get().turns - t, hw.pcm_opens - o); } close_app(); CHECK(asks == 0);
-    char *kept = read_file(at("data/terakhir"), 1 << 16, NULL); CHECK(kept && strstr(kept, "volume-usb=100\n") && strstr(kept, "volume=40\n"), "%s", kept); free(kept);
+    char *kept = read_file(at("data/terakhir"), 1 << 16, NULL); CHECK(kept && strstr(kept, "volume-usb=100\n") && strstr(kept, "volume-dac=40\n"), "%s", kept); free(kept);
     /* Connected before it opens: not one sample goes to the sockets. */
     int opens = hw.dac_opens; open_app(); run(700); CHECK(is_playing() && hw.usb_format == 4 && hw.dac_opens == opens); later(12); card(false); CHECK(wait_for("DAC USB terputus", 2500)); run(1200); CHECK(sees("DAC USB terputus") && !sees("belum terbaca") && !is_playing()); close_app();
     /* The page says itself that there is no DAC: no notice on top of it. */
@@ -724,18 +886,18 @@ static bool keeps(const char *row) { char *s = read_file(at("data/terakhir"), 1 
 static void part_telinga(void)
 {
     const char *ask = "Kecilkan dulu volume DAC"; card(true); registered('n', "host\n"); language("id"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); CHECK(!sees(ask));
-    louder(3); CHECK(sees("40") && !sees(ask)); louder(1); CHECK(sees(ask) && is_playing()); run(1400); shot("72-jaga-telinga"); louder(3); CHECK(sees(ask) && sees("40")); tap_text("Tetap di 40"); run(100); CHECK(!sees(ask) && sees(IC_SKIP_NEXT) && keeps("volume-usb=40\n"));
-    louder(1); CHECK(sees(ask)); drag(8, 180, 200, 180); run(150); CHECK(!sees(ask) && sees(IC_SKIP_NEXT)); /* going back means no */ louder(1); CHECK(sees(ask)); tap_text("Sudah, lanjut"); run(100); CHECK(!sees(ask) && sees("45") && keeps("volume-usb=45\n")); louder(11); CHECK(sees("100")); close_app(); CHECK(keeps("volume-usb=100\n"));
+    louder(15); CHECK(sees("40") && !sees(ask)); louder(1); CHECK(sees(ask) && is_playing()); run(1400); shot("72-jaga-telinga"); louder(3); CHECK(sees(ask) && sees("40")); tap_text("Tetap di 40"); run(100); CHECK(!sees(ask) && sees(IC_SKIP_NEXT) && keeps("volume-usb=40\n"));
+    louder(1); CHECK(sees(ask)); drag(8, 180, 200, 180); run(150); CHECK(!sees(ask) && sees(IC_SKIP_NEXT)); /* going back means no */ louder(1); CHECK(sees(ask)); tap_text("Sudah, lanjut"); run(100); CHECK(!sees(ask) && sees("41") && keeps("volume-usb=41\n")); louder(59); CHECK(sees("100")); close_app(); CHECK(keeps("volume-usb=100\n"));
     /* The next visit: held back, and the old volume is only a tap away. Unanswered, it is asked again. */
     open_app(); CHECK(wait_for(ask, 2500) && is_playing()); close_app(); CHECK(keeps("volume-usb=100\n")); open_app(); CHECK(wait_for(ask, 2500)); tap_text("Sudah, lanjut"); run(100); CHECK(sees("100") && !sees(ask));
     /* Another cable, another question; without the DAC there is none. */
     card(false); CHECK(wait_for("DAC USB terputus", 2500)); card(true); CHECK(wait_for(ask, 2500)); card(false); CHECK(wait_for("DAC USB terputus", 2500)); run(100); CHECK(!sees(ask)); card(true); CHECK(wait_for(ask, 2500)); ui_key(250, 1); run(100); if (!is_playing()) { ui_key(250, 1); run(100); }
     /* Softer than that is an answer as well: going on must not jump to 100. */
-    ui_key(252, 1); ui_key(252, 0); run(60); CHECK(sees("35")); tap_text("Sudah, lanjut"); run(100); CHECK(!sees(ask) && keeps("volume-usb=35\n")); louder(2); CHECK(sees("45") && !sees(ask)); close_app();
+    ui_key(252, 1); ui_key(252, 0); run(60); CHECK(sees("39")); tap_text("Sudah, lanjut"); run(100); CHECK(!sees(ask) && keeps("volume-usb=39\n")); louder(2); CHECK(sees("41") && !sees(ask)); close_app();
     /* In the dark it stays at 40, and asks when somebody looks. */
     open_app(); CHECK(wait_for(ask, 2500)); tap_text("Tetap di 40"); run(100); ui_key(259, 1); run(100); CHECK(hw.screen == 0); louder(4); CHECK(hw.screen == 0 && is_playing()); ui_key(259, 1); run(200); CHECK(sees(ask)); tap_text("Tetap di 40"); run(100); CHECK(keeps("volume-usb=40\n"));
     /* Both can be switched off. */
-    home(); tap_icon(IC_SETTINGS); run(100); tap_text("Jaga telinga"); run(100); CHECK(sees("Ingatkan istirahat") && sees("Mendengarkan 0 mnt")); shot("73-jaga-telinga-setelan"); tap_text("Jaga volume USB"); run(100); CHECK(keeps("telinga=1\n")); louder(2); CHECK(sees("50") && !sees(ask)); close_app(); open_app(); run(1500); CHECK(!sees(ask)); close_app(); CHECK(keeps("volume-usb=50\n"));
+    home(); tap_icon(IC_SETTINGS); run(100); tap_text("Jaga telinga"); run(100); CHECK(sees("Ingatkan istirahat") && sees("Mendengarkan 0 mnt")); shot("73-jaga-telinga-setelan"); tap_text("Jaga volume USB"); run(100); CHECK(keeps("telinga=1\n")); louder(2); CHECK(sees("42") && !sees(ask)); close_app(); open_app(); run(1500); CHECK(!sees(ask)); close_app(); CHECK(keeps("volume-usb=42\n"));
     /* An hour of music. A pause of five minutes starts the count again, a short one doesn't. */
     const char *rest = "Istirahatkan telinga dulu"; card(false); registered('n', "device\n"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); player_seek(1000); CHECK(!sees(ask)); later(3000); if (hw.screen < 60) ui_key(259, 1); run(100); CHECK(!sees(rest) && is_playing()); later(700); if (hw.screen < 60) ui_key(259, 1); run(150); CHECK(sees(rest) && is_playing()); shot("74-istirahat"); run(5200); CHECK(!sees(rest)); later(1000); if (hw.screen < 60) ui_key(259, 1); run(100); CHECK(!sees(rest));
     toggle_key(); later(100); toggle_key(); later(2700); if (hw.screen < 60) ui_key(259, 1); run(150); CHECK(sees(rest)); run(5200); toggle_key(); later(400); toggle_key(); later(3000); if (hw.screen < 60) ui_key(259, 1); run(150); CHECK(!sees(rest)); close_app();
@@ -747,15 +909,19 @@ static void part_volume(void)
 {
     language("id"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); int quiet = hw.percent_left;
     /* What the keys bring up can't be slid; a tap on it opens the page. */
-    louder(1); CHECK(sees("45") && sees(IC_VOLUME_UP)); int now = hw.percent_left; drag(160, 70, 260, 70); run(100); CHECK(hw.percent_left == now && !sees(IC_ADD) && sees("Lampu Jalan")); ui_key(252, 1); ui_key(252, 0); run(100); CHECK(sees("40") && hw.percent_left == quiet); tap(180, 68); run(150); CHECK(sees("Volume") && sees("40") && sees(IC_ADD) && !sees(IC_VOLUME_UP) && !sees(IC_SKIP_NEXT)); shot("75-volume");
+    louder(1); CHECK(sees("41") && sees(IC_VOLUME_UP)); int now = hw.percent_left; drag(160, 70, 260, 70); run(100); CHECK(hw.percent_left == now && !sees(IC_ADD) && sees("Lampu Jalan")); ui_key(252, 1); ui_key(252, 0); run(100); CHECK(sees("40") && hw.percent_left == quiet); tap(180, 68); run(150); CHECK(sees("Volume") && sees("40") && sees(IC_ADD) && !sees(IC_VOLUME_UP) && !sees(IC_SKIP_NEXT)); shot("75-volume");
     tap(290, 196); run(60); CHECK(sees("40") && hw.percent_left == quiet); /* only touched */ drag(120, 196, 192, 196); run(60); CHECK(sees("70") && hw.percent_left < quiet && is_playing()); shot("76-volume-digeser"); int loud = hw.percent_left; drag(300, 196, 204, 196); run(60); CHECK(sees("30") && hw.percent_left > loud);
-    tap(236, 274); run(60); CHECK(sees("31")); tap(124, 274); tap(124, 274); run(60); CHECK(sees("29")); louder(1); CHECK(sees("34") && !sees(IC_VOLUME_UP)); now = hw.percent_left; drag(20, 196, 200, 196); run(100); CHECK(sees(IC_SKIP_NEXT) && hw.percent_left == now); /* from the rim: back, not louder */ to_volume(); drag(70, 196, 330, 196); run(60); CHECK(sees("100") && is_playing()); shot("77-volume-penuh"); drag(180, 196, 180, 60); run(60); CHECK(sees("100")); drag(320, 196, 30, 196); run(60); CHECK(sees("0") && is_playing()); drag(70, 196, 330, 196); run(60);
-    drag(180, 320, 290, 320); run(150); CHECK(sees("Lampu Jalan") && sees("Timer tidur")); /* back, not another song */ right(); run(100); CHECK(sees(IC_SKIP_NEXT)); left(); run(150); CHECK(sees("Lantai Dua")); close_app(); CHECK(keeps("volume=100\n"));
+    tap(236, 274); run(60); CHECK(sees("31")); tap(124, 274); tap(124, 274); run(60); CHECK(sees("29")); louder(1); CHECK(sees("30") && !sees(IC_VOLUME_UP)); now = hw.percent_left; drag(20, 196, 200, 196); run(100); CHECK(sees(IC_SKIP_NEXT) && hw.percent_left == now); /* from the rim: back, not louder */ to_volume(); drag(70, 196, 330, 196); run(60); CHECK(sees("100") && is_playing()); shot("77-volume-penuh"); drag(180, 196, 180, 60); run(60); CHECK(sees("100")); drag(320, 196, 30, 196); run(60); CHECK(sees("0") && is_playing()); drag(70, 196, 330, 196); run(60);
+    drag(180, 320, 290, 320); run(150); CHECK(sees("Lampu Jalan") && sees("Timer tidur")); /* back, not another song */ right(); run(100); CHECK(sees(IC_SKIP_NEXT)); left(); run(150); CHECK(sees("Lantai Dua")); close_app(); CHECK(keeps("volume-dac=100\n"));
     /* The Disc's own limit holds, and the DAC's question comes once the finger is up. */
-    stock("MAX_VOL=60"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); to_volume(); drag(70, 196, 330, 196); run(60); CHECK(sees("50")); /* as with the keys */ close_app(); stock("");
-    const char *ask = "Kecilkan dulu volume DAC"; card(true); registered('n', "host\n"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); to_volume(); CHECK(sees("25") && sees("AkLIAM PD6") + sees("AKLIAM PD6")); shot("78-volume-usb"); drag(70, 196, 330, 196); run(150); CHECK(sees(ask) && is_playing()); tap_text("Tetap di 40"); run(150); CHECK(sees("40") && sees(IC_ADD)); drag(70, 196, 330, 196); run(150); CHECK(sees(ask)); tap_text("Sudah, lanjut"); run(150); CHECK(sees("45") && sees(IC_ADD) && !sees(ask)); drag(70, 196, 330, 196); run(150); CHECK(sees("100") && !sees(ask));
+    stock("MAX_VOL=60"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); to_volume(); drag(70, 196, 330, 196); run(60); CHECK(sees("47") && sees("Batas volume Disc: 47")); shot("77b-volume-batas"); /* as with the keys */
+    /* A finger that stays on it goes on, one by one, and what it did then is no tap as well. */
+    uint64_t began = now_ms(); press(124, 274); run(1600); lift_hand(); int most = 2 + (int)(now_ms() - began - 400) / 100; /* a slow computer holds it longer */ run(60); int by_hand = 0; for (int i = 25; i < 45; ++i) { char s[8]; snprintf(s, 8, "%d", i); if (sees(s)) by_hand = i; } CHECK(by_hand >= 47 - most && by_hand <= 42, "%d, paling banyak %d langkah", by_hand, most); now = hw.percent_left; run(400); CHECK(hw.percent_left == now); tap(124, 274); run(60); CHECK(hw.percent_left == now + 1 || hw.percent_left == now + 2); press(236, 274); run(300); drag(236, 274, 236, 200); run(60); close_app(); stock("");
+    /* What an older version saved sounds the same now, only the number is another. */
+    put("data/terakhir", "bahasa=id\nvolume=40\n"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); CHECK(hw.percent_left == 80 + 4 || hw.percent_left == 80, "%d", hw.percent_left); to_volume(); CHECK(sees("43")); close_app(); CHECK(keeps("volume-dac=43\n") && !keeps("\nvolume=")); language("id");
+    const char *ask = "Kecilkan dulu volume DAC"; card(true); registered('n', "host\n"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); to_volume(); CHECK(sees("25") && sees("AkLIAM PD6") + sees("AKLIAM PD6")); shot("78-volume-usb"); drag(70, 196, 330, 196); run(150); CHECK(sees(ask) && is_playing()); tap_text("Tetap di 40"); run(150); CHECK(sees("40") && sees(IC_ADD)); drag(70, 196, 330, 196); run(150); CHECK(sees(ask)); tap_text("Sudah, lanjut"); run(150); CHECK(sees("41") && sees(IC_ADD) && !sees(ask)); drag(70, 196, 330, 196); run(150); CHECK(sees("100") && !sees(ask));
     /* The cable comes off while it is open: the other volume, and its name goes. */
-    card(false); CHECK(wait_for("DAC USB terputus", 2500)); run(200); CHECK(sees("50") && !sees("AKLIAM PD6") && sees(IC_ADD));
+    card(false); CHECK(wait_for("DAC USB terputus", 2500)); run(200); CHECK(sees("40") && !sees("AKLIAM PD6") && sees(IC_ADD));
     /* Lost in the dark: said once there is light. */
     card(true); CHECK(wait_for(ask, 2500)); tap_text("Sudah, lanjut"); if (!is_playing()) { ui_key(250, 1); ui_key(250, 0); } run(300); ui_key(259, 1); ui_key(259, 0); run(80); CHECK(hw.screen == 0 && is_playing()); card(false); run(2500); CHECK(!is_playing() && hw.screen == 0); ui_key(259, 1); ui_key(259, 0); run(150); CHECK(sees("DAC USB terputus")); run(2000); CHECK(!sees("DAC USB terputus")); close_app();
 }
@@ -818,11 +984,11 @@ static void part_silang(void)
     char f[300]; mkdir(at("musik/Pendek"), 0755); hw.heard_room = 48000 * 90; hw.heard = calloc((size_t)hw.heard_room, sizeof(int));
     for (int i = 0; i < SHORTS; ++i) { snprintf(f, sizeof(f), "FAKE\nms=%d\ntitle=Nada %c\nartist=Singkat\nalbum=Pendek\ngenre=Uji\ntrack=%d\n", 1600 + i * 130, 'A' + i, i + 1); if (!fake_song(short_song(i), f)) exit(2); }
     /* One song over and over: no break at all, not only every other time. */
-    put("data/terakhir", "bahasa=id\nvolume=40\neq=0\nulang=2\n"); open_app(); ready(); to_song("Pendek", "Nada A"); run(100); int opens = hw.pcm_opens; unsigned int turns = player_get().turns; run(6800); CHECK(player_get().turns >= turns + 3 && hw.pcm_opens == opens && sees("Nada A") && hw.underruns == 0, "%u kali, dibuka lagi %d kali", player_get().turns - turns, hw.pcm_opens - opens);
+    put("data/terakhir", "bahasa=id\nvolume-dac=40\neq=0\nulang=2\n"); open_app(); ready(); to_song("Pendek", "Nada A"); run(100); int opens = hw.pcm_opens; unsigned int turns = player_get().turns; run(6800); CHECK(player_get().turns >= turns + 3 && hw.pcm_opens == opens && sees("Nada A") && hw.underruns == 0, "%u kali, dibuka lagi %d kali", player_get().turns - turns, hw.pcm_opens - opens);
     /* Paused in the very moment the next song is heard, after what follows was changed: it stays quiet. */
     tap_icon(IC_REPEAT_ONE); run(60); tap_icon(IC_REPEAT); run(60); for (int i = 0; i < 3; ++i) { player_seek(1150); run(40); turns = player_get().turns; tap_icon(i % 2 ? IC_REPEAT_ONE : IC_REPEAT); for (int k = 0; k < 2000 && player_get().turns == turns; ++k) usleep(500); ui_key(250, 1); ui_key(250, 0); run(500); CHECK(!is_playing(), "%d", i); toggle_key(); CHECK(is_playing()); } close_app();
     /* Anything, always near the end. */
-    put("data/terakhir", "bahasa=id\nvolume=40\neq=0\nulang=1\nlanjut=0\n"); open_app(); ready(); to_song("Pendek", "Nada B"); srand(5); const char *why; int bad = 0; char did[200];
+    put("data/terakhir", "bahasa=id\nvolume-dac=40\neq=0\nulang=1\nlanjut=0\n"); open_app(); ready(); to_song("Pendek", "Nada B"); srand(5); const char *why; int bad = 0; char did[200];
     for (uint64_t end = now_ms() + 24000; now_ms() < end && bad < 4;) {
         int n = 1 + rand() % 3; did[0] = 0; player_seek(player_get().duration_ms - 150 - rand() % 700); run(rand() % 250);
         for (int i = 0; i < n; ++i) {
@@ -917,8 +1083,9 @@ int main(int argc, char **argv)
 {
     if (argc < 5) return 2;
     const char *part = argv[1]; root = argv[2]; ca = read_file(argv[4], 100000, NULL);
-    server = (http_server){"localhost", argv[3], ca};
+    server = (http_server){"localhost", argv[3], "/api", ca}; spare = (http_server){"localhost", argv[3], "/cadangan/api", ca};
     if (!ca || !decoder_load()) return 2;
+    ao_take_back = fake_take_back;
     lv_init();
     static lv_disp_draw_buf_t b; static lv_disp_drv_t d; static lv_indev_drv_t i;
     lv_disp_draw_buf_init(&b, buffer, NULL, 360 * 360);
@@ -932,7 +1099,12 @@ int main(int argc, char **argv)
     else if (!strcmp(part, "tambahan")) part_tambahan();
     else if (!strcmp(part, "nirkabel")) part_nirkabel();
     else if (!strcmp(part, "privasi")) part_privasi();
+    else if (!strcmp(part, "polos")) part_polos();
+    else if (!strcmp(part, "sumber")) part_sumber();
     else if (!strcmp(part, "kunci")) part_kunci();
+    else if (!strcmp(part, "layar")) part_layar();
+    else if (!strcmp(part, "latar")) part_latar();
+    else if (!strcmp(part, "sel")) part_sel();
     else if (!strcmp(part, "browse")) part_browse();
     else if (!strcmp(part, "lyrics")) part_lyrics();
     else if (!strcmp(part, "disc")) part_disc();

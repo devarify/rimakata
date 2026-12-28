@@ -1,6 +1,15 @@
-"""Pretend LRCLIB over HTTPS. server.py cert.pem key.pem port_file"""
-import http.server, json, ssl, sys, time, urllib.parse
+"""Pretend LRCLIB over HTTPS, and under /cadangan the second source. server.py cert.pem key.pem port_file
+What they are asked goes into utama.txt and cadangan.txt beside the port file; jawab.txt there changes what is answered for the title Ragu,
+and with pelan.txt every answer but the one for Baru takes that many seconds."""
+import http.server, json, os, ssl, sys, time, urllib.parse
+BESIDE = os.path.dirname(os.path.abspath(sys.argv[3]))
 S = "[00:01.00]satu\n[00:02.00]dua"
+W = "[Chorus]\nkata pertama\nkata kedua\n\nkata ketiga\nkata keempat"
+def beside(name):
+    try: return open(f"{BESIDE}/{name}").read().strip()
+    except OSError: return ""
+# How the title Ragu is answered, by what jawab.txt says: the first source and the second one.
+PLAIN = "\n\n".join("\n".join(f"Bait {i} baris {k}, kata demi kata" for k in range(1, 5)) for i in range(1, 9))
 def rec(**k):
     r = dict(trackName="x", artistName="Band", albumName="Album", duration=210.4, plainLyrics="p", syncedLyrics=S); r.update(k); return r
 class H(http.server.BaseHTTPRequestHandler):
@@ -11,7 +20,17 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         u = urllib.parse.urlparse(self.path); q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}; t = q.get("track_name", "")
         assert self.headers["User-Agent"].startswith("Rimakata/")
+        if u.path.startswith("/cadangan/"): return self.second(u.path, t, q)
+        with open(f"{BESIDE}/utama.txt", "a") as f: f.write(f"{u.path} {t}\n")
+        if t != "Baru": time.sleep(float(beside("pelan.txt") or 0))
+        if t == "Sibuk":
+            self.send_response(429); self.send_header("Retry-After", beside("tunggu.txt") or "2"); self.send_header("Content-Length", "2"); self.end_headers(); return self.wfile.write(b"{}")
+        if t == "Ragu" and beside("jawab.txt"):
+            how = beside("jawab.txt"); r = [rec(trackName=t, plainLyrics=PLAIN, syncedLyrics=None)] if "polos" in how else [rec(trackName=t, plainLyrics=None, syncedLyrics=None, instrumental=True)] if "instrumental" in how else []
+            return self.reply(200 if r or "/search" in u.path else 404, json.dumps(r if "/search" in u.path else r[0] if r else {}).encode())
+        if u.path == "/api/get" and not 1 <= float(q["duration"]) <= 3600: return self.reply(400, b'{"message":"duration: must be between 1 and 3600"}') # as LRCLIB does
         if t == "Lambat": time.sleep(12)
+        if t == "Banyak": return self.reply(200, b"[" + b"1," * 400000 + b"1]")
         if t == "Rusak": return self.reply(200, b"<html>login hotel</html>")
         if t == "Lima": return self.reply(500, b"{}")
         if t == "Kosong": return self.reply(200, b"")
@@ -27,9 +46,30 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.reply(404, b'{"code":404}')
         r = []
         if t == "Cari": r = [rec(trackName="Cari (Live)"), rec(trackName="Cari", duration=230), rec(trackName="Cari", artistName="Lain"), None, 5, {}, rec(trackName="Cari", duration="210"), rec(trackName="Cari", albumName="Beda"), rec(trackName="CARI", syncedLyrics="[00:01.00]tepat\n[00:02.00]b\n[00:03.00]c")]
+        # Only words: those of the same recording come first, then the one that is nearest in length.
+        if t == "Kata": r = [rec(trackName=t, duration=150, syncedLyrics=S, plainLyrics="jauh\nsekali\nbedanya\nini"), rec(trackName=t, duration=228, plainLyrics="lebih dekat\ntetapi\nbeda rekaman"), rec(trackName=t, syncedLyrics=None, plainLyrics=W), rec(trackName="Kata (Live)", plainLyrics="bukan\nini\njuga")]
+        if t == "Versi Lain": r = [rec(trackName=t, duration=240, plainLyrics="versi yang\nlebih\npanjang"), rec(trackName=t, duration=215, plainLyrics="versi yang\npaling\ndekat"), rec(trackName=t, duration=400, plainLyrics="terlalu\njauh\nbedanya")]
+        if t == "Terlalu Lain": r = [rec(trackName=t, duration=400, plainLyrics="terlalu\njauh\nbedanya"), rec(trackName=t, artistName="Lain", plainLyrics="orang\nlain\nini")]
+        if t == "Sunyi": r = [rec(trackName=t, instrumental=True, syncedLyrics=None, plainLyrics=None), rec(trackName=t, duration=260, plainLyrics="kata dari\nversi\nlain")]
+        if t == "Hampir Sunyi": r = [rec(trackName=t, instrumental=True, syncedLyrics="", plainLyrics=""), rec(trackName=t, albumName="Lain", syncedLyrics=None, plainLyrics=W)]
+        if t == "Sangat Panjang": r = [rec(trackName=t, duration=5000)]
+        if t == "Hampa": r = [rec(trackName=t, syncedLyrics="[00:01.00]\n[00:02.00] \n[00:03.00]", plainLyrics=W)]
+        if t == "Raksasa": r = [rec(trackName=t, syncedLyrics=None, plainLyrics="kata yang sama\n" * 9000), rec(trackName=t, syncedLyrics="[00:01.00]kata yang sama\n" * 9000)]
+        if t == "Nol": r = [rec(trackName=t, syncedLyrics="[00:00.00]kata a\n[00:00.00]kata b\n[00:00.00]kata c", plainLyrics=W)]
+        if t == "Dua3 Empat": r = [rec(trackName="Dua 3 Empat", artistName="B and")]
         if t == "Ragu": r = [rec(trackName="Ragu", duration=214), rec(trackName="Ragu 2"), rec(trackName="Ragu", syncedLyrics="tanpa waktu")]
         if t == "Baru": r = [rec(trackName="Baru")]
         self.reply(200, json.dumps(r).encode())
+    def second(self, path, t, q):
+        with open(f"{BESIDE}/cadangan.txt", "a") as f: f.write(f"{path} {q.get('artist_name')}|{t}|{q.get('album_name')}|{q.get('duration')}\n")
+        time.sleep(float(beside("pelan.txt") or 0))
+        if path != "/cadangan/api/get": return self.reply(404, b"{}")
+        if t in ("Lima", "Rusak"): return self.reply(200, json.dumps(rec(trackName=t, syncedLyrics="[00:01.00]dari\n[00:02.00]cadangan")).encode())
+        if t == "Hanya Cadangan" or (t == "Ragu" and "cadangan" in beside("jawab.txt")): return self.reply(200, json.dumps(rec(trackName=t, syncedLyrics="[00:01.00]dari\n[00:02.00]cadangan\n[00:03.00]c", plainLyrics=W)).encode())
+        if t == "Kepanjangan": return self.reply(200, json.dumps(rec(trackName=t, syncedLyrics="[00:01.00]a\n[03:40.00]lewat akhir", plainLyrics=W)).encode())
+        if t == "Salah Lagu": return self.reply(200, json.dumps(rec(trackName="Lagu Lain", syncedLyrics=S)).encode())
+        if t == "Ditolak": self.send_response(429); self.send_header("Retry-After", "3600"); self.send_header("Content-Length", "2"); self.end_headers(); return self.wfile.write(b"{}")
+        self.reply(404, b'{"title":"Not Found"}')
 class Quiet(http.server.ThreadingHTTPServer):
     def handle_error(self, *a): pass  # the app hangs up when a newer song is asked for
 s = Quiet(("127.0.0.1", 0), H); s.daemon_threads = True

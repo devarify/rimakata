@@ -125,4 +125,17 @@ int pcm_writei(struct pcm *p, const void *data, unsigned int n)
 }
 /* Seen on a real Disc: after a stop the same PCM takes everything without an error, but nothing is heard. */
 int pcm_stop(struct pcm *p) { RULE(p == the_pcm); advance(p); p->dead = 1; p->running = 0; p->written = p->played = 0; heard_at = hw.frames; return 0; }
+/* As the kernel does it: what was passed on already stays so, and a stream that ran dry gives nothing. */
+long fake_take_back(struct pcm *p, unsigned long n)
+{
+    RULE(p == the_pcm && p->ready && p->usb && n);
+    if (hw.keeps_all) return -EINVAL;
+    advance(p);
+    if (!p->running) return -EPIPE;
+    if ((long long)n > p->written - p->played) n = (unsigned long)(p->written - p->played);
+    if (hw.edge) { long long from = p->written - (long long)n, to = from + ((hw.edge - 6 - from % hw.edge) + hw.edge) % hw.edge; if (to < p->written) n = (unsigned long)(p->written - to); }
+    p->written -= (long long)n; heard_at -= (long long)n; hw.taken_back++;
+    return (long)n;
+}
+int pcm_get_file_descriptor(const struct pcm *p) { (void)p; return -1; }
 long pcm_get_delay(struct pcm *p) { advance(p); if (hw.no_delay) return -1; return (long)(p->written - p->played); }

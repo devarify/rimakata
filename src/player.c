@@ -267,6 +267,12 @@ static bool send(const int32_t *frames, unsigned int count)
 /* Keeps the frames that were cut off, so nothing is lost when the song goes on. */
 static void hold(void)
 {
+    if (ao_wireless()) { /* what is on its way there is still heard, so nothing has to come again; silence follows at once */
+        for (int i = 0; i < 40 && ao_delay() && ao_rest(); ++i)
+            usleep(10000);
+        ao_stop();
+        return;
+    }
     unsigned int cut = ao_delay();
     ao_stop();
     song.replay = song.replay ? song.replay : cut > song.recent_size ? song.recent_size : cut;
@@ -317,8 +323,15 @@ static void *run(void *unused)
                 continue;
             }
             struct timespec until;
+            pthread_mutex_unlock(&lock);
+            int more = ao_rest();
             clock_gettime(CLOCK_MONOTONIC, &until);
-            until.tv_sec += 1;
+            until.tv_nsec += more * 1000000L;
+            until.tv_sec += more ? until.tv_nsec / 1000000000 : 1;
+            until.tv_nsec %= 1000000000;
+            pthread_mutex_lock(&lock);
+            if (ask.quit || ask.play || ask.seek || ask.pause_set)
+                break;
             pthread_cond_timedwait(&wake, &lock, &until);
             if (now_ms() - quiet_since > SLEEP_AFTER_MS)
                 break;
@@ -429,6 +442,7 @@ static void *run(void *unused)
             unsigned int left = ao_delay();
             publish(state, true);
             if (left > song.out_rate / 100 && ++empty < 400) {
+                ao_rest(); /* wireless headphones go on, or they would need a moment for the next song */
                 struct timespec nap = {.tv_nsec = 10000000};
                 nanosleep(&nap, NULL);
             } else {

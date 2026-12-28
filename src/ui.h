@@ -7,7 +7,7 @@
 
 typedef struct {
     const char *music, *data, *app, *cjk_font;
-    const http_server *server;
+    const http_server *server, *spare;
     /* What belongs to the Disc's own player: its databases and its Wi-Fi networks. Read, never written. */
     const char *stock_songs, *stock_settings, *stock_wifi;
 } ui_options;

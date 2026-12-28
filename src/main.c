@@ -216,9 +216,9 @@ int main(void)
         pointer.read_cb = read_touch;
         lv_indev_drv_register(&pointer);
 
-        static const http_server server = {"lrclib.net", "443", NULL};
+        static const http_server server = {"lrclib.net", "443", "/api", NULL}, spare = {"api.lrcmux.dev", "443", "/compat/lrclib/api", NULL};
         ui_options options = {.music = "/tmp/sdcard", .data = "/usr/data/rimakata", .app = app,
-                              .cjk_font = "/usr/project/config/fonts/SourceHanSans-Regular.ttc", .server = &server, .stock_songs = STOCK_SONGS, .stock_settings = STOCK_SETTINGS, .stock_wifi = STOCK_WIFI};
+                              .cjk_font = "/usr/project/config/fonts/SourceHanSans-Regular.ttc", .server = &server, .spare = &spare, .stock_songs = STOCK_SONGS, .stock_settings = STOCK_SETTINGS, .stock_wifi = STOCK_WIFI};
         ui_start(&options);
         dl_iterate_phdr(keep_in_memory, app);
         loop();

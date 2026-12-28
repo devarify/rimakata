@@ -40,6 +40,15 @@ const cover *covers_get(bool big, uint64_t id);
 /* The picture with only its lowest part fading into the ground, to be photographed. Caller frees; NULL when none is kept. */
 uint32_t *cover_photo(uint64_t id, uint32_t ground);
 
+/* For the locked screen and behind the lyrics: the whole picture far out of focus and dark enough for white words, its
+ * average colour, and the picture as a round disc of this size (0: none). False without memory. Free both. */
+typedef struct {
+    uint32_t *back, *disc;
+    uint32_t mean;
+} cover_scene;
+bool cover_scene_make(uint64_t id, const cover *c, int disc, cover_scene *out);
+void cover_scene_free(cover_scene *s);
+
 /* Parts, open for testing. */
 cover *cover_make(const char *path, uint64_t id, const char *cache_dir, bool big);
 void cover_free(cover *c);

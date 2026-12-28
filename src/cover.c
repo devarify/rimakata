@@ -556,6 +556,106 @@ uint32_t *cover_photo(uint64_t id, uint32_t ground)
     return out;
 }
 
+enum { SPOTS = 9 }; /* what is left of the picture, before it is drawn large again */
+
+/* No brighter to the eye than a grey of 84, so white words can be read anywhere on it. A full red or pink is brighter than its
+ * numbers look, therefore the squares. */
+static void subdue(int *rgb)
+{
+    double bright = sqrt((rgb[0] * rgb[0] * 54 + rgb[1] * rgb[1] * 183 + rgb[2] * rgb[2] * 19) / 256.0), most = 84;
+    for (int c = 0; bright > most && c < 3; ++c)
+        rgb[c] = (int)(rgb[c] * most / bright);
+}
+
+/* Drawn large again in soft curves (cubic B-splines), so nothing of the spots can be made out, and darker towards the rim, which
+ * gives depth even to a white cover. Noise finer than one step of colour keeps wide dark areas free of bands. */
+static uint32_t *out_of_focus(const uint8_t *few)
+{
+    static const int half = COVER_FULL / 2;
+    int from[COVER_FULL], share[COVER_FULL][4];
+    uint16_t (*wide)[COVER_FULL * 3] = malloc(SPOTS * sizeof(*wide)); /* one row of pixels for each row of spots, times 256 */
+    uint32_t *out = wide ? malloc(COVER_FULL * COVER_FULL * 4) : NULL, noise = 1;
+    for (int i = 0; i < COVER_FULL; ++i) {
+        double v = (i + 0.5) * SPOTS / COVER_FULL - 0.5, t = v - floor(v);
+        from[i] = (int)floor(v) - 1;
+        share[i][0] = (int)lround((1 - t) * (1 - t) * (1 - t) * 256 / 6);
+        share[i][2] = (int)lround((-3 * t * t * t + 3 * t * t + 3 * t + 1) * 256 / 6);
+        share[i][3] = (int)lround(t * t * t * 256 / 6);
+        share[i][1] = 256 - share[i][0] - share[i][2] - share[i][3]; /* never small, so what rounding leaves over can't take it below 0 */
+    }
+    for (int y = 0; out && y < SPOTS; ++y)
+        for (int x = 0; x < COVER_FULL; ++x)
+            for (int k = 0; k < 3; ++k) {
+                int sum = 0;
+                for (int j = 0; j < 4; ++j) {
+                    int spot = from[x] + j;
+                    sum += share[x][j] * few[(y * SPOTS + (spot < 0 ? 0 : spot >= SPOTS ? SPOTS - 1 : spot)) * 3 + k];
+                }
+                wide[y][x * 3 + k] = (uint16_t)sum;
+            }
+    for (int y = 0; out && y < COVER_FULL; ++y) {
+        const uint16_t *row[4];
+        for (int j = 0; j < 4; ++j) {
+            int spot = from[y] + j;
+            row[j] = wide[spot < 0 ? 0 : spot >= SPOTS ? SPOTS - 1 : spot];
+        }
+        for (int x = 0; x < COVER_FULL; ++x) {
+            int away = ((x - half) * (x - half) + (y - half) * (y - half)) * 256 / (half * half);
+            uint32_t light = 256 - (uint32_t)((away > 256 ? 256 : away) * (away > 256 ? 256 : away) * 120 >> 16), v = 255;
+            noise = noise * 1664525u + 1013904223u;
+            for (int k = 0; k < 3; ++k) {
+                uint32_t sum = 0;
+                for (int j = 0; j < 4; ++j)
+                    sum += (uint32_t)share[y][j] * row[j][x * 3 + k];
+                v = v << 8 | (sum * light + (noise >> 8)) >> 24;
+            }
+            out[y * COVER_FULL + x] = v;
+        }
+    }
+    free(wide);
+    return out;
+}
+
+bool cover_scene_make(uint64_t id, const cover *c, int disc, cover_scene *out)
+{
+    enum { BYTES = COVER_FULL * COVER_FULL * 3 };
+    uint8_t *raw = malloc(BYTES), few[SPOTS * SPOTS * 3];
+    memset(out, 0, sizeof(*out));
+    if (!raw)
+        return false;
+    if (!cached(cache, id, "besar", raw, BYTES, false)) { /* none is kept: the one on the screen, faded as it is */
+        for (int i = 0; i < COVER_FULL * COVER_FULL; ++i)
+            for (int k = 0; k < 3; ++k)
+                raw[i * 3 + k] = (uint8_t)(c->full[i] >> (16 - k * 8));
+    }
+    square(raw, COVER_FULL, COVER_FULL, few, SPOTS);
+    long sum[3] = {0};
+    for (int i = 0; i < SPOTS * SPOTS; ++i) {
+        int spot[3] = {few[i * 3], few[i * 3 + 1], few[i * 3 + 2]};
+        subdue(spot);
+        for (int k = 0; k < 3; ++k) {
+            few[i * 3 + k] = (uint8_t)spot[k];
+            sum[k] += spot[k];
+        }
+    }
+    out->mean = (uint32_t)(sum[0] / (SPOTS * SPOTS)) << 16 | (uint32_t)(sum[1] / (SPOTS * SPOTS)) << 8 | (uint32_t)(sum[2] / (SPOTS * SPOTS));
+    out->back = out_of_focus(few);
+    if (disc)
+        out->disc = shape(raw, COVER_FULL, disc, disc / 2.0);
+    free(raw);
+    if (out->back && (!disc || out->disc))
+        return true;
+    cover_scene_free(out);
+    return false;
+}
+
+void cover_scene_free(cover_scene *s)
+{
+    free(s->back);
+    free(s->disc);
+    memset(s, 0, sizeof(*s));
+}
+
 const cover *covers_get(bool big, uint64_t id)
 {
     pthread_mutex_lock(&lock);

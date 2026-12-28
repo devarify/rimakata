@@ -2,18 +2,23 @@
 #define RK_POWER_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 /* USE_SLOW: a page that takes a while to read or to fill in.
  * USE_LOCKED: a touch woke it, but nobody opened it. It soon goes dark again, and then only the power key wakes it. */
 typedef enum { USE_PAUSED, USE_PLAYING, USE_SLOW, USE_READING, USE_PHOTO, USE_LOCKED } screen_use;
 
 void power_init(void);
+/* Seconds until the screen goes dark: on most pages, on lyrics that move (0: never), and while it is locked. */
+void power_times(int most, int lyrics, int lock);
 /* Dims and switches off when nothing was touched for a while. Returns ms until it wants to be asked again. */
 int power_update(screen_use use);
 /* A finger or a key: back to full light. Returns false when the touch only woke the screen and must do nothing else. */
 bool power_touch(void);
 void power_toggle(void);
 bool power_screen_off(void);
+/* When it last went dark. */
+uint64_t power_dark_since(void);
 bool power_screen_dim(void);
 /* Full light again, for leaving the app. */
 void power_restore(void);

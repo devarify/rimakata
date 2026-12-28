@@ -31,6 +31,18 @@ static mbedtls_ctr_drbg_context random_state;
 static mbedtls_x509_crt roots;
 static bool ready;
 
+#ifdef RK_TEST
+atomic_bool test_clock_lost;
+#define LOST test_clock_lost
+#else
+#define LOST false
+#endif
+
+bool http_clock_lost(void)
+{
+    return LOST || time(NULL) < RK_BUILD_TIME;
+}
+
 bool http_init(void)
 {
     mbedtls_entropy_init(&entropy);
@@ -109,15 +121,16 @@ static bool again(int result, int fd, uint64_t end, atomic_bool *stop)
 static bool trusted(const mbedtls_ssl_context *ssl)
 {
     uint32_t flags = mbedtls_ssl_get_verify_result(ssl);
-    /* The Disc may have lost its clock. Only then are the dates ignored; everything else must hold. */
-    if (time(NULL) < RK_BUILD_TIME)
+    /* Without a clock the dates are ignored; everything else must hold. */
+    if (http_clock_lost())
         flags &= ~(uint32_t)(MBEDTLS_X509_BADCERT_EXPIRED | MBEDTLS_X509_BADCERT_FUTURE);
     return flags == 0;
 }
 
-int http_get(const http_server *server, const char *path, char **body, atomic_bool *stop)
+int http_get(const http_server *server, const char *path, char **body, int *rest, atomic_bool *stop)
 {
     *body = NULL;
+    *rest = 0;
     uint64_t end = now_ms() + TOTAL_MS;
     int fd = ready ? dial(server, end, stop) : -1;
     if (fd < 0)
@@ -150,10 +163,12 @@ int http_get(const http_server *server, const char *path, char **body, atomic_bo
                 (unsigned)mbedtls_ssl_get_verify_result(&ssl));
         goto done;
     }
+    if (*stop) /* nobody wants it any more, or it isn't allowed any more: then it isn't sent */
+        goto done;
     char request[2600];
     int length = snprintf(request, sizeof(request),
-                          "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: Rimakata/" RK_VERSION "\r\nAccept: application/json\r\n"
-                          "Connection: close\r\n\r\n", path, server->host);
+                          "GET %s%s HTTP/1.1\r\nHost: %s\r\nUser-Agent: Rimakata/" RK_VERSION "\r\nAccept: application/json\r\n"
+                          "Connection: close\r\n\r\n", server->base, path, server->host);
     if (length < 0 || (size_t)length >= sizeof(request))
         goto done;
     for (int sent = 0; sent < length;) {
@@ -181,7 +196,7 @@ int http_get(const http_server *server, const char *path, char **body, atomic_bo
     if (used && !*stop) {
         data[used] = '\0';
         char *start;
-        status = http_parse(data, used, &start);
+        status = http_parse(data, used, &start, rest);
         if (status > 0)
             *body = strdup(start);
         if (!*body)
@@ -197,9 +212,10 @@ done:
     return status;
 }
 
-int http_parse(char *data, size_t length, char **body)
+int http_parse(char *data, size_t length, char **body, int *rest)
 {
     int status;
+    *rest = 0;
     char *split = strstr(data, "\r\n\r\n");
     if (!split || strncmp(data, "HTTP/1.", 7) || sscanf(data, "HTTP/1.%*d %d", &status) != 1 || status < 100 || status > 599)
         return -1;
@@ -215,6 +231,10 @@ int http_parse(char *data, size_t length, char **body)
         if (!strncasecmp(row, "Transfer-Encoding:", 18))
             for (char *p = row; *p && *p != '\r'; ++p)
                 chunked |= !strncasecmp(p, "chunked", 7);
+        if (!strncasecmp(row, "Retry-After:", 12)) { /* a date reads as 0: the clock of the Disc can't tell when that is */
+            long seconds = strtol(row + 12, NULL, 10);
+            *rest = seconds < 0 ? 0 : seconds > 86400 ? 86400 : (int)seconds;
+        }
     }
     *body = in;
     if (!chunked) {

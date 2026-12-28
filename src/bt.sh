@@ -79,7 +79,10 @@ power() {
     return 1
 }
 
+# How long each step took, for the trace.
+clock() { read -r t _ < /proc/uptime; echo "${t%.*}"; }
 on() {
+    t0=$(clock)
     mine bluealsa && mine bluetoothd && return 0
     pidof bluetoothd bluealsa brcm_patchram_plus hciattach >/dev/null 2>&1 && fail busy
     [ -r "$patch" ] || fail "no firmware file"
@@ -97,6 +100,7 @@ on() {
         n=$((n + 1)); [ $n -ge 100 ] && fail "no controller"
         nap
     done
+    t1=$(clock)
     "$bluez" -n --noplugin=sap --plugin=a2dp,avrcp --mode=source </dev/null >/dev/null 2>&1 &
     keep bluetoothd
     n=0
@@ -105,6 +109,7 @@ on() {
         n=$((n + 1)); [ $n -ge 40 ] && fail "no adapter"
         nap
     done
+    t2=$(clock)
     # First BlueALSA, then the radio: headphones that connect by themselves at once would find no way for the sound.
     # Headphones need about two seconds to take up a stream again. Where BlueALSA can, it holds the stream for a while
     # after a pause or a jump.
@@ -117,7 +122,7 @@ on() {
         n=$((n + 1)); nap
     done
     ask 3 power on >/dev/null
-    [ -n "$hold" ] && echo "holds the stream"
+    echo "${hold:+holds the stream, }loader $((t1 - t0)) s, service $((t2 - t1)) s, sound $(($(clock) - t2)) s"
     return 0
 }
 

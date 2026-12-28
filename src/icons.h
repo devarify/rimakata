@@ -54,5 +54,12 @@
 #define IC_SEARCH "\xEE\xA2\xB6"
 #define IC_ALL_INCLUSIVE "\xEE\xAC\xBD"
 #define IC_LOCK "\xEE\xA2\x97"
-#define IC_SHIELD "\xEE\xA7\xA0"
+#define IC_TRAVEL_EXPLORE "\xEE\x8B\x9B"
+#define IC_BATTERY_STD "\xEE\x86\xA5"
+#define IC_BRIGHTNESS_6 "\xEE\x8E\xAB"
+#define IC_WALLPAPER "\xEE\x9D\x9F"
+#define IC_TIMER "\xEE\x90\xA5"
+#define IC_THERMOSTAT "\xEF\x81\xB6"
+#define IC_BATTERY_SAVER "\xEE\xBF\x9E"
+#define IC_KEYBOARD_ARROW_UP "\xEE\x8C\x96"
 #endif

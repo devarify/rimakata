@@ -29,6 +29,10 @@ bool port_take_power(void);
 int port_dac(char *name, size_t size);
 /* What is left in the battery in percent, or -1 when the system doesn't tell. */
 int port_battery(void);
+/* Another number of the battery's gauge, by the name the system gives it. False when it isn't told. */
+bool port_gauge(const char *name, long *value);
+/* The same for a word. Empty when it isn't told. */
+void port_gauge_word(const char *name, char *out, size_t size);
 charger_state port_charger(void);
 
 /* Only the tests change these. */

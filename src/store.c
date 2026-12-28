@@ -52,7 +52,7 @@ void store_init(const char *dir)
 
 saved_state store_load(void)
 {
-    saved_state s = {.volume = 40, .far_volume = 50, .usb_volume = 25, .eq = -1, .ears = EARS_REST | EARS_USB, .carry_on = true, .lock = true, .online = true, .disc_wifi = true};
+    saved_state s = {.volume = 40, .volume_before_14 = -1, .far_volume = 50, .usb_volume = 25, .eq = -1, .ears = EARS_REST | EARS_USB, .carry_on = true, .lock = true, .lock_shows = 8, .dark_after = 30, .lyrics_dark = 300, .online = true, .disc_wifi = true};
     char path[600];
     char *data = read_file(store_path("terakhir", path, sizeof(path)), 8192, NULL);
     char *next = NULL;
@@ -70,8 +70,10 @@ saved_state store_load(void)
             s.playing = n == 1;
         else if (!strcmp(row, "lirik"))
             s.on_lyrics = n == 1;
-        else if (!strcmp(row, "volume"))
+        else if (!strcmp(row, "volume-dac"))
             s.volume = limit(n, 0, 100, 40);
+        else if (!strcmp(row, "volume"))
+            s.volume_before_14 = limit(n, 0, 100, -1);
         else if (!strcmp(row, "volume-bt"))
             s.far_volume = limit(n, 0, 100, 50);
         else if (!strcmp(row, "volume-usb"))
@@ -92,8 +94,22 @@ saved_state store_load(void)
             s.carry_on = n != 0;
         else if (!strcmp(row, "kunci"))
             s.lock = n != 0;
+        else if (!strcmp(row, "kunci-tampil"))
+            s.lock_shows = limit(n, 3, 120, 8);
+        else if (!strcmp(row, "kunci-jeda"))
+            s.lock_after = limit(n, 0, 60, 0);
+        else if (!strcmp(row, "layar-mati"))
+            s.dark_after = limit(n, 10, 3600, 30);
+        else if (!strcmp(row, "layar-lirik"))
+            s.lyrics_dark = n == 0 ? 0 : limit(n, 10, 3600, 300);
+        else if (!strcmp(row, "latar-lirik"))
+            s.lyrics_back = limit(n, 0, BACK_COUNT - 1, BACK_ALBUM);
+        else if (!strcmp(row, "baterai-mah"))
+            s.battery_mah = limit(n, 100, 5000, 0);
         else if (!strcmp(row, "lirik-online"))
             s.online = n != 0;
+        else if (!strcmp(row, "lirik-cadangan"))
+            s.spare = n == 1;
         else if (!strcmp(row, "wifi-disc"))
             s.disc_wifi = n != 0;
         else if (!strcmp(row, "ulang"))
@@ -111,12 +127,12 @@ void store_save(const saved_state *s)
 {
     if (have_last && !strcmp(last_saved.path, s->path) && last_saved.position_ms == s->position_ms &&
         last_saved.playing == s->playing && last_saved.on_lyrics == s->on_lyrics && last_saved.volume == s->volume && last_saved.far_volume == s->far_volume && last_saved.usb_volume == s->usb_volume && last_saved.eq == s->eq && last_saved.color == s->color && last_saved.ears == s->ears &&
-        !strcmp(last_saved.bluetooth, s->bluetooth) && !strcmp(last_saved.lang, s->lang) && last_saved.shuffle == s->shuffle && last_saved.carry_on == s->carry_on && last_saved.lock == s->lock && last_saved.online == s->online && last_saved.disc_wifi == s->disc_wifi && last_saved.repeat == s->repeat &&
+        !strcmp(last_saved.bluetooth, s->bluetooth) && !strcmp(last_saved.lang, s->lang) && last_saved.shuffle == s->shuffle && last_saved.carry_on == s->carry_on && last_saved.lock == s->lock && last_saved.lock_shows == s->lock_shows && last_saved.lock_after == s->lock_after && last_saved.dark_after == s->dark_after && last_saved.lyrics_dark == s->lyrics_dark && last_saved.lyrics_back == s->lyrics_back && last_saved.battery_mah == s->battery_mah && last_saved.online == s->online && last_saved.spare == s->spare && last_saved.disc_wifi == s->disc_wifi && last_saved.repeat == s->repeat &&
         last_saved.source == s->source && !strcmp(last_saved.source_name, s->source_name))
         return;
     char data[2600], path[600];
-    int n = snprintf(data, sizeof(data), "lagu=%s\nposisi=%d\nputar=%d\nlirik=%d\nvolume=%d\nvolume-bt=%d\nvolume-usb=%d\nwarna=%d\ntelinga=%d\neq=%d\nbluetooth=%s\nbahasa=%s\nacak=%d\nlanjut=%d\nkunci=%d\nlirik-online=%d\nwifi-disc=%d\nulang=%d\nsumber=%d\nnama=%s\n", s->path,
-                     (int)s->position_ms, s->playing, s->on_lyrics, s->volume, s->far_volume, s->usb_volume, s->color, s->ears, s->eq, s->bluetooth, s->lang, s->shuffle, s->carry_on, s->lock, s->online, s->disc_wifi, s->repeat, s->source,
+    int n = snprintf(data, sizeof(data), "lagu=%s\nposisi=%d\nputar=%d\nlirik=%d\nvolume-dac=%d\nvolume-bt=%d\nvolume-usb=%d\nwarna=%d\ntelinga=%d\neq=%d\nbluetooth=%s\nbahasa=%s\nacak=%d\nlanjut=%d\nkunci=%d\nkunci-tampil=%d\nkunci-jeda=%d\nlayar-mati=%d\nlayar-lirik=%d\nlatar-lirik=%d\nbaterai-mah=%d\nlirik-online=%d\nlirik-cadangan=%d\nwifi-disc=%d\nulang=%d\nsumber=%d\nnama=%s\n", s->path,
+                     (int)s->position_ms, s->playing, s->on_lyrics, s->volume, s->far_volume, s->usb_volume, s->color, s->ears, s->eq, s->bluetooth, s->lang, s->shuffle, s->carry_on, s->lock, s->lock_shows, s->lock_after, s->dark_after, s->lyrics_dark, s->lyrics_back, s->battery_mah, s->online, s->spare, s->disc_wifi, s->repeat, s->source,
                      s->source_name);
     if (n > 0 && (size_t)n < sizeof(data) && write_file(store_path("terakhir", path, sizeof(path)), data, (size_t)n)) {
         last_saved = *s;

@@ -119,6 +119,26 @@ static void test_place(const char *folder)
     CHECK(truncate(at("album/isi.flac"), (off_t)(n / 2)) == 0 && !tags_picture(at("album/isi.flac"), 64 << 20, &place)); free(art);
 }
 
+/* The picture out of focus: dark enough for white words everywhere, and without an edge, whatever the cover looks like. */
+static void test_scene(void)
+{
+    static uint32_t full[COVER_FULL * COVER_FULL]; cover c = {.full = full}; int worst = 0; double least = 99;
+    static const uint32_t inks[] = {0x000000, 0xFFFFFF, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF00FF, 0x00FFFF, 0xFF86A5, 0x808080};
+    for (size_t g = 0; g < ARRAY_LEN(inks); ++g) for (size_t k = 0; k < ARRAY_LEN(inks); ++k) {
+        for (int i = 0; i < COVER_FULL * COVER_FULL; ++i) { int x = i % COVER_FULL - 180, y = i / COVER_FULL - 180; full[i] = 0xFF000000 | ((k % 3 == 0 ? x * x + y * y < 31 * 31 : k % 3 == 1 ? x > 0 && y > 0 : (x + 400) / 40 % 3 == 0) ? inks[k] : inks[g]); }
+        cover_scene s; CHECK(cover_scene_make(77, &c, 0, &s) && s.back && !s.disc); int step = 0; double low = 99;
+        for (int i = 0; s.back && i < COVER_FULL * (COVER_FULL - 1) - 1; ++i) for (int b = 0; b < 24; b += 8) {
+            int here = (int)(s.back[i] >> b & 255), right = (int)(s.back[i + 1] >> b & 255), under = (int)(s.back[i + COVER_FULL] >> b & 255);
+            if (i % COVER_FULL < COVER_FULL - 1 && abs(here - right) > step) step = abs(here - right);
+            if (abs(here - under) > step) step = abs(here - under);
+            if (!b && i % 37 == 0) { double q = contrast(0xFFFFFF, s.back[i] & 0xFFFFFF); low = q < low ? q : low; }
+        }
+        CHECK(step <= 8, "%06X di atas %06X: loncat %d", inks[k], inks[g], step); CHECK(low >= 6.5 && contrast(0xFFFFFF, s.mean) >= 6.5, "%06X di atas %06X: kontras %.1f", inks[k], inks[g], low);
+        worst = step > worst ? step : worst; least = low < least ? low : least; cover_scene_free(&s);
+    }
+    printf("  sampul buram: beda titik bersebelahan paling besar %d, kontras paling rendah %.1f\n", worst, least);
+}
+
 static void test_broken(const char *folder)
 {
     static const char *const all[] = {"420-300.jpg", "444-500.jpg", "prog-640.jpg", "422-1500.jpg", "abu-800.jpg"}; char path[600]; srand(11); int read = 0, tried = 0;
@@ -163,7 +183,7 @@ static void test_guard(void)
 int main(int argc, char **argv)
 {
     if (argc < 3 || !mkdtemp(root)) return 2;
-    if (!strcmp(argv[2], "baca")) { test_right(argv[1]); test_memory(argv[1]); test_place(argv[1]); }
+    if (!strcmp(argv[2], "baca")) { test_right(argv[1]); test_memory(argv[1]); test_place(argv[1]); test_scene(); }
     else if (!strcmp(argv[2], "rusak")) test_broken(argv[1]);
     else test_guard();
     char cmd[100]; snprintf(cmd, sizeof(cmd), "rm -rf '%s'", root); if (system(cmd)) return 2;

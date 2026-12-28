@@ -1,7 +1,6 @@
 #include "lrc.h"
 
 #include <ctype.h>
-#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -81,36 +80,58 @@ static char *from_utf16(const unsigned char *in, size_t length, bool little)
     return out;
 }
 
-lrc *lrc_parse(const char *data, size_t length)
+/* The file as text that ends in a NUL; caller frees. */
+static char *to_text(const char *data, size_t length)
 {
+    const unsigned char *raw = (const unsigned char *)data;
     if (!data || !length)
         return NULL;
-    const unsigned char *raw = (const unsigned char *)data;
-    char *text;
-    if (length >= 2 && ((raw[0] == 0xFF && raw[1] == 0xFE) || (raw[0] == 0xFE && raw[1] == 0xFF))) {
-        text = from_utf16(raw + 2, length - 2, raw[0] == 0xFF);
-    } else {
-        size_t skip = length >= 3 && !memcmp(raw, "\xEF\xBB\xBF", 3) ? 3 : 0;
-        text = malloc(length - skip + 1);
-        if (text) {
-            memcpy(text, data + skip, length - skip);
-            text[length - skip] = '\0';
-        }
+    if (length >= 2 && ((raw[0] == 0xFF && raw[1] == 0xFE) || (raw[0] == 0xFE && raw[1] == 0xFF)))
+        return from_utf16(raw + 2, length - 2, raw[0] == 0xFF);
+    size_t skip = length >= 3 && !memcmp(raw, "\xEF\xBB\xBF", 3) ? 3 : 0;
+    char *text = malloc(length - skip + 1);
+    if (text) {
+        memcpy(text, data + skip, length - skip);
+        text[length - skip] = '\0';
     }
-    lrc *out = calloc(1, sizeof(*out));
+    return text;
+}
+
+/* Room for the lines of a text and for their words. */
+static lrc *make(const char *text, size_t room)
+{
+    lrc *l = text ? calloc(1, sizeof(*l)) : NULL;
+    if (!l)
+        return NULL;
+    l->memory = malloc(room);
+    l->lines = malloc(sizeof(*l->lines) * MAX_LINES);
+    if (l->memory && l->lines)
+        return l;
+    lrc_free(l);
+    return NULL;
+}
+
+static lrc *trim(lrc *l, int count)
+{
+    lrc_line *fit = realloc(l->lines, sizeof(*fit) * (size_t)count);
+    l->lines = fit ? fit : l->lines;
+    l->count = count;
+    return l;
+}
+
+lrc *lrc_parse(const char *data, size_t length)
+{
+    char *text = to_text(data, length);
     size_t size = text ? strlen(text) : 0;
     /* Cleaning never grows a line, so the copy fits in the same number of bytes. */
-    char *memory = malloc(size + 2);
-    lrc_line *lines = malloc(sizeof(*lines) * MAX_LINES);
-    if (!text || !out || !memory || !lines) {
+    lrc *out = make(text, size + 2);
+    if (!out) {
         free(text);
-        free(out);
-        free(memory);
-        free(lines);
         return NULL;
     }
-
-    size_t used = 0;
+    char *memory = out->memory;
+    lrc_line *lines = out->lines;
+    size_t used = 0, letters = 0;
     int count = 0;
     long offset = 0;
     for (char *row = text; row && *row && count < MAX_LINES;) {
@@ -145,6 +166,7 @@ lrc *lrc_parse(const char *data, size_t length)
             words[n] = '\0';
             char *copy = memory + used;
             text_clean(copy, size + 2 - used, words);
+            letters += strlen(copy);
             used += strlen(copy) + 1;
             for (int i = first; i < count; ++i)
                 lines[i].text = copy;
@@ -152,10 +174,8 @@ lrc *lrc_parse(const char *data, size_t length)
         row = next;
     }
     free(text);
-    if (!count) {
-        free(out);
-        free(memory);
-        free(lines);
+    if (!letters) { /* times without a single word are no lyrics */
+        lrc_free(out);
         return NULL;
     }
     /* A positive offset shows the lyrics sooner. */
@@ -164,11 +184,105 @@ lrc *lrc_parse(const char *data, size_t length)
         lines[i].at_ms = at < 0 ? 0 : (int32_t)at;
     }
     qsort(lines, (size_t)count, sizeof(*lines), compare);
-    lrc_line *fit = realloc(lines, sizeof(*lines) * (size_t)count);
-    out->lines = fit ? fit : lines;
-    out->count = count;
-    out->memory = memory;
-    return out;
+    out->plain = count > 2 && lines[0].at_ms == lines[count - 1].at_ms;
+    return trim(out, count);
+}
+
+/* "[ar:...]" and the like tell about the file; "[Chorus]" belongs to the words. */
+static bool about_file(const char *row)
+{
+    static const char *const names[] = {"ti", "ar", "al", "au", "by", "re", "ve", "la", "lr", "id", "tool", "length", "offset"};
+    size_t n = *row == '[' ? strcspn(row + 1, ":]") : 0;
+    if (!n || row[1 + n] != ':')
+        return false;
+    for (size_t i = 0; i < ARRAY_LEN(names); ++i)
+        if (strlen(names[i]) == n && !strncasecmp(row + 1, names[i], n))
+            return true;
+    return false;
+}
+
+/* How much of a row goes into one line: all of it, or up to a space when it is a whole page without line ends. */
+static size_t portion(const char *row)
+{
+    size_t n = strlen(row);
+    if (n < MAX_TEXT)
+        return n;
+    for (n = MAX_TEXT - 1; n > MAX_TEXT / 2; --n)
+        if (row[n] == ' ')
+            return n;
+    for (n = MAX_TEXT - 1; n > MAX_TEXT / 2 && (row[n] & 0xC0) == 0x80; --n) /* not in the middle of a letter */
+        ;
+    return n;
+}
+
+static size_t marks(const char *s)
+{
+    size_t n = 0;
+    for (; *s; ++s)
+        n += *s == '?';
+    return n;
+}
+
+lrc *lrc_words(const char *data, size_t length)
+{
+    char *text = to_text(data, length);
+    size_t size = text ? strlen(text) : 0;
+    lrc *out = make(text, size + size / 100 + 8); /* a page that is cut up needs an end for every piece */
+    if (!out) {
+        free(text);
+        return NULL;
+    }
+    char *memory = out->memory;
+    size_t used = 1, letters = 0, broken = 0;
+    int count = 0, rows = 0;
+    bool gap = false;
+    memory[0] = '\0'; /* all the empty lines */
+    for (char *row = text, *next; *row && count + 1 < MAX_LINES; row = next) {
+        size_t n = strcspn(row, "\r\n");
+        next = row + n + (row[n] == '\r' && row[n + 1] == '\n' ? 2 : row[n] ? 1 : 0);
+        row[n] = '\0';
+        if (about_file(row))
+            continue;
+        bool blank = true;
+        while (*row && count + 1 < MAX_LINES) {
+            char *copy = memory + used;
+            n = portion(row);
+            char kept = row[n];
+            row[n] = '\0';
+            text_clean(copy, n + 2, row);
+            broken += marks(copy) - marks(row); /* what can't be read comes out as one */
+            row[n] = kept;
+            row += n;
+            if (!*copy)
+                continue;
+            if (gap)
+                out->lines[count++] = (lrc_line){0, memory};
+            gap = blank = false;
+            out->lines[count++] = (lrc_line){0, copy};
+            ++rows;
+            letters += strlen(copy);
+            used += strlen(copy) + 1;
+        }
+        gap |= blank && count;
+    }
+    free(text);
+    /* A web address or a remark is not a song, and neither is a file full of signs that can't be read. */
+    if ((rows < 3 && letters < 200) || broken * 20 > letters) {
+        lrc_free(out);
+        return NULL;
+    }
+    out->plain = true;
+    return trim(out, count);
+}
+
+bool lrc_equal(const lrc *a, const lrc *b)
+{
+    if (!a || !b || a->count != b->count || a->plain != b->plain)
+        return false;
+    for (int i = 0; i < a->count; ++i)
+        if (a->lines[i].at_ms != b->lines[i].at_ms || strcmp(a->lines[i].text, b->lines[i].text))
+            return false;
+    return true;
 }
 
 void lrc_free(lrc *lyrics)
@@ -182,7 +296,7 @@ void lrc_free(lrc *lyrics)
 
 int lrc_index(const lrc *lyrics, int32_t position_ms)
 {
-    int low = 0, high = lyrics ? lyrics->count : 0;
+    int low = 0, high = lyrics && !lyrics->plain ? lyrics->count : 0;
     while (low < high) {
         int mid = (low + high) / 2;
         if (lyrics->lines[mid].at_ms <= position_ms)

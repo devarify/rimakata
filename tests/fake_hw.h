@@ -11,6 +11,8 @@ typedef struct {
     long long silent;     /* frames that went to a PCM nobody hears */
     int usb_card, usb_most_bytes, usb_most_rate, usb_gone; /* a DAC on the cable: its number, best sample and rate; pulled out */
     int usb_format; /* bytes of a sample, last opened */
+    int taken_back, keeps_all; /* how often the driver gave back what waits, and whether it refuses to */
+    int edge;                  /* it gives back so much that this begins 6 frames before a multiple of it; 0: as much as it is asked for */
     int only_rate;        /* pcm_open refuses other rates; 0 = none */
     int dac_opens, dac_powered, pcm_opens, underruns;
     int percent_left, percent_right; /* attenuation last set */
@@ -23,5 +25,7 @@ typedef struct {
 } fake_hw;
 extern fake_hw hw;
 void fake_key(int code, int value);
+struct pcm;
+long fake_take_back(struct pcm *p, unsigned long n);
 void fake_reset(void);
 #endif

@@ -7,7 +7,10 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sound/asound.h>
+#include <sys/ioctl.h>
 #include <unistd.h>
 
 #include "disc_hw.h"
@@ -40,24 +43,46 @@ static struct {
     int (*prepare)(void *pcm);
     int (*drop)(void *pcm);
     int (*close)(void *pcm);
+    /* Not missed when they aren't there. */
+    int (*get_params)(void *pcm, unsigned long *buffer, unsigned long *period);
+    long (*avail)(void *pcm);
+    int (*state)(void *pcm);
+    int (*start)(void *pcm);
 } alsa;
 static void *remote; /* open instead of pcm */
+static unsigned long remote_size; /* of its buffer, in frames; 0: unknown */
+static unsigned int rested;       /* frames of silence that were sent after the music */
+static bool only_rested;          /* and there was no music before */
 static pthread_mutex_t route_lock = PTHREAD_MUTEX_INITIALIZER;
 static char route[18];
 static bool route_changed;
 
-/* DAC attenuation code, larger is quieter. 0% is silent; the steps follow the SDK example. */
+/* DAC attenuation in half decibels, larger is quieter, 255 is silent. Every percent changes something, and always about as
+ * much: 0.6 dB. The last fifth goes a little faster, up to all the DAC can give. */
 static unsigned int attenuation(int percent)
 {
-    static const unsigned char steps[] = {255, 92, 88, 84, 80, 76, 72, 54, 36, 18, 0};
     if (percent <= 0)
         return 255;
     if (percent >= 100)
         return 0;
-    if (percent < 10)
-        return 92 + (unsigned int)(10 - percent) * 3;
+    unsigned int down = (unsigned int)(100 - percent);
+    return down <= 20 ? (down * 9 + 2) / 5 : 12 + (down * 6 + 2) / 5;
+}
+
+/* Up to 1.3.0 the steps were those of the SDK's example: next to nothing between 10 and 60. */
+int ao_volume_before_14(int percent)
+{
+    static const unsigned char steps[] = {255, 92, 88, 84, 80, 76, 72, 54, 36, 18, 0};
+    if (percent <= 0)
+        return 0;
+    if (percent >= 100)
+        return 100;
     unsigned int low = steps[percent / 10], high = steps[percent / 10 + 1];
-    return low - (low - high) * (unsigned int)(percent % 10) / 10;
+    unsigned int then = percent < 10 ? 92 + (unsigned int)(10 - percent) * 3 : low - (low - high) * (unsigned int)(percent % 10) / 10;
+    int now = 100;
+    while (now > 1 && attenuation(now) < then)
+        --now;
+    return now;
 }
 
 static int apply_volume(void)
@@ -94,12 +119,72 @@ void ao_set_usb_volume(int percent)
     usb_volume = percent;
 }
 
-/* What the DAC makes of the numbers is unknown, so every rise is slow enough to react to, and a new cable starts in silence. */
+/* What the DAC makes of the numbers is unknown, so every rise is slow enough to react to, and a new cable starts in silence.
+ * Softer is there in a moment, only not from one sample to the next: that would tick. */
 #define USB_RISE_DB 15 /* a second */
+#define USB_FALL_DB 2400
 static atomic_bool usb_fresh = true;
 static bool usb_told;    /* how loud it is, once for each start */
 static double usb_peak;
 static float usb_now;
+
+/* What waits in the driver has the volume of up to half a second ago. So it is kept here as it was before that, and a new
+ * volume is worked into it once more: the driver gives back what it hasn't passed on yet. */
+#define STRETCH 32  /* frames that share one note of their volume */
+#define AHEAD_MS 70 /* the next to be played is left alone */
+#define AGAIN_MS 60 /* a finger on the volume moves faster than this */
+static struct {
+    int32_t *frames; /* a ring, like the driver's */
+    float *levels;
+    unsigned int size, next, count; /* in frames; size is a multiple of STRETCH */
+    float want;      /* the volume that all of it is made for */
+    uint64_t at;     /* when that was last changed */
+    bool refused, told;
+} kept;
+
+/* tinyalsa has no name for it. Returns how many frames came back. */
+static long take_back(struct pcm *p, unsigned long frames)
+{
+    snd_pcm_uframes_t n = frames;
+    return ioctl(pcm_get_file_descriptor(p), SNDRV_PCM_IOCTL_REWIND, &n) < 0 ? -errno : (long)n;
+}
+long (*ao_take_back)(struct pcm *p, unsigned long frames) = take_back;
+
+static void keep_none(void)
+{
+    free(kept.frames);
+    free(kept.levels);
+    memset(&kept, 0, sizeof(kept));
+}
+
+/* Without the memory for it, a new volume just takes as long as what waits. */
+static void keep_as_much(unsigned int frames)
+{
+    keep_none();
+    kept.size = (frames / STRETCH + 2) * STRETCH;
+    kept.frames = malloc(kept.size * 2 * sizeof(int32_t));
+    kept.levels = calloc(kept.size / STRETCH, sizeof(float));
+    if (!kept.frames || !kept.levels)
+        keep_none();
+}
+
+static void keep_levels(unsigned int at, unsigned int count, float from, float to)
+{
+    for (unsigned int i = (STRETCH - at % STRETCH) % STRETCH; i < count; i += STRETCH)
+        kept.levels[(at + i) % kept.size / STRETCH] = from + (to - from) * (float)i / (float)count;
+}
+
+static void keep_frames(const int32_t *frames, unsigned int count, float from, float to)
+{
+    if (!kept.frames || count > kept.size)
+        return;
+    unsigned int first = kept.size - kept.next < count ? kept.size - kept.next : count;
+    memcpy(kept.frames + kept.next * 2, frames, first * 2 * sizeof(int32_t));
+    memcpy(kept.frames, frames + first * 2, (count - first) * 2 * sizeof(int32_t));
+    keep_levels(kept.next, count, from, to);
+    kept.next = (kept.next + count) % kept.size;
+    kept.count = kept.count + count < kept.size ? kept.count + count : kept.size;
+}
 
 static atomic_bool tuned; /* the DAC knows the filter and DRE */
 
@@ -134,6 +219,21 @@ int ao_usb_bits(void)
     return usb_bytes * 8;
 }
 
+static int64_t waiting(void);
+
+/* How loud the sound is that is being played at this moment. What waits behind it may have been made louder already, and is thrown away
+ * with the stream: the next one begins where the ear is. */
+static float level_heard(void)
+{
+    long waits = pcm_get_delay(pcm);
+    if (waits < 0)
+        waits = (long)waiting();
+    if (!kept.frames || waits <= 0 || !kept.count)
+        return usb_now;
+    unsigned int back = waits > (long)kept.count ? kept.count : (unsigned int)waits;
+    return kept.levels[(kept.next + kept.size - back) % kept.size / STRETCH];
+}
+
 /* A PCM that was stopped takes more sound without any error on the Disc, but nothing is heard. So stopping always
  * means closing, and each new start sets up the DAC and the PCM from scratch, as FiiO's example does. */
 static void close_pcm(void)
@@ -144,12 +244,16 @@ static void close_pcm(void)
         remote = NULL;
         pcm_rate = 0;
         sent = 0;
+        rested = 0;
     }
     if (!pcm)
         return;
     if (dac && !asleep && !usb_bytes)
         disc_hw_audio_set_mute(dac, 1);
+    if (usb_bytes && sent)
+        usb_now = level_heard();
     pcm_close(pcm);
+    keep_none();
     usb_bytes = 0;
     pcm = NULL;
     pcm_rate = 0;
@@ -262,6 +366,7 @@ static bool open_usb(unsigned int rate)
             buffer_frames = pcm_get_buffer_size(pcm);
             start_frames = config.start_threshold;
             sent = 0;
+            keep_as_much(buffer_frames);
             guard_soon("sound: USB card %d %s at %u Hz, %d bit, buffer %u, volume %d", card, name, rate, usb_bytes * 8, buffer_frames, (int)usb_volume);
             return true;
         }
@@ -297,6 +402,10 @@ static bool load_alsa(void)
         dlclose(l);
         return false;
     }
+    *(void **)&alsa.get_params = dlsym(l, "snd_pcm_get_params");
+    *(void **)&alsa.avail = dlsym(l, "snd_pcm_avail_update");
+    *(void **)&alsa.state = dlsym(l, "snd_pcm_state");
+    *(void **)&alsa.start = dlsym(l, "snd_pcm_start");
     alsa.library = l;
     return true;
 }
@@ -329,10 +438,15 @@ static bool open_remote(const char *address, unsigned int rate)
         remote = NULL;
         return false;
     }
+    unsigned long period;
+    if (!alsa.get_params || alsa.get_params(remote, &remote_size, &period) < 0)
+        remote_size = 0;
     pcm_rate = rate;
     buffer_frames = rate / 2;
     start_frames = 1;
     sent = 0;
+    rested = 0;
+    only_rested = true;
     far_peak = 0;
     far_told = false;
     guard_soon("sound: Bluetooth at %u Hz, volume %d", rate, (int)far_volume);
@@ -390,24 +504,20 @@ static void work_volume(const int32_t *frames, int32_t *quiet, unsigned int coun
     }
 }
 
-static int write_usb(const int32_t *frames, unsigned int count)
+/* At most 1024 frames, from the volume that is there towards the one that is wanted. */
+static int send_usb(const int32_t *frames, unsigned int count, float want)
 {
     static int32_t quiet[1024 * 2];
     int size = usb_bytes;
-    if (count > 1024)
-        count = 1024;
-    int percent = usb_volume;
-    float want = percent <= 0 ? 0 : percent >= 100 ? 1 : powf(10, (float)(percent - 100) * 0.03f);
-    if (atomic_exchange(&usb_fresh, false))
-        usb_now = 0;
-    float from = usb_now, risen = fmaxf(from, 0.001f) * powf(10, USB_RISE_DB / 20.0f * (float)count / (float)pcm_rate);
-    usb_now = risen < want ? risen : want;
+    float from = usb_now, spell = (float)count / (float)pcm_rate;
+    float risen = fmaxf(from, 0.001f) * powf(10, USB_RISE_DB / 20.0f * spell), fallen = from * powf(10, -USB_FALL_DB / 20.0f * spell);
+    usb_now = want > from ? fminf(risen, want) : fallen > 0.0003f ? fmaxf(fallen, want) : want;
     work_volume(frames, quiet, count, from, usb_now);
     for (unsigned int i = 0; i < count * 2 && !usb_told; ++i)
         usb_peak = fmax(usb_peak, fabs((double)quiet[i]));
     if (!usb_told && sent > pcm_rate * 4u) {
         usb_told = true;
-        guard_soon("sound: USB took 4 s, loudest %.0f dB, volume %d", usb_peak > 0 ? 20 * log10(usb_peak / INT32_MAX) : -200.0, percent);
+        guard_soon("sound: USB took 4 s, loudest %.0f dB, volume %d", usb_peak > 0 ? 20 * log10(usb_peak / INT32_MAX) : -200.0, (int)usb_volume);
     }
     /* Fewer bits are the upper ones. Packed in place: what is written never overtakes what is read. */
     uint8_t *out = (uint8_t *)quiet;
@@ -425,6 +535,68 @@ static int write_usb(const int32_t *frames, unsigned int count)
         guard_soon("sound: USB stopped: %s", pcm_get_error(pcm));
     }
     return n == 0 ? (int)count : n;
+}
+
+/* Gives what waits the volume that is wanted now. Less than 0: the DAC takes nothing more. */
+static int change_waiting(float want)
+{
+    uint64_t now = now_ms();
+    if (!kept.frames || kept.refused || want == kept.want || now - kept.at < AGAIN_MS || sent < start_frames)
+        return 0;
+    kept.at = now;
+    kept.want = want;
+    long waits = pcm_get_delay(pcm), back = waits - (long)(pcm_rate * AHEAD_MS / 1000);
+    if (back > (long)kept.count)
+        back = kept.count;
+    if (back < STRETCH) /* so little that the next frames bring it soon enough */
+        return 0;
+    back = ao_take_back(pcm, (unsigned long)back);
+    if (back < 0) {
+        kept.refused = back != -EPIPE; /* that one only says that it just ran dry */
+        guard_soon("sound: USB gives nothing back: %s", strerror((int)-back));
+        return 0;
+    }
+    unsigned int at = (kept.next + kept.size - (unsigned int)back) % kept.size;
+    usb_now = kept.levels[at / STRETCH];
+    if (!kept.told) {
+        kept.told = true;
+        guard_soon("sound: USB gave back %ld of %ld frames for a new volume", back, waits);
+    }
+    while (back > 0) {
+        unsigned int count = back > 1024 ? 1024 : (unsigned int)back;
+        if (count > kept.size - at)
+            count = kept.size - at;
+        float from = usb_now;
+        int n = send_usb(kept.frames + at * 2, count, want);
+        if (n < 0)
+            return n;
+        keep_levels(at, count, from, usb_now);
+        at = (at + (unsigned int)n) % kept.size;
+        back -= n;
+    }
+    return 0;
+}
+
+static int write_usb(const int32_t *frames, unsigned int count)
+{
+    int percent = usb_volume;
+    float want = percent <= 0 ? 0 : percent >= 100 ? 1 : powf(10, (float)(percent - 100) * 0.03f);
+    if (atomic_exchange(&usb_fresh, false))
+        usb_now = 0;
+    if (!sent) /* a new stream: only louder has to come slowly */
+        usb_now = fminf(usb_now, want);
+    if (sent < start_frames)
+        kept.want = want;
+    int n = change_waiting(want);
+    if (n < 0)
+        return n;
+    if (count > 1024)
+        count = 1024;
+    float from = usb_now;
+    n = send_usb(frames, count, want);
+    if (n > 0)
+        keep_frames(frames, (unsigned int)n, from, usb_now);
+    return n;
 }
 
 static long write_remote(const int32_t *frames, unsigned int count)
@@ -490,7 +662,7 @@ static void match_clocks(void)
         began = now - (sent - (uint64_t)left) * 1000 / pcm_rate;
 }
 
-bool ao_write(const int32_t *frames, unsigned int count)
+static bool write_out(const int32_t *frames, unsigned int count)
 {
     while ((pcm || remote) && count) {
         int n = remote ? (int)write_remote(frames, count) : usb_bytes ? write_usb(frames, count) : pcm_writei(pcm, frames, count);
@@ -505,9 +677,11 @@ bool ao_write(const int32_t *frames, unsigned int count)
             return false;
         int64_t left = waiting();
         if (left < 0) { /* it ran dry in between: the clock starts again from here */
-            if (sent > start_frames)
-                guard_soon("sound: ran dry for %d ms", (int)(-left * 1000 / pcm_rate));
-            sent = 0;
+            int gap = (int)(-left * 1000 / pcm_rate);
+            if (sent > start_frames && gap > 20)
+                guard_soon("sound: ran dry for %d ms", gap);
+            long there = remote ? device_delay() - (long)took : 0; /* while the headphones wake up, their buffer fills */
+            sent = there > 0 && there <= (long)buffer_frames ? (uint64_t)there : 0;
             began = matched = now_ms();
         }
         if (sent < start_frames && sent + took >= start_frames)
@@ -529,13 +703,21 @@ bool ao_write(const int32_t *frames, unsigned int count)
     return pcm || remote;
 }
 
+bool ao_write(const int32_t *frames, unsigned int count)
+{
+    rested = 0;
+    only_rested = false;
+    return write_out(frames, count);
+}
+
 unsigned int ao_delay(void)
 {
-    if (!pcm && !remote)
+    if (!pcm && (!remote || only_rested))
         return 0;
     long delay = device_delay();
     if (delay <= 0) /* not every driver tells */
         delay = (long)waiting();
+    delay -= (long)rested; /* of the music, the silence behind it doesn't count */
     return delay <= 0 ? 0 : delay > (long)buffer_frames ? buffer_frames : (unsigned int)delay;
 }
 
@@ -544,11 +726,56 @@ unsigned int ao_buffer(void)
     return pcm || remote ? buffer_frames : 0;
 }
 
+static bool route_stays(void)
+{
+    pthread_mutex_lock(&route_lock);
+    bool same = !route_changed;
+    pthread_mutex_unlock(&route_lock);
+    return same;
+}
+
 void ao_stop(void)
 {
     pthread_mutex_lock(&lock);
+    if (!remote || !route_stays())
+        close_pcm();
+    pthread_mutex_unlock(&lock);
+}
+
+/* What waits on this side. Some headphones tell how much they hold themselves as well: with that it would seem enough until it ran dry. */
+static long remote_waits(void)
+{
+    long room = remote_size && alsa.avail ? alsa.avail(remote) : -ENOSYS;
+    if (room == -EPIPE) /* dry */
+        return 0;
+    if (room >= 0)
+        return (long)remote_size - room;
+    long delay = device_delay();
+    return delay > 0 ? delay : (long)waiting();
+}
+
+int ao_rest(void)
+{
+    enum { PIECE = 1024, PREPARED = 2 }; /* a fixed number of alsa-lib */
+    static const int32_t nothing[PIECE * 2];
+    if (!remote)
+        return 0;
+    bool ok = route_stays();
+    long enough = pcm_rate / 7; /* most of its fifth of a second */
+    if (remote_size && enough > (long)remote_size * 3 / 4)
+        enough = (long)remote_size * 3 / 4;
+    for (unsigned int i = 0; ok && i * PIECE < pcm_rate / 5 && remote_waits() < enough; ++i) {
+        ok = write_out(nothing, PIECE);
+        rested += PIECE;
+    }
+    if (ok && alsa.state && alsa.start && alsa.state(remote) == PREPARED) /* by itself it only starts when it is full */
+        alsa.start(remote);
+    if (ok)
+        return 60;
+    pthread_mutex_lock(&lock);
     close_pcm();
     pthread_mutex_unlock(&lock);
+    return 0;
 }
 
 void ao_sleep(void)

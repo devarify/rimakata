@@ -1,6 +1,7 @@
 #include "lyrics.h"
 
 #include <cJSON.h>
+#include <math.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,15 +16,26 @@
 
 #define MAX_SONGS 8
 #define MAX_LRC 1000000
+#define MAX_KEPT 100000 /* bytes of lyrics from the internet; a long song has a few thousand */
 #define NOT_FOUND_S (14 * 86400)
+#define NOT_FOUND_PLAYS 10 /* the same without a clock: how often the song begins until it is looked for again */
 #define REST_MS 300000 /* after a failed connection, wait before trying by itself again */
+#define BUSY_S 60      /* how long a server is left alone that is too busy and doesn't say for how long */
+#define PAUSE_MS 250   /* between two songs, as LRCLIB asks for */
 
 static pthread_t thread;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t wake = PTHREAD_COND_INITIALIZER;
 static bool running;
 static void (*notify)(void);
-static http_server api;
+
+typedef struct {
+    http_server server;
+    uint64_t rest_until; /* it asked to be left alone until then */
+    int told;            /* the last answer that was remarked on */
+} source;
+static source first, spare;
+static atomic_bool use_spare;
 
 static struct {
     bool search, scan, join, rest, online, again;
@@ -108,23 +120,46 @@ static void simplify(char *out, size_t size, const char *in)
         snprintf(out, size, "%s", in);
 }
 
+/* Spaces don't count: "Ten 2 Five" is "Ten2Five". */
 bool lyrics_same(const char *a, const char *b)
 {
     char x[600], y[600];
     simplify(x, sizeof(x), a);
     simplify(y, sizeof(y), b);
-    return *x && !strcmp(x, y);
+    const char *p = x, *q = y;
+    for (;; ++p, ++q) {
+        p += strspn(p, " ");
+        q += strspn(q, " ");
+        if (*p != *q)
+            return false;
+        if (!*p)
+            return x[strspn(x, " ")] != '\0';
+    }
 }
 
 /* ---- lyrics on the card ---- */
 
-static lrc *load_lrc(const char *path)
+/* What this text holds, if that is better than what there is: times beat words alone, and then the first ones win.
+ * True when there is nothing better to look for. Frees the text. */
+static bool take(lrc **best, char *data, size_t length)
 {
-    size_t length;
-    char *data = read_file(path, MAX_LRC, &length);
     lrc *l = data ? lrc_parse(data, length) : NULL;
+    if (data && !l && !*best)
+        l = lrc_words(data, length);
     free(data);
-    return l;
+    if (l && (!*best || !l->plain)) {
+        lrc_free(*best);
+        *best = l;
+    } else
+        lrc_free(l);
+    return *best && !(*best)->plain;
+}
+
+static bool take_file(lrc **best, const char *path)
+{
+    size_t length = 0;
+    char *data = read_file(path, MAX_LRC, &length);
+    return take(best, data, length);
 }
 
 static void note_path(char *out, size_t size, const char *song, const char *kind)
@@ -134,35 +169,39 @@ static void note_path(char *out, size_t size, const char *song, const char *kind
     store_path(name, out, size);
 }
 
-static lrc *on_card(const char *song)
+/* *settled: these have times, or were chosen by hand, so there is nothing to look for. */
+static lrc *on_card(const char *song, bool *settled)
 {
+    static const char *const beside[] = {"%s.lrc", "%s.LRC"};
     char note[700], path[1100], stem[1024];
     lrc *l = NULL;
     note_path(note, sizeof(note), song, "pilih");
     char *choice = read_file(note, 1023, NULL);
     if (choice)
-        l = load_lrc(choice);
+        take_file(&l, choice);
     free(choice);
+    *settled = l != NULL;
     path_stem(stem, sizeof(stem), song);
-    snprintf(path, sizeof(path), "%s.lrc", stem);
-    if (!l)
-        l = load_lrc(path);
-    snprintf(path, sizeof(path), "%s.LRC", stem);
-    if (!l)
-        l = load_lrc(path);
+    for (size_t i = 0; i < ARRAY_LEN(beside) && !*settled; ++i) {
+        snprintf(path, sizeof(path), beside[i], stem);
+        *settled = take_file(&l, path);
+    }
     note_path(note, sizeof(note), song, "lrc");
-    if (!l)
-        l = load_lrc(note);
-    char *inside = l ? NULL : tags_lyrics(song);
+    if (!*settled)
+        *settled = take_file(&l, note);
+    char *inside = *settled ? NULL : tags_lyrics(song);
     if (inside)
-        l = lrc_parse(inside, strlen(inside));
-    free(inside);
+        *settled = take(&l, inside, strlen(inside));
+    note_path(note, sizeof(note), song, "txt");
+    if (!l) /* what the internet had, for want of something better */
+        take_file(&l, note);
     return l;
 }
 
 lrc *lyrics_choose(const char *song, const char *file)
 {
-    lrc *l = load_lrc(file);
+    lrc *l = NULL;
+    take_file(&l, file);
     if (l) {
         char note[700];
         note_path(note, sizeof(note), song, "pilih");
@@ -182,15 +221,63 @@ static void keep(const char *song, const char *text)
     write_file(path, text, strlen(text));
 }
 
-static bool known_missing(const char *song)
+/* A search without result isn't made again for a while. The note tells what it was: 1 when only the first source
+ * could be asked, 2 when all were, i for a song that has no words. */
+static void mark(const char *song, char what)
 {
     char note[700];
-    struct stat st;
     note_path(note, sizeof(note), song, "kosong");
-    return stat(note, &st) == 0 && time(NULL) - st.st_mtime < NOT_FOUND_S;
+    if (what)
+        write_file(note, &what, 1);
+    else
+        unlink(note);
 }
 
-/* ---- LRCLIB ---- */
+/* LYR_WAITING: it is worth looking; *only_spare then tells that the first source has been asked already.
+ * begins: the song starts now. That counts where the days can't be counted. */
+static lyrics_state known_missing(const char *song, bool begins, bool *only_spare)
+{
+    char note[700], what[NOT_FOUND_PLAYS + 2] = "";
+    note_path(note, sizeof(note), song, "kosong");
+    struct stat st;
+    char *kept = stat(note, &st) ? NULL : read_file(note, NOT_FOUND_PLAYS, NULL);
+    if (kept)
+        strcpy(what, kept);
+    free(kept);
+    bool lost = http_clock_lost();
+    if (!*what || (!lost && time(NULL) - st.st_mtime >= NOT_FOUND_S))
+        return LYR_WAITING;
+    if (lost && begins) {
+        strcat(what, ".");
+        write_file(note, what, strlen(what));
+    }
+    if (*what == 'i')
+        return LYR_INSTRUMENTAL;
+    *only_spare = *what == '1' && use_spare;
+    return *what == '2' || (*what == '1' && !use_spare) ? LYR_NOT_FOUND : LYR_WAITING;
+}
+
+/* ---- on the internet ---- */
+
+/* What was found for one song. */
+typedef struct {
+    lrc *timed, *words;
+    char *timed_text, *words_text; /* the same, as they are kept */
+    double off;   /* of the words: how much the length differs, in ms */
+    bool album;   /* those with times are from the same album */
+    bool silent;  /* it is said to have no words */
+    bool shown;   /* the words are on the page already */
+    bool trouble; /* the first source couldn't be asked */
+    bool all;     /* there is nobody left to ask */
+} finding;
+
+static void forget(finding *f)
+{
+    lrc_free(f->timed);
+    lrc_free(f->words);
+    free(f->timed_text);
+    free(f->words_text);
+}
 
 static const char *text_of(const cJSON *item, const char *name)
 {
@@ -198,72 +285,128 @@ static const char *text_of(const cJSON *item, const char *name)
     return s ? s : "";
 }
 
-/* Title, artist and length must all agree. A doubtful match is no match. */
-static bool fits(const cJSON *item, const lyrics_song *s)
+/* Title and artist must agree. Times count only when the length does too: then it is the same recording.
+ * The words alone may come from a recording that is somewhat longer or shorter. */
+static void pick(const cJSON *item, const lyrics_song *s, const source *from, finding *f)
 {
     const cJSON *length = cJSON_GetObjectItemCaseSensitive(item, "duration");
-    if (!cJSON_IsNumber(length) || !lyrics_same(text_of(item, "trackName"), s->title) ||
-        !lyrics_same(text_of(item, "artistName"), s->artist))
-        return false;
-    double off = length->valuedouble * 1000 - s->duration_ms;
-    /* Whole seconds on either side add up to one second of rounding. */
-    return off >= -2999 && off <= 2999;
+    if (!cJSON_IsNumber(length) || !lyrics_same(text_of(item, "trackName"), s->title) || !lyrics_same(text_of(item, "artistName"), s->artist))
+        return;
+    const char *synced = text_of(item, "syncedLyrics"), *plain = text_of(item, "plainLyrics");
+    if (strlen(synced) > MAX_KEPT || strlen(plain) > MAX_KEPT)
+        return;
+    double off = fabs(length->valuedouble * 1000 - s->duration_ms);
+    if (off <= 2999) { /* whole seconds on either side add up to one second of rounding */
+        off = 0;
+        bool album = lyrics_same(text_of(item, "albumName"), s->album);
+        lrc *l = !f->timed || (album && !f->album) ? lrc_parse(synced, strlen(synced)) : NULL;
+        /* The spare source tells the length of the song, not of what it found: at least the times must fit in. */
+        if (l && !l->plain && (from == &first || l->lines[l->count - 1].at_ms <= s->duration_ms + 2999)) {
+            lrc_free(f->timed);
+            free(f->timed_text);
+            f->timed = l;
+            f->timed_text = text_dup(synced);
+            f->album = album;
+            return;
+        }
+        lrc_free(l);
+        f->silent |= !*synced && !*plain && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(item, "instrumental"));
+    }
+    if (off * 3 > s->duration_ms || (f->words && off >= f->off))
+        return;
+    lrc *l = lrc_words(plain, strlen(plain));
+    if (l) {
+        lrc_free(f->words);
+        free(f->words_text);
+        f->words = l;
+        f->words_text = text_dup(plain);
+        f->off = off;
+    }
 }
 
-static lrc *pick(const cJSON *list, const lyrics_song *s, char **text)
+/* An honest answer has a few hundred pieces. A megabyte of tiny ones would take the memory of the whole Disc. */
+static bool too_many(const char *json)
 {
-    lrc *best = NULL;
-    const cJSON *item;
-    cJSON_ArrayForEach(item, list)
-    {
-        bool album = lyrics_same(text_of(item, "albumName"), s->album);
-        if (!fits(item, s) || (best && !album))
-            continue;
-        const char *synced = text_of(item, "syncedLyrics");
-        lrc *l = lrc_parse(synced, strlen(synced));
-        if (!l)
-            continue;
-        lrc_free(best);
-        free(*text);
-        best = l;
-        *text = text_dup(synced);
-        if (album)
-            break;
-    }
-    return best;
+    int pieces = 0;
+    bool quoted = false;
+    for (; *json; ++json)
+        if (quoted && *json == '\\' && json[1])
+            ++json;
+        else if (*json == '"')
+            quoted = !quoted;
+        else if (!quoted && (*json == ',' || *json == '[' || *json == '{'))
+            ++pieces;
+    return pieces > 5000;
+}
+
+static bool resting(const source *from)
+{
+    return now_ms() < from->rest_until;
 }
 
 /* An answer that is not JSON (a hotel login page, a cut-off reply) counts as a server problem. */
-static lyrics_state query(const char *path, bool list, const lyrics_song *s, lrc **out)
+static lyrics_state query(source *from, const char *path, bool list, const lyrics_song *s, finding *f)
 {
-    char *body, *text = NULL;
-    int status = http_get(&api, path, &body, &interrupt);
-    if (status == 404) {
-        free(body);
-        return LYR_NOT_FOUND;
-    }
-    cJSON *json = status == 200 ? cJSON_Parse(body) : NULL;
+    if (resting(from))
+        return LYR_SERVER;
+    char *body;
+    int rest;
+    uint64_t began = now_ms();
+    int status = http_get(&from->server, path, &body, &rest, &interrupt);
+    bool none = status == 404 || (status == 400 && !list); /* 400: LRCLIB can't look for a length of more than an hour */
+    int kind = none ? 200 : status; /* those are answers too */
+    if (!interrupt && kind != from->told)
+        note("lyrics from %s: %d after %d ms", from->server.host, status, (int)(now_ms() - began)), from->told = kind;
+    if (status == 429 || status == 503)
+        from->rest_until = now_ms() + (uint64_t)(rest ? rest : BUSY_S) * 1000;
+    cJSON *json = status == 200 && !too_many(body) ? cJSON_Parse(body) : NULL;
     free(body);
-    if (!json || (list ? !cJSON_IsArray(json) : !cJSON_IsObject(json))) {
+    if (!none && (list ? !cJSON_IsArray(json) : !cJSON_IsObject(json))) {
         cJSON_Delete(json);
         return LYR_SERVER;
     }
-    if (list)
-        *out = pick(json, s, &text);
-    else {
-        cJSON *one = cJSON_CreateArray();
-        cJSON_AddItemToArray(one, json);
-        json = one;
-        *out = pick(json, s, &text);
-    }
+    const cJSON *item;
+    if (json && !list)
+        pick(json, s, from, f);
+    else
+        cJSON_ArrayForEach(item, json)
+            pick(item, s, from, f);
     cJSON_Delete(json);
-    if (*out)
-        keep(s->path, text);
-    free(text);
-    return *out ? LYR_READY : LYR_NOT_FOUND;
+    return f->timed ? LYR_READY : LYR_NOT_FOUND;
 }
 
-static lyrics_state online(const lyrics_song *given, lrc **out)
+static void publish(unsigned int mine, lyrics_state value, lrc *l)
+{
+    pthread_mutex_lock(&lock);
+    bool current = mine == serial;
+    if (current) {
+        state = value;
+        if (l) { /* without, what was found before still holds */
+            lrc_free(found);
+            found = l;
+        }
+    } else
+        lrc_free(l);
+    pthread_mutex_unlock(&lock);
+    if (current && notify)
+        notify();
+}
+
+/* After every answer: words of another recording don't make a song without words sing, and the first words are shown
+ * while those with times are still looked for. show is 0 when that isn't wanted. */
+static void settle(finding *f, unsigned int show)
+{
+    if (f->silent && f->off > 0) {
+        lrc_free(f->words);
+        f->words = NULL;
+    }
+    if (show && f->words && !f->timed && !f->shown && !interrupt) {
+        publish(show, LYR_SEARCHING, lrc_words(f->words_text, strlen(f->words_text)));
+        f->shown = true;
+    }
+}
+
+static lyrics_state online(const lyrics_song *given, finding *f, bool only_spare, unsigned int show)
 {
     lyrics_song s = *given;
     char *dash = strstr(s.title, " - ");
@@ -272,103 +415,125 @@ static lyrics_state online(const lyrics_song *given, lrc **out)
         snprintf(s.artist, sizeof(s.artist), "%s", s.title);
         memmove(s.title, dash + 3, strlen(dash + 3) + 1);
     }
-    if (!s.artist[0] || !s.title[0] || s.duration_ms < 1000)
+    if (!s.artist[0] || !s.title[0] || s.duration_ms < 1000) {
+        f->all = true;
         return LYR_NOT_FOUND;
-    char path[2400] = "/api/get?artist_name=";
-    bool ok = http_encode(path, sizeof(path), s.artist);
-    strcat(path, ok ? "&track_name=" : "");
-    ok = ok && http_encode(path, sizeof(path) - 60, s.title);
+    }
+    /* 255 bytes at most each, and at most three times as long in here. */
+    char search[1600] = "/search?artist_name=", exact[2400];
+    http_encode(search, sizeof(search) - 20, s.artist);
+    strcat(search, "&track_name=");
+    http_encode(search, sizeof(search), s.title);
+    snprintf(exact, sizeof(exact) - 20, "/get%s%s", search + 7, s.album[0] ? "&album_name=" : "");
+    http_encode(exact, sizeof(exact) - 20, s.album);
+    sprintf(exact + strlen(exact), "&duration=%d", (int)((s.duration_ms + 500) / 1000));
+
     lyrics_state result = LYR_NOT_FOUND;
-    if (ok && s.album[0]) {
-        size_t n = strlen(path);
-        strcat(path, "&album_name=");
-        if (http_encode(path, sizeof(path) - 40, s.album)) {
-            sprintf(path + strlen(path), "&duration=%d", (int)((s.duration_ms + 500) / 1000));
-            result = query(path, false, &s, out);
-        }
-        path[n] = '\0';
+    if (!only_spare && s.album[0])
+        result = query(&first, exact, false, &s, f);
+    settle(f, show);
+    if (!only_spare && result == LYR_NOT_FOUND)
+        result = query(&first, search, true, &s, f);
+    settle(f, show);
+    f->trouble = result == LYR_SERVER;
+    if (result != LYR_READY && use_spare && spare.server.host && !f->silent && !interrupt) {
+        lyrics_state other = query(&spare, exact, false, &s, f);
+        f->all = other != LYR_SERVER;
+        result = other == LYR_READY ? other : result;
+        settle(f, 0);
     }
-    if (ok && result == LYR_NOT_FOUND) {
-        memmove(path + 11, path + 8, strlen(path + 8) + 1);
-        memcpy(path, "/api/search", 11);
-        result = query(path, true, &s, out);
-    }
-    return result;
+    return result == LYR_NOT_FOUND && f->silent && !f->words ? LYR_INSTRUMENTAL : result;
 }
 
 /* ---- the network thread ---- */
 
-static bool publish(unsigned int mine, lyrics_state value, lrc *l)
-{
-    pthread_mutex_lock(&lock);
-    bool current = mine == serial;
-    if (current) {
-        lrc_free(found);
-        found = l;
-        state = value;
-    } else
-        lrc_free(l);
-    pthread_mutex_unlock(&lock);
-    if (current && notify)
-        notify();
-    return current;
-}
-
 static void search(const lyrics_song *songs, int count, unsigned int mine, bool allowed, bool again, bool *connected)
 {
     for (int i = 0; i < count; ++i) {
-        lrc *l = on_card(songs[i].path);
-        if (l || known_missing(songs[i].path)) {
-            if (i == 0 && (l || !again)) {
-                publish(mine, l ? LYR_READY : LYR_NOT_FOUND, l);
-                if (!*connected)
-                    return; /* the others are not worth turning the radio on for */
-                continue;
-            }
+        bool settled, only_spare = false;
+        lrc *l = on_card(songs[i].path, &settled); /* of the first song only, words without times go out at once */
+        settled &= i || !again || !l || !l->plain;
+        lyrics_state known = settled ? LYR_READY : known_missing(songs[i].path, !i && !again, &only_spare);
+        bool had_words = l != NULL;
+        only_spare &= i || !again; /* who asks for it gets a whole new search */
+        if (i) {
             lrc_free(l);
-            if (i)
+            l = NULL;
+            if (known != LYR_WAITING)
                 continue;
+        } else if (settled || (known != LYR_WAITING && !again)) {
+            publish(mine, l ? LYR_READY : known, l);
+            if (!*connected)
+                return; /* the others are not worth turning the radio on for */
+            continue;
         }
         if (!allowed) {
-            publish(mine, LYR_WAITING, NULL);
+            if (!i)
+                publish(mine, LYR_WAITING, l);
             return;
         }
+        if ((only_spare || resting(&first)) && (!use_spare || !spare.server.host || resting(&spare))) {
+            if (!i) /* there is nobody to ask, so the radio needn't go on for it */
+                publish(mine, !only_spare ? LYR_SERVER : l ? LYR_READY : LYR_NOT_FOUND, l);
+            if (!*connected)
+                return;
+            continue;
+        }
+        for (int k = 0; i && k < PAUSE_MS / 50 && !interrupt; ++k)
+            usleep(50000);
         if (!*connected) {
             if (!wifi_has_saved() || (!again && now_ms() < retry_at)) {
-                publish(mine, LYR_OFFLINE, NULL);
+                publish(mine, LYR_OFFLINE, l);
                 return;
             }
-            publish(mine, LYR_CONNECTING, NULL);
+            publish(mine, LYR_CONNECTING, l);
+            l = NULL;
             *connected = wifi_up(&interrupt) == WIFI_OK;
             if (!*connected) {
                 if (!interrupt) {
                     retry_at = now_ms() + REST_MS;
                     wifi_down();
                 }
-                publish(mine, LYR_WIFI_FAILED, NULL);
+                publish(mine, interrupt ? LYR_WAITING : LYR_WIFI_FAILED, NULL);
                 return;
             }
             retry_at = 0;
         }
         if (i == 0)
-            publish(mine, LYR_SEARCHING, NULL);
-        l = NULL;
-        lyrics_state result = online(&songs[i], &l);
+            publish(mine, LYR_SEARCHING, l);
+        finding f = {0};
+        lyrics_state result = online(&songs[i], &f, only_spare, i || had_words ? 0 : mine);
         if (interrupt) {
-            lrc_free(l);
+            forget(&f);
+            if (!i) /* perhaps nothing newer was asked for: then this is still to be done */
+                publish(mine, LYR_WAITING, NULL);
             return;
         }
         char note[700];
-        note_path(note, sizeof(note), songs[i].path, "kosong");
-        if (result == LYR_NOT_FOUND)
-            write_file(note, "", 0);
-        else if (result == LYR_READY)
+        if (result == LYR_READY) {
+            keep(songs[i].path, f.timed_text);
+            note_path(note, sizeof(note), songs[i].path, "txt");
             unlink(note);
-        if (i == 0)
-            publish(mine, result, l);
-        else
-            lrc_free(l);
-        if (result == LYR_SERVER)
+            note_path(note, sizeof(note), songs[i].path, "pilih");
+            if (again && !i) /* words that were chosen by hand, but now these were asked for */
+                unlink(note);
+        } else if (had_words) {
+            lrc_free(f.words);
+            f.words = NULL;
+        } else if (f.words) {
+            note_path(note, sizeof(note), songs[i].path, "txt");
+            write_file(note, f.words_text, strlen(f.words_text));
+        }
+        if (result != LYR_SERVER && (!only_spare || f.all))
+            mark(songs[i].path, result == LYR_READY ? '\0' : result == LYR_INSTRUMENTAL ? 'i' : f.all ? '2' : '1');
+        if (i == 0) {
+            lrc **best = f.timed ? &f.timed : &f.words;
+            publish(mine, result == LYR_NOT_FOUND && f.words ? LYR_READY : result, *best);
+            *best = NULL;
+        }
+        bool trouble = f.trouble;
+        forget(&f);
+        if (trouble)
             return;
     }
 }
@@ -435,10 +600,14 @@ static void *run(void *unused)
     return NULL;
 }
 
-bool lyrics_start(void (*changed)(void), const http_server *server)
+bool lyrics_start(void (*changed)(void), const http_server *server, const http_server *second)
 {
     notify = changed;
-    api = *server;
+    memset(&first, 0, sizeof(first));
+    memset(&spare, 0, sizeof(spare));
+    first.server = *server;
+    if (second)
+        spare.server = *second;
     quit = interrupt = false;
     retry_at = 0;
     memset(&ask, 0, sizeof(ask));
@@ -463,6 +632,11 @@ void lyrics_stop(void)
     http_free();
     lrc_free(found);
     found = NULL;
+}
+
+void lyrics_use_spare(bool use)
+{
+    use_spare = use;
 }
 
 unsigned int lyrics_request(const lyrics_song *songs, int count, bool allowed, bool again)
@@ -534,6 +708,7 @@ void lyrics_rest(void)
     pthread_mutex_lock(&lock);
     ask.rest = true;
     ask.scan = false;
+    ask.online = false; /* a search that hasn't begun yet looks on the card only */
     interrupt = true;
     scanned = SCAN_NONE;
     pthread_cond_signal(&wake);

@@ -9,6 +9,8 @@ LISTS = {
     "warna": ("61-warna", "62-beranda-Langit", "66-player-timer-nanti"),
     "cari": ("A5-cari-senja", "A6-hasil-senja", "B0-lanjut"),
     "saku": ("86-kunci", "85-privasi-id", "82-lirik-headphone"),
+    "pilihan": ("88-layar", "89-latar-1", "91-baterai-sehat"),
+    "sumber": ("94-tanpa-waktu", "96b-lirik-internet", "97-cadangan"),
     "disc": ("25-bluetooth", "23-setelan-disc", "09-geser-waktu"),
     "wifi": ("30-tanpa-wifi", "33-wifi", "34-papan-ketik"),
     "cek": ("22-pengaturan", "28-cek"),

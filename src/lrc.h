@@ -1,6 +1,7 @@
 #ifndef RK_LRC_H
 #define RK_LRC_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -13,12 +14,17 @@ typedef struct {
     int count;
     lrc_line *lines;
     char *memory;
+    bool plain; /* words without times: to be read, not followed */
 } lrc;
 
-/* Standard LRC. NULL when the text holds no timed line. Accepts UTF-8 and UTF-16 with a BOM. */
+/* Standard LRC. NULL when the text holds no timed line. Accepts UTF-8 and UTF-16 with a BOM.
+ * Lines that all have the same time come out as plain words. */
 lrc *lrc_parse(const char *data, size_t length);
+/* Words without times, a line each; an empty line stands between two verses. NULL when this can't be a song's words. */
+lrc *lrc_words(const char *data, size_t length);
+bool lrc_equal(const lrc *a, const lrc *b);
 void lrc_free(lrc *lyrics);
-/* Line being sung at a position, -1 before the first one. */
+/* Line being sung at a position, -1 before the first one and for plain words. */
 int lrc_index(const lrc *lyrics, int32_t position_ms);
 
 #endif

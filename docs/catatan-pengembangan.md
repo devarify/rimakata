@@ -6,8 +6,8 @@ Dokumen lain: [rancangan](rancangan.md) (aturan perilaku dan susunan kode), [pan
 
 **Keadaan saat ditulis (28 Desember 2026):**
 - **1.1.0** membuat Disc memulai ulang pada pembukaan pertama. Versi ini tidak boleh dipakai.
-- **Sudah terbukti di Disc:** memasang dan membuka, memutar lagu, Wi-Fi dan lirik (1.0.1), headphone Bluetooth (1.1.3), USB Audio ke AkLIAM PD6 (sejak 1.1.4), halaman volume (1.1.7), serta pengisian baterai, **Isi baterai**, dan pencarian (1.2.0).
-- **1.2.1** memperbaiki ikon baterai yang tidak berubah saat pengisi daya dipasang, dan **1.3.0** mempercepat Bluetooth, menambah kunci layar, dan merapikan privasi. Keduanya **belum terbukti di Disc**. Yang baru diuji dengan tiruan tercantum di [bagian 6](#6-yang-belum-diketahui-dan-langkah-berikutnya).
+- **Sudah terbukti di Disc:** memasang dan membuka, memutar lagu, Wi-Fi dan lirik (1.0.1), headphone Bluetooth (1.1.3), USB Audio ke AkLIAM PD6 (sejak 1.1.4), halaman volume (1.1.7), pengisian baterai, **Isi baterai**, dan pencarian (1.2.0), lagu tanpa jeda (1.2.1), serta Bluetooth yang cepat, kunci layar, dan pengisian di Pure Music (1.3.0).
+- **1.4.0** mengubah volume menjadi per satu angka, menambah pilihan layar, latar lirik, kesehatan baterai, lirik tanpa waktu, dan sumber lirik cadangan, serta mengganti layar kunci. **1.4.1** memperbaiki pencarian lirik. Kedua versi ini **belum terbukti di Disc**. Yang baru diuji dengan tiruan tercantum di [bagian 6](#6-yang-belum-diketahui-dan-langkah-berikutnya).
 
 ## 1. Tujuan, batas, dan keputusan
 
@@ -20,6 +20,7 @@ Tujuannya pemutar musik dengan lirik berjalan untuk Snowsky Disc (layar bulat 36
 | Tag dibaca sendiri (`src/tags.c`) | Fungsi info ringkas milik firmware tidak memberi data yang bisa dipakai (lihat 1.0.0). Decoder juga jadi khusus untuk pemutar. |
 | Rimakata tidak berjalan bersama player bawaan | Firmware menghentikan `mq_player` saat aplikasi pihak ketiga dibuka dan memulihkannya saat ditutup. SDK baru mengusulkan mode layanan untuk player bawaan; mode itu belum ada. Karena itu Rimakata harus menjadi player lengkap. |
 | Lirik dari LRCLIB | Permintaan awal pengguna adalah sumber seperti Musixmatch. Pengguna lalu menyetujui LRCLIB. |
+| LRCMux sebagai sumber cadangan yang mati sejak awal (1.4.0) | Pengguna meminta Genius dan YouTube. API resmi keduanya tidak memberi lirik; alasannya ada di [riwayat 1.4.0](#sumber-lirik-lain) |
 | Pencocokan ketat: judul, artis, dan durasi (selisih kurang dari 3 detik) | Lirik yang salah lebih mengganggu daripada tidak ada lirik. Kalau ragu, tidak ditampilkan. |
 | Wi-Fi jalur utama, `.lrc` jalur cadangan | Permintaan pengguna. Hasil unduhan disimpan sebagai `.lrc` di samping lagu, jadi Wi-Fi hanya perlu sekali. File yang sudah ada tidak pernah ditimpa. |
 | Wi-Fi dikelola sendiri (`src/wifi.sh`) | Firmware mematikan `wpa_supplicant` dan `udhcpc` saat aplikasi dibuka. Skrip ini hanya mengurus proses miliknya sendiri. |
@@ -250,7 +251,7 @@ Dengan program tiruan yang meniru waktu tunggu BlueZ, skrip lama butuh 26,5 deti
 |---|---|
 | Gabungan jaringan Wi-Fi, termasuk sandi milik Disc, sempat ditulis ke memori tetap | Hanya di `/tmp` (RAM), dihapus setelah tiap perintah; sisa versi lama dibersihkan |
 | `wifi.txt` yang salah isi tetap tertinggal di kartu | Selalu dihapus, dengan pemberitahuan |
-| Lirik online dan Wi-Fi milik Disc tidak bisa ditolak | Dua sakelar di **Pengaturan → Privasi** |
+| Lirik online dan Wi-Fi milik Disc tidak bisa ditolak | Dua sakelar di **Pengaturan → Privasi** (sejak 1.4.0 bernama **Lirik & internet**) |
 | Jam pembuatan ikut tertanam, jadi paket tidak bisa dicocokkan dengan kodenya | Waktunya tetap (`BUILD_TIME` di `Makefile`), tanpa build ID, dan `dist/SHA256SUMS` disertakan. Sudah dicoba: bangun dari awal di folder lain menghasilkan zip yang sama persis |
 
 **Kunci layar.** Pengguna bertanya apakah screensaver bawaan bisa dipakai. Programnya tidak bisa: layar itu digambar player bawaan, yang dihentikan firmware selama aplikasi pihak ketiga terbuka. Setelannya bisa dibaca dari `/usr/data/fiio/db/theme.db` dan `sysconfig.db`, tetapi bentuknya belum pernah dilihat di Disc. Jadi 1.3.0 memakai layar kunci sendiri dengan sampul lagu, dan `laporan.txt` mencatat susunan layar kunci bawaan, jam, dan zona waktunya untuk langkah berikutnya.
@@ -261,6 +262,95 @@ Dengan program tiruan yang meniru waktu tunggu BlueZ, skrip lama butuh 26,5 deti
 | Layar kunci tidak menampilkan jam | Zona waktu Disc belum diketahui; jam yang salah lebih buruk daripada tidak ada |
 | Lama layar menyala dari Disc belum diikuti | Dari angka `LIGTH_ON_TIME` baru dua yang diketahui artinya: 3 = 2 menit, 7 = tidak pernah |
 | Mati otomatis (`POWER_SAVE`) belum ditiru | Player bawaan yang menjalankannya ikut berhenti. Mematikan Disc dari aplikasi belum pernah dicoba, dan kartu bisa rusak bila daya putus sebelum datanya selesai ditulis |
+
+### 1.4.0
+Pemicunya permintaan pengguna: lama layar menyala dan layar kunci bisa dipilih, latar lirik bisa diganti, layar kunci yang lebih elegan dengan sampul album, kata-kata privasi yang dimengerti orang awam, kesehatan baterai, volume yang naik satu per satu dan terasa responsif, dan sumber lirik lain seperti Genius dan YouTube yang bisa diatur di Pengaturan.
+
+**Yang terlihat dari `jejak.txt` dan `laporan.txt` 1.3.0:**
+
+| Terlihat | Artinya |
+|---|---|
+| `bluetooth: connect 0 in 1733 ms`, dan dua lainnya 1,7 dan 2,7 detik | Menyambung tidak lagi 27 detik. Menyalakan radionya sendiri masih 11,8 sampai 15,9 detik; sejak 1.4.0 `bt.sh` mencatat lama tiap langkahnya |
+| `sound: ran dry for 1867 ms` pada setiap mulai dan setiap pindah lagu | Headphone butuh waktu itu untuk memulai aliran, walau BlueALSA menahan sambungannya |
+| `locked: a touch woke the screen`, tiga kali | Kunci layar bekerja |
+| Baterai 6% menjadi 18% dengan 1,36 A, 33 sampai 39,5 °C | Pengisian di Pure Music bekerja. Arus dan persennya cocok dengan baterai sekitar 1.450 mAh, sama dengan baterai baru |
+| Satu kode 266 atau 267 tiap setengah detik saat tombol volume ditekan cepat | Driver menggabungkan dua tekanan menjadi satu kejadian, jadi separuhnya hilang |
+| Jam Disc menunjukkan 1 Maret 2020 | Layar kunci tetap tanpa jam |
+
+| Sebab | Perbaikan |
+|---|---|
+| Aliran Bluetooth ditutup pada setiap pindah lagu dan jeda | Alirannya dibiarkan terbuka, dan diisi senyap sampai 20 detik setelah jeda. Senyap 2 detik itu tinggal pada mulai yang pertama |
+| Volume berubah lima angka tiap tekan, dan tekanan cepat hilang separuh | Satu angka tiap tekan; satu kejadian "dua kali" dihitung dua |
+| Lewat USB, volume baru terdengar setelah setengah detik, yaitu setelah suara yang sudah menunggu habis | Suara yang menunggu diminta kembali dari kernel dan dikirim ulang dengan volume baru. Di pengujian terdengar dalam 40 sampai 170 ms bila mengecil |
+| Kurva volume colokan mengikuti contoh SDK: hampir datar dari 10 sampai 60, lalu curam | 0,6 dB tiap angka. Angka lama dikonversi sekali supaya kerasnya tetap; kunci simpanannya baru (`volume-dac`) |
+
+| Keputusan | Alasan |
+|---|---|
+| Skala volume tetap 0 sampai 100, tidak 0 sampai 120 seperti Disc | Skala yang sama dipakai Bluetooth dan USB. Kurva Disc secara lengkap juga belum diketahui |
+| Kesehatan baterai dihitung sendiri dan baru tampil setelah 20% | Alat ukurnya tidak memberi kapasitas. Lebih baik kosong daripada menebak |
+| Layar kunci: sampul sebagai piringan dan warna yang diburamkan, tanpa jam | Dipilih setelah membandingkan enam sampul yang berbeda (ramai, putih, gelap, foto). Latar yang diburamkan digelapkan ke tepi supaya sampul putih tidak menjadi abu-abu rata |
+| Halaman "Privasi" menjadi "Lirik & internet", dengan "Boleh" dan "Tidak", bukan "Nyala" dan "Mati" | Orang awam mencari menurut isinya, bukan menurut istilahnya. Pilihannya izin, bukan fungsi; di bawah tiap izin tertulis akibatnya, juga setelah ditolak |
+| Kode tombol tidak dibaca langsung dari perangkat keras | Itu memerlukan `/dev/mem`. Jeda driver sebelum tekanan tunggal dilaporkan tetap ada |
+
+**Pengujian yang gagal sekali saja.** Saat seluruh pengujian dijalankan bersamaan, satu pemeriksaan Bluetooth gagal, lalu lulus 24 kali berturut-turut. Penyebabnya ternyata kesalahan di aplikasinya. Headphone terakhir hanya dipanggil bila antarmuka sempat melihat keadaan "sedang menyala"; kalau radionya sudah siap sebelum pandangan pertama, headphone tidak pernah dipanggil dan lagunya menunggu selamanya. Di Disc radionya butuh lebih dari 10 detik, jadi belum pernah terjadi. Sekarang ada pengujian yang sengaja melambatkan antarmukanya. Kegagalan yang jarang tetap harus dicari sebabnya, bukan diulang sampai lulus.
+
+#### Sumber lirik lain
+| Sumber | Yang ditemukan | Dipakai |
+|---|---|---|
+| Genius | API resminya tidak memberi teks lirik, menurut dokumentasi [LyricsGenius](https://docsearch.algolia.com/mcp/docs/repo/johnwmillr/lyricsgenius) dan [apis.io](https://apis.io/apis/genius/genius-songs-api/) karena pembatasan hukum. Menyalinnya dari halaman web bisa melanggar ketentuan mereka. Perlu token, dan liriknya tanpa waktu | Tidak langsung |
+| YouTube | [`captions.download`](https://developers.google.com/youtube/v3/docs/captions/download) hanya untuk video yang boleh disunting pemilik akun, dan [ketentuannya](https://developers.google.com/youtube/terms/developer-policies) melarang jalur yang tidak didokumentasikan. API lirik YouTube Music yang resmi tidak ditemukan | Tidak langsung |
+| Musixmatch | Perlu kunci pribadi, yang tidak bisa disembunyikan di aplikasi yang kodenya terbuka. Belum dicoba | Tidak |
+| [lyrics.ovh](https://github.com/NTag/lyrics.ovh) | Tanpa kunci, tetapi hanya teks, tanpa judul atau durasi untuk memeriksa kecocokannya | Tidak |
+| [LRCMux](https://github.com/f1nniboy/lrcmux) | Jawabannya berbentuk sama dengan LRCLIB. Bertanya ke Deezer, KuGou, YouTube Music, Genius, NetEase, dan LRCLIB | Ya, bila dinyalakan |
+
+Cakupannya diukur pada 28 Desember 2026 dengan 60 lagu:
+
+| | LRCLIB, sinkron | LRCLIB, tanpa waktu | Instrumental | Tidak ada |
+|---|---|---|---|---|
+| 30 lagu terkenal | 29 | 0 | 1 | 0 |
+| 30 lagu yang kurang dikenal | 23 | 2 | 1 | 4 |
+
+Untuk enam lagu yang tidak punya lirik sinkron itu, LRCMux punya tiga. Jadi sumber cadangan berguna, tetapi LRCLIB saja sudah cukup untuk kebanyakan lagu. Dua lagu lain hanya punya teks tanpa waktu; itu sebabnya lirik tanpa waktu sekarang juga ditampilkan.
+
+LRCMux mati sejak awal karena tiga hal: judul dan durasi dalam jawabannya milik lagu yang dikenalinya, bukan milik lirik yang ditemukannya, jadi waktunya kurang pasti; situsnya tidak menyebutkan pengelola dan tidak memuat pernyataan privasi; dan layanan di belakangnya ditanyai lewat jalur yang tidak didokumentasikan.
+
+#### Peninjauan sebelum rilis
+Dua peninjau membaca ulang kodenya secara terpisah, satu untuk tampilan dan satu untuk jalur suara. Semua temuannya diperiksa ulang, lalu dibuatkan pengujian yang gagal pada kode lama.
+
+| Ditemukan | Akibatnya | Sekarang |
+|---|---|---|
+| Halaman yang menunggu digambar dianggap pekerjaan, juga saat layar mati | Setelah lagu berganti di layar gelap, perulangan utama berputar sekitar 124 kali per detik dan memboroskan baterai. Sudah ada sejak 1.3.0 | Kurang dari satu putaran per detik |
+| Waktu layar untuk lirik hanya berlaku selama liriknya sudah ada | Layar padam saat lagu berganti, juga dengan pilihan **Tidak mati** | Berlaku sampai halamannya ditinggalkan |
+| Aliran USB yang baru mulai dari keras suara yang masih menunggu, bukan yang terdengar | Volume dinaikkan lalu lagu diganti: sampai 7,5 dB lebih keras sekaligus | Mulai dari yang terakhir terdengar |
+| Batas volume Disc tidak diterjemahkan ke skala baru | Batas 72 menjadi 6 dB lebih keras daripada di 1.3.0 | Kerasnya sama seperti di 1.3.0 |
+| Isi penyangga Bluetooth diukur dari tundaan yang dilaporkan headphone, dan alsa-lib baru memulai aliran saat penyangganya penuh | Pada headphone yang melaporkan 40 ms atau lebih, aliran kehabisan data saat jeda, lalu senyap hampir 2 detik muncul lagi | Diukur di sisi Disc (`snd_pcm_avail_update`), dan aliran dimulai sendiri (`snd_pcm_start`) |
+| Senyap saat jeda dihitung sebagai musik | Posisi setelah melompat selagi dijeda terlalu awal 110 sampai 170 ms | Hanya musik yang dihitung |
+| Volume USB yang diturunkan tepat sebelum ujung penyangga memudar dalam beberapa sampel | Sesekali terdengar bunyi tik halus | Pudarnya selalu bertahap |
+| Lompatan alat ukur baterai ikut dihitung sebagai arus | Baterai sehat bisa tampak aus | Hitungannya dimulai lagi |
+| Pembulatan bobot lengkung bisa menjadi −1 | Garis terang satu piksel di latar buram dari sampul hitam atau merah murni | Bobotnya tidak pernah di bawah 0 |
+| LVGL 8.4 menghitung transparansi huruf dua kali | Baris yang akan datang jauh lebih redup daripada yang diminta | Nilainya dikoreksi, dan kontrasnya diperiksa di setiap latar |
+
+Pustaka Bluetooth tiruan sebelumnya terlalu ramah: alirannya mulai sejak sampel pertama dan pulih sendiri. Sekarang ia meniru alsa-lib, termasuk tundaan tambahan dari headphone (`tests/fake_alsa.c`).
+
+### 1.4.1
+Pencarian lirik belum ikut ditinjau sebelum 1.4.0 disalin ke kartu pengguna. Peninjau ketiga membacanya sebelum kodenya diunggah, jadi 1.4.0 hanya pernah ada di kartu itu.
+
+| Ditemukan | Akibatnya | Sekarang |
+|---|---|---|
+| Menolak **Lirik online** tidak menghentikan pencarian untuk lagu-lagu berikutnya, bila lirik lagu yang diputar sudah ada | Sampai 5 judul masih terkirim setelah izinnya ditarik | Semua pencarian berhenti seketika, juga yang masih mengantre. Pengujiannya memakai server yang sengaja lambat |
+| Menyambungkan Wi-Fi dari Pengaturan langsung mencari lirik | Judul terkirim tanpa layar lirik dibuka | Hanya layar lirik dan kartu lirik yang mencari |
+| Teks izin tidak menyebut durasi, dan tidak menyebut bahwa LRCMux juga ditanya saat LRCLIB tidak menjawab | Izinnya kurang lengkap | Keduanya disebut |
+| Membuka daftar Wi-Fi menghentikan pencarian tanpa memberi tahu layarnya | "Mencari lirik…" tanpa akhir, sejak 1.3.0 atau sebelumnya | Dicari lagi begitu kembali |
+| Hasil **Cari lagi** datang setelah pengguna memilih file lirik | Pilihannya tergantikan dan terlupakan | Memilih file mengakhiri pencarian |
+| LRCLIB menjawab 400 untuk durasi di atas satu jam | Lagu panjang selalu "Lirik belum bisa dimuat", dan lagu berikutnya tidak dicari | Dicari tanpa durasi |
+| Lagu yang tidak ada di LRCLIB ditanyakan lagi ke sana tiap diputar, selama LRCMux bermasalah | Boros baterai, dan tidak sopan kepada LRCLIB | Tiap sumber diingat sendiri. Bila tidak ada yang boleh ditanya, Wi-Fi tidak dinyalakan |
+| Aturan 14 hari memakai jam Disc, yang bisa kembali ke tahun 2020 | Lagu yang tidak ditemukan tidak pernah dicari lagi dengan sendirinya | Selama jamnya salah, dihitung 10 kali putar |
+| Jawaban berisi sejuta bagian kecil, atau waktu tanpa satu kata pun | Memori bisa habis, dan Disc memulai ulang | Yang pertama ditolak, yang kedua tidak dianggap lirik |
+| Kata-kata yang sudah didapat baru tampil setelah semua sumber menjawab | Menunggu tanpa perlu | Tampil begitu ada, sambil mencari yang sinkron |
+| Teks izin sumber cadangan terpotong dalam bahasa Indonesia; yang diperiksa hanya tiga bahasa lain | Kalimat terakhirnya hilang | Teksnya diringkas, dan keempat bahasa diperiksa |
+| Laporan otomatis disusun sebelum pesan "Lagu ini tidak bisa diputar" tampil | Layar membeku selama puluhan program kecil dijalankan | Pesannya tampil dulu, laporannya 0,3 detik kemudian |
+
+Temuan terakhir datang dari pengujian yang gagal sekali saja: di emulator yang sibuk, laporannya makan waktu lebih dari 6 detik. Dua pemeriksaan lain gagal karena komputernya yang sibuk: laptopnya memakai baterai, jadi prosesornya dilambatkan. Yang mengukur waktu sekarang berjalan sendirian lebih dulu, dan bagian lain paling banyak dua per inti prosesor.
 
 ## 3. Yang dipelajari tentang Disc
 
@@ -283,6 +373,12 @@ Dengan program tiruan yang meniru waktu tunggu BlueZ, skrip lama butuh 26,5 deti
 | Periode 20 ms × 25, mulai setelah 4 periode, berjalan baik. | Disc Albums; 1.0.1 memakainya | Pasti |
 | `pcm_writei` dari tinyalsa 1.1.1 mengembalikan 0 pada tulisan pertama yang berhasil. | Contoh SDK | Pasti |
 | Suara kadang "maju" lebih cepat dari jam, tanda jalurnya rusak. Disc Albums mengawasinya dan membuka ulang PCM. | Disc Albums | Belum terlihat di Rimakata |
+| Volume Disc berjalan dari 0 sampai 120, satu angka tiap tekan. `MAX_VOL` memakai skala yang sama. | Catatan komunitas; `MAX_VOL` 100 terbaca di Disc | Kuat |
+| CS43131 meredam 0,5 dB tiap angka; 255 berarti senyap. | SDK | Pasti |
+| Kernel 4.4 mengizinkan aplikasi menarik kembali suara yang belum diputar (`snd_pcm_playback_rewind`), juga untuk `snd-usb-audio`. | [Kode kernel 4.4](https://raw.githubusercontent.com/torvalds/linux/v4.4/sound/core/pcm_native.c) | Kuat; belum dicoba di Disc |
+| Headphone Bluetooth senyap 1,87 detik setiap aliran baru dimulai. | `jejak.txt` 1.3.0 | Pasti |
+| Headphone pengguna melaporkan tundaan 183 ms, tidak lebih dari isi penyangga BlueALSA (200 ms). Headphone lain mungkin menambahkan tundaannya sendiri. | `laporan.txt` 1.3.0 | Pasti |
+| BlueALSA di Disc punya `--keep-alive=SEC`, dan `bluetoothctl` berversi 5.54. | `laporan.txt` 1.3.0 | Pasti |
 
 ### Tombol
 Kode 1 (tekan) dan 0 (lepas) untuk tekanan pendek datang **hampir bersamaan** (selisih 0 sampai 2 ms di laporan). Jadi lama tekanan tidak bisa dihitung dari kode pendek.
@@ -292,7 +388,7 @@ Kode 1 (tekan) dan 0 (lepas) untuk tekanan pendek datang **hampir bersamaan** (s
 | 250 | Putar, pendek | Uji di Disc | Pasti |
 | 251 / 252 | Vol+ / Vol−, pendek | Uji di Disc | Pasti |
 | 259 dan 265 | Daya, pendek; driver bergantian memakainya | Disc Albums | Kuat |
-| 266 / 267 | Vol+ / Vol−, ditekan dua kali | 267 terlihat di Disc saat Vol− ditekan beruntun; [catatan discfw](https://github.com/olegantonyan/discfw/blob/master/docs/STOCK_KERNEL.md) | Kuat |
+| 266 / 267 | Vol+ / Vol−, ditekan dua kali. Dua tekanan datang sebagai **satu** kejadian | Terlihat di Disc saat ditekan beruntun; [catatan discfw](https://github.com/olegantonyan/discfw/blob/master/docs/STOCK_KERNEL.md) | Pasti |
 | 263 / 262 | Vol+ / Vol−, ditahan (berulang) | Catatan discfw | Kuat; belum terekam di laporan |
 | 268 / 269 | Putar, ditahan / ditekan dua kali | Disc Albums | Kuat |
 | 264 | Daya, ditahan; urusan sistem | Catatan discfw | Kuat |
@@ -317,6 +413,8 @@ Driver sendiri yang membedakan ketiga gerakan. Karena itu `ui_key` hanya memakai
 | Pengukur itu memberi 1553 sampai 1771 bila ada daya di kabel, dan 47 sampai 49 bila tidak. Rimakata memakai batas 500. | `jejak.txt` 1.2.0 | Pasti |
 | Sesaat setelah port dibalik menjadi penerima, sisa 5 V dari Disc sendiri masih terbaca (1771); sedetik kemudian hilang (47). | `jejak.txt` 1.2.0 | Pasti |
 | `current_now` dalam µA dan negatif saat baterai dipakai: −136000 dengan layar menyala, sekitar 800 dengan pengisi daya terpasang tetapi pengisian belum dinyalakan. | `jejak.txt` 1.2.0 | Kuat |
+| Pengukur baterai (`cw221X-bat`) memberi `capacity`, `current_now`, `voltage_now`, dan `temp`, tetapi tidak memberi kapasitas dalam mAh. | `laporan.txt` 1.3.0 | Pasti |
+| Jam Disc tidak bisa dipercaya: 1 Maret 2020 pada hari kartunya dibaca (28 Desember 2026). Zona waktunya benar. | `laporan.txt` 1.3.0 | Pasti |
 | `CHARGE_PROTECT` di tabel `SYSCONFIG`: 1 berarti pengisian berhenti di 80%. | Catatan komunitas; 1 terlihat di Disc | Kuat |
 | BlueZ 5.54: `bluetoothctl --timeout N` selalu menunggu N detik penuh. | Kode BlueZ 5.54 dan `jejak.txt` 1.1.3 sampai 1.2.0 | Pasti |
 | `/tmp` adalah tmpfs yang kosong setiap kali Disc dinyalakan. | Catatan snowsky-disc-qemu | Kuat |
@@ -374,9 +472,11 @@ bash tests/mips.sh ~/rimakata-dev/sdk dist/apps/rimakata/rimakata \
 
 Basis data Disc dibuat oleh `tests/make_stock.py`; `tests/alat/sqlite3` menggantikan perintah `sqlite3` firmware.
 
-**Hasil 1.3.0:** sekitar 7.300 pemeriksaan di PC dalam 50 bagian yang berjalan bersamaan (jumlahnya sedikit berubah karena bagian ketukan acak), dan sekitar 6.300 sebagai kode MIPS: inti, pemutar termasuk Bluetooth, sampul, dan tujuh bagian layar. Semuanya lulus. ThreadSanitizer tidak menunjuk satu pun kode di `src/`.
+**Hasil 1.4.1:** sekitar 9.070 pemeriksaan di PC dalam 58 bagian (jumlahnya sedikit berubah karena bagian ketukan acak), dan sekitar 7.950 sebagai kode MIPS: inti, pemutar termasuk Bluetooth, sampul, dan enam belas bagian layar. Semuanya lulus. ThreadSanitizer tidak menunjuk satu pun kode di `src/`.
 
 Pengujian PC memakai AddressSanitizer dan UBSan. Tangkapan layar simulator disimpan bila `SHOTS=<folder>` diisi.
+
+**`make test` yang lulus belum berarti aplikasinya terbangun untuk Disc.** Kompiler SDK lebih tua dan menolak beberapa baris yang diterima kompiler PC. Jalankan `make package` juga, dan pastikan `Rimakata <versi>` yang benar ada di dalam program sebelum menyalinnya ke kartu.
 
 **Perebutan data antar-utas** diperiksa terpisah dengan ThreadSanitizer:
 
@@ -438,17 +538,25 @@ File ini ada di `apps/rimakata/` pada kartu TF. Rimakata menulisnya sendiri saat
 - **Equalizer.** Belum dibandingkan dengan suara player bawaan, dan belum diketahui preset bawaan mana yang punya kurva.
 - **Wi-Fi bersama** dengan file jaringan milik Disc.
 - **USB Audio**: penjaga volumenya, sample rate di atas 96 kHz, dan DAC selain PD6. Suaranya sudah terbukti di 1.1.4.
-- **Lagu tanpa jeda, lanjut otomatis, dan timer tidur.**
-- **Pengisian baterai**: ikon 1.2.1, pengisian yang lama (yang tercatat baru 7 detik, dari 79 ke 80%), pengisian di mode selain USB Audio, penundaan karena suhu, dan apakah DAC kembali terbaca setelah **Isi baterai**.
-- **Bluetooth 1.3.0**: waktu menyambung, menyambung ulang, membaca daftar sambungan dari kernel, dan apakah BlueALSA di Disc bisa menahan aliran. Suaranya sudah terbukti di 1.1.3; ketepatan liriknya belum diukur.
-- **Kunci layar** di saku sungguhan.
+- **Lanjut otomatis dan timer tidur.** Lagu tanpa jeda sudah terbukti: 12 kali di `jejak.txt` 1.2.1 lewat AkLIAM PD6 (29 sampai 45 ms), dan sekali di 1.3.0 lewat Bluetooth (43 ms).
+- **Pengisian baterai**: ikon 1.2.1, penundaan karena suhu, dan apakah DAC kembali terbaca setelah **Isi baterai**.
+- **Bluetooth**: menyambung ulang setelah putus, membaca daftar sambungan dari kernel, dan aliran yang dibiarkan terbuka (1.4.0). Ketepatan liriknya belum diukur.
+- **Semua yang baru di 1.4.0 dan 1.4.1**: menarik kembali suara dari driver USB, kurva volume baru, pilihan layar, layar kunci, latar lirik, kesehatan baterai, lirik tanpa waktu, dan sumber cadangan.
 
 **Harus dibuktikan di Disc:**
 - Suara tetap ada setelah pindah posisi, ganti lagu, dan jeda lama, dengan PCM yang ditutup dan dibuka ulang.
 - Ketepatan lirik. Posisi dihitung dari `pcm_get_delay`. Kalau driver tidak bisa memberi tahu, jam dipakai sebagai gantinya.
-- Kode saat tombol volume ditahan, dan arah lagu berikutnya di player bawaan.
+- Kode saat tombol volume ditahan, berapa cepat ulangannya, dan arah lagu berikutnya di player bawaan.
 - Ikon 144×144 tampil utuh.
 - Perilaku di mode selain Pure Music.
 - Pemakaian baterai dibanding player bawaan. Belum pernah diukur.
 
-**Langkah berikutnya:** pasang 1.3.0, buka dengan headphone Bluetooth, matikan headphone selama 10 detik, lalu nyalakan lagi. Baris `bluetooth:` di `jejak.txt` mencatat lamanya tiap langkah, `holds the stream` bila alirannya bisa ditahan, dan `the system shows the link` bila kernel menunjukkan sambungannya. Berikutnya baterai: buka beranda, lalu colok dan cabut pengisi daya untuk melihat apakah petirnya muncul dan hilang seketika. Setelah itu biarkan mengisi 15 menit dengan baterai jauh di bawah 80%, dan lihat baris `while charging` di `jejak.txt`: `current` yang positif dan besar berarti arus benar-benar masuk ke baterai. Kalau pengisian berjalan baik, coba setiap butir di atas, lalu simpan laporan dari **Pengaturan → Cek perangkat**. Laporan itu memuat susunan tabel, preset equalizer yang terbaca, dan program Bluetooth yang tersedia. Setiap perbedaan dengan tiruan dijadikan aturan baru di pengujian.
+**Langkah berikutnya:** pasang 1.4.1, lalu coba berurutan:
+1. **Volume lewat USB Audio.** Tekan tombol volume satu-satu, lalu cepat, sambil mendengarkan. `sound: USB gave back … of … frames for a new volume` di `jejak.txt` berarti driver mengembalikan suara yang menunggu; `gives nothing back` berarti ditolak, dan volume baru terdengar setengah detik kemudian seperti sebelumnya.
+2. **Pindah lagu lewat Bluetooth.** `sound: ran dry for 18.. ms` seharusnya hanya muncul sekali, pada mulai yang pertama.
+3. **Matikan headphone 10 detik, lalu nyalakan lagi.** `the system shows the link` berarti kernel menunjukkan sambungannya; `the link is gone` lalu `connect by itself` berarti menyambung ulang bekerja. Baris `loader … s, service … s, sound … s` menunjukkan bagian mana dari penyalaan radio yang paling lama.
+4. **Isi baterai sedikitnya 20% dengan Rimakata terbuka.** `battery: holds … mAh` adalah kapasitas yang terhitung.
+5. **Colok dan cabut pengisi daya di beranda** untuk melihat apakah petirnya muncul dan hilang seketika.
+6. **Buka lirik lagu yang tidak ada di LRCLIB**, lalu nyalakan **Sumber cadangan** dan coba lagi. `lyrics from api.lrcmux.dev: … after … ms` di `laporan.txt` menunjukkan jawabannya.
+
+Setelah itu coba setiap butir di atas, lalu simpan laporan dari **Pengaturan → Cek perangkat**. Laporan itu memuat susunan tabel, preset equalizer yang terbaca, dan program Bluetooth yang tersedia. Setiap perbedaan dengan tiruan dijadikan aturan baru di pengujian.

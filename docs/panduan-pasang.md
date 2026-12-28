@@ -4,7 +4,7 @@ Rimakata adalah pemutar musik dengan lirik berjalan. Aplikasinya disimpan di kar
 
 ![Beranda, layar putar, dan lirik](gambar/layar.png)
 
-> **Versi 1.3.0.** Jangan memakai 1.1.0, karena Disc bisa memulai ulang. Memutar lagu, lirik lewat Wi-Fi, headphone Bluetooth, USB Audio, pengisian baterai, dan pencarian sudah berjalan di Disc sungguhan. Bluetooth yang lebih cepat dan menyambung ulang sendiri, kunci layar, tanda petir baterai, kembalinya DAC setelah **Isi baterai**, lagu tanpa jeda, lanjut otomatis, dan timer tidur baru lulus di simulator, belum dicoba di Disc. Cadangkan isi kartu TF dulu, dan mulai mendengarkan dengan volume rendah. Aplikasi pihak ketiga di Disc berjalan dengan akses penuh ke sistem, jadi pasang hanya dari sumber yang kamu percaya.
+> **Versi 1.4.1.** Jangan memakai 1.1.0, karena Disc bisa memulai ulang. Memutar lagu, lirik lewat Wi-Fi, headphone Bluetooth, USB Audio, pengisian baterai, pencarian, lagu tanpa jeda, dan kunci layar sudah berjalan di Disc sungguhan. Volume per satu angka, pilihan lama layar, latar lirik, layar kunci dengan sampul, kesehatan baterai, lirik tanpa waktu, sumber lirik cadangan, headphone yang menyambung ulang sendiri, tanda petir baterai, kembalinya DAC setelah **Isi baterai**, lanjut otomatis, dan timer tidur baru lulus di simulator, belum dicoba di Disc. Cadangkan isi kartu TF dulu, dan mulai mendengarkan dengan volume rendah. Aplikasi pihak ketiga di Disc berjalan dengan akses penuh ke sistem, jadi pasang hanya dari sumber yang kamu percaya.
 
 ## Siapkan
 - Snowsky Disc dengan firmware terbaru. Pastikan ada menu **Settings → App management**. Kalau belum ada, [perbarui firmware](https://www.fiio.com/newsinfo/1111807.html) dulu. Aplikasi sejenis, Disc Albums, meminta V2.73 ke atas.
@@ -65,11 +65,15 @@ Kalau belum ada jaringan yang tersimpan, tombol **Sambungkan Wi-Fi** di halaman 
 
 ![Tidak ada Wi-Fi, pilih Wi-Fi, dan ketik sandi](gambar/wifi.png)
 
-Lirik dicari di LRCLIB dan disimpan di kartu, jadi lagu yang sama tidak perlu Wi-Fi lagi.
+Lirik dicari di LRCLIB dan disimpan di kartu, jadi lagu yang sama tidak perlu Wi-Fi lagi. Kalau yang ada baru kata-katanya, tertulis **Tanpa waktu, geser sendiri**, dan liriknya digeser dengan jari.
+
+**Banyak lirik yang tidak ditemukan?** Nyalakan **Pengaturan → Lirik & internet → Sumber cadangan**. Lagu yang lirik sinkronnya tidak didapat dari LRCLIB lalu dicari juga di Genius, YouTube Music, dan lainnya, lewat layanan bernama LRCMux. Waktunya bisa meleset, dan data lagunya terkirim ke LRCMux; baca dulu [penjelasannya](privasi.md#sumber-cadangan).
+
+![Lirik tanpa waktu, halaman Lirik & internet, dan izin Sumber cadangan](gambar/sumber.png)
 
 **Malas mengetik di layar kecil?** Di komputer, buat file `wifi.txt` di folder `apps/rimakata`. Baris pertama nama Wi-Fi, baris kedua sandinya. Rimakata membacanya saat dibuka, lalu menghapusnya. Kalau muncul "wifi.txt tidak bisa dipakai", periksa isinya (sandi 8 sampai 63 huruf), lalu salin lagi.
 
-**Tidak mau memakai internet?** Matikan **Pengaturan → Privasi → Lirik online**. Yang dibaca, disimpan, dan dikirim Rimakata dijelaskan di [halaman privasi](privasi.md).
+**Tidak mau memakai internet?** Matikan **Pengaturan → Lirik & internet → Lirik online**. Yang dibaca, disimpan, dan dikirim Rimakata dijelaskan di [halaman privasi](privasi.md).
 
 **Tidak ada Wi-Fi?** Salin file `.lrc` ke samping lagu dengan nama yang sama, misalnya `Lagu.flac` dan `Lagu.lrc`.
 
@@ -114,7 +118,7 @@ Disc bisa mengirim suara digital lewat Type-C ke alat lain: DAC (pengubah suara 
 2. Putar satu lagu dari player bawaan sampai terdengar di alat penerima.
 3. Tanpa mencabut kabel, buka Rimakata. Nama DAC muncul di **Pengaturan → USB Audio**.
 
-Volume USB terpisah dan mulai dari 25. Tiap tekan tombol mengubahnya 3 dB. Untuk mengirim suara tanpa diubah, **kecilkan dulu volume DAC sampai hampir nol**, naikkan volume Rimakata ke 100, matikan equalizer, pastikan **Balance** di Disc berada di tengah, lalu atur kerasnya dari DAC. ReplayGain tetap diterapkan pada lagu yang punya tag-nya, dan terlihat di Info lagu. Batas volume maksimum di Disc tidak berlaku untuk USB. Kalau kabel dicabut, lagu dijeda. Selama DAC terpasang, baterai Disc tidak terisi, karena kabelnya dipakai untuk memberi daya ke DAC. Untuk mengisi, cabut DAC, lalu pilih **Pengaturan → Isi baterai** (baru di 1.2.0, belum dicoba di Disc).
+Volume USB terpisah dan mulai dari 25. Untuk mengirim suara tanpa diubah, **kecilkan dulu volume DAC sampai hampir nol**, naikkan volume Rimakata ke 100, matikan equalizer, pastikan **Balance** di Disc berada di tengah, lalu atur kerasnya dari DAC. ReplayGain tetap diterapkan pada lagu yang punya tag-nya, dan terlihat di Info lagu. Batas volume maksimum di Disc tidak berlaku untuk USB. Kalau kabel dicabut, lagu dijeda. Selama DAC terpasang, baterai Disc tidak terisi, karena kabelnya dipakai untuk memberi daya ke DAC. Untuk mengisi, cabut DAC, lalu pilih **Pengaturan → Isi baterai**.
 
 ### Jaga telinga
 Rimakata tidak bisa mengukur keras suara di telinga, karena volume DAC dan kepekaan headphone tidak terlihat dari Disc. Yang dijaga:
@@ -123,6 +127,18 @@ Rimakata tidak bisa mengukur keras suara di telinga, karena volume DAC dan kepek
 - **Istirahat:** setelah 60 menit mendengarkan muncul pengingat. Jeda 5 menit memulai hitungan dari awal. Kalau layar mati, pengingat muncul saat layar dinyalakan.
 
 Pertanyaan volume dan pengingat bisa dimatikan di **Pengaturan → Jaga telinga**. Untuk colokan headphone dan Bluetooth, batas volume maksimum di Disc tetap berlaku.
+
+## Volume, layar, dan baterai
+| Yang diinginkan | Caranya |
+|---|---|
+| Volume naik pelan-pelan | Tiap tekan tombol mengubah satu angka. Di halaman volume (ketuk papan volume yang muncul), geser, atau tahan − dan + |
+| Menahan tombol supaya volumenya terus berjalan | Di Disc: **Settings → System settings → Custom volume settings → Long press → Adjust volume** |
+| Layar lebih cepat atau lebih lama menyala | **Pengaturan → Layar → Layar mati setelah**. Untuk lirik yang sedang berjalan: **Saat membaca lirik** |
+| Mengatur layar kunci | **Pengaturan → Layar**: **Kunci layar** untuk menyalakan atau mematikannya, **Lama layar kunci**, dan **Mulai mengunci** |
+| Mengganti warna di belakang lirik | `•••` → **Latar lirik** di layar lirik, atau **Pengaturan → Layar** |
+| Mengetahui kesehatan baterai | **Pengaturan → Baterai**. Kapasitasnya baru muncul setelah baterai terisi atau terpakai 20% selagi Rimakata terbuka, dan hasilnya perkiraan |
+
+![Pilihan layar, latar lirik, dan kesehatan baterai](gambar/pilihan.png)
 
 ## Tombol yang perlu diingat
 | Tindakan | Hasil |
@@ -135,10 +151,10 @@ Pertanyaan volume dan pengingat bisa dimatikan di **Pengaturan → Jaga telinga*
 | Geser kiri di daftar | Buka layar putar |
 | Ketuk `•••`, atau tahan sebuah lagu | Menu lagu: suka, tambah ke playlist, buka album atau artis, info lagu, bagikan. Dari daftar ada juga putar setelah ini; dari layar putar atau lirik ada timer tidur, volume, equalizer, dan pilih file lirik |
 | Ketuk kaca pembesar di beranda | Cari lagu dari judul, artis, atau album. Cukup sebagian kata, spasi boleh dilewat. Tahan tombol hapus untuk mengosongkan |
-| Ketuk papan volume yang muncul, atau `•••` → Volume di layar putar atau lirik | Buka halaman volume: geser untuk mengubahnya, atau ketuk − dan + untuk satu angka |
+| Ketuk papan volume yang muncul, atau `•••` → Volume di layar putar atau lirik | Buka halaman volume: geser untuk mengubahnya, atau ketuk − dan + untuk satu angka. Tahan − atau + supaya terus berjalan |
 | Tekan tombol volume sekali, dua kali, atau tahan | Volume atau ganti lagu, sesuai pilihanmu di Settings milik Disc |
 | Tombol putar | Putar atau jeda, juga saat layar mati |
-| Sentuh layar yang sudah mati | Layar menyala dalam keadaan terkunci, supaya tidak terpencet di saku. Geser ke atas untuk membuka. Kalau didiamkan, layar mati lagi dan setelah itu hanya tombol daya yang menyalakannya. Bisa dimatikan di **Pengaturan → Kunci layar** |
+| Sentuh layar yang sudah mati | Layar menyala dalam keadaan terkunci, supaya tidak terpencet di saku: sampul, judul, dan cincin tipis yang menunjukkan jalannya lagu. Geser ke atas untuk membuka. Kalau didiamkan, layar mati lagi dan setelah itu hanya tombol daya yang menyalakannya. Lamanya bisa diatur, atau kuncinya dimatikan, di **Pengaturan → Layar** |
 | Tombol daya | Matikan atau nyalakan layar tanpa kunci, musik tetap berjalan |
 | Tahan tombol daya 3 detik | Keluar ke player bawaan |
 
@@ -169,7 +185,9 @@ Lirik, playlist, dan pengaturanmu tetap ada. Setelah pembaruan, koleksi bisa dib
 | "Lagu ini tidak bisa diputar" | Kalau terjadi pada banyak lagu, pastikan versinya 1.0.1 atau lebih baru (**Pengaturan → Cek perangkat**). Kalau masih terjadi, kirim laporannya seperti di bawah. |
 | Ikon di layar utama terpotong atau masih yang lama | Perbarui ke versi terbaru, lalu ketuk lagi `app.json` dan setujui. |
 | "Wi-Fi gagal tersambung" | Dekati router, lalu ketuk **Coba lagi**. Kalau sandinya salah, ketuk **Pilih Wi-Fi** dan ketik lagi. Jaringan khusus WPA3 dan Wi-Fi kantor yang meminta nama pengguna belum didukung. |
-| "Lirik tidak ditemukan" | Periksa judul, artis, dan album di tag lagu, lalu ketuk **Cari lagi**. Tanpa itu, Rimakata baru mencari lagi setelah 14 hari. Kalau memang belum ada di LRCLIB, pakai file `.lrc`. |
+| "Lirik tidak ditemukan" | Periksa judul, artis, dan album di tag lagu, lalu ketuk **Cari lagi**. Tanpa itu, Rimakata baru mencari lagi setelah 14 hari, atau setelah lagunya diputar 10 kali bila jam Disc kembali ke tahun 2020. Kalau memang belum ada di LRCLIB, nyalakan **Pengaturan → Lirik & internet → Sumber cadangan**, atau pakai file `.lrc`. |
+| Lirik tidak bergerak dan tertulis "Tanpa waktu, geser sendiri" | Yang ditemukan baru kata-katanya, tanpa catatan waktu. Geser dengan jari, atau ketuk ikon putar ulang di kiri bawah untuk mencari yang sinkron. |
+| Tertulis "Instrumental" padahal lagunya berlirik | Catatan di LRCLIB keliru. Ketuk **Buka file .lrc** untuk memakai lirik sendiri. |
 | Lirik terlalu cepat atau lambat | Ketuk ikon pengatur di kiri bawah layar lirik, lalu − atau +. |
 | Suara hilang setelah menggeser waktu lirik atau memajukan lagu | Kemungkinan besar kesalahan versi 1.0.1. Perbarui ke versi terbaru; kalau masih terjadi, kirim laporannya. |
 | "Suara belum siap" | Ketuk **Coba lagi**. Kalau muncul lagi, keluar dari Rimakata, pilih **Settings → Working Mode → Pure Music** di Disc, lalu buka lagi. |
@@ -183,7 +201,10 @@ Lirik, playlist, dan pengaturanmu tetap ada. Setelah pembaruan, koleksi bisa dib
 | "Bluetooth gagal menyala" | Tutup dan buka lagi Rimakata, lalu coba sekali lagi. Kalau tetap gagal, kirim laporannya. |
 | Baterai tidak terisi | Pastikan versinya 1.2.0 atau lebih baru; di 1.1.4 sampai 1.1.7 pengisian tidak pernah berjalan. Lalu lihat ikon baterai di puncak beranda. **Petir dengan isi putih:** pengisian ditahan, karena batas 80% di Settings milik Disc sudah tercapai atau suhu baterai tidak cocok. **Tanpa petir:** tidak ada daya dari kabel; coba kabel atau pengisi daya lain. Di mode **USB Audio**, kabel dipakai untuk memberi daya ke DAC: cabut DAC, buka **Pengaturan → Isi baterai**, lalu colokkan pengisi daya. Kalau tetap tidak terisi, biarkan pengisi daya terpasang 15 menit dengan Rimakata terbuka, simpan laporan seperti di bawah, lalu kirim `laporan.txt` dan `jejak.txt`. Sementara itu, isi baterai dengan Rimakata tertutup. |
 | Musik terus berjalan setelah albumnya habis | Itu **Lanjut otomatis**. Matikan di **Pengaturan → Lanjut otomatis**. |
-| Layar menyala tetapi tombolnya tidak bisa diketuk, dan ada gambar gembok | Itu kunci layar. Geser ke atas, atau tekan tombol daya dua kali. Matikan di **Pengaturan → Kunci layar** kalau tidak perlu. |
+| Layar menyala tetapi tombolnya tidak bisa diketuk, dan ada gambar gembok | Itu kunci layar. Geser ke atas, atau tekan tombol daya dua kali. Matikan di **Pengaturan → Layar → Kunci layar** kalau tidak perlu. |
+| Layar terlalu cepat mati | Pilih waktu yang lebih lama di **Pengaturan → Layar → Layar mati setelah**. |
+| Volume berhenti naik dan tertulis "Batas volume Disc" | Batas itu diatur di Settings milik Disc. Naikkan di sana, lalu buka lagi Rimakata. Angkanya bisa berbeda, karena skala Disc sampai 120 dan skala Rimakata sampai 100. Batas 100 di Disc, misalnya, menjadi 83 di sini. |
+| Angka volume berubah setelah pembaruan | Mulai 1.4.0 skalanya dibuat merata. Angkanya berubah sekali, misalnya dari 40 menjadi 43, tetapi kerasnya sama. |
 | Headphone Bluetooth tidak tersambung | Pastikan headphone menyala, dekat, dan tidak sedang tersambung ke ponsel. Rimakata mencoba beberapa kali sendiri; ketuk namanya di **Pengaturan → Bluetooth** untuk mencoba sekarang juga. |
 | Layar tidak menanggapi sentuhan setelah mati | Tekan tombol daya. Layar sentuh ikut tidur untuk menghemat baterai. |
 | Aplikasi macet | Tahan tombol daya 3 detik untuk keluar. |

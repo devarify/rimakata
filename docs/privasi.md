@@ -4,19 +4,29 @@ Halaman ini menjelaskan apa saja yang dibaca, disimpan, dan dikirim Rimakata, se
 
 ## Ringkasnya
 - Tidak ada akun, iklan, atau pelacakan.
-- Satu-satunya server yang dihubungi adalah [LRCLIB](https://lrclib.net), untuk mencari lirik. Ini bisa dimatikan.
+- Yang dihubungi hanya [LRCLIB](https://lrclib.net), untuk mencari lirik. Ini bisa dimatikan. Server kedua, [LRCMux](https://lrcmux.dev), baru dihubungi kalau kamu menyalakan **Sumber cadangan**.
 - Sandi Wi-Fi tidak pernah dikirim dan tidak pernah ditulis ke laporan.
 - Setelan dan basis data Disc hanya dibaca. Firmware tidak diubah.
 
 ## Yang dikirim lewat internet
 | Dikirim | Kapan |
 |---|---|
-| Judul, artis, album, dan durasi lagu yang diputar serta sampai 5 lagu berikutnya di antrean | Saat layar lirik atau kartu lirik dibuka dan lirik lagu itu belum ada di kartu |
-| Nama dan versi aplikasi (`Rimakata/1.3.0`) | Bersama permintaan di atas |
+| Judul, artis, album, dan durasi lagu yang diputar serta sampai 5 lagu berikutnya di antrean | Saat layar lirik atau kartu lirik dibuka dan lirik sinkron lagu itu belum ada di kartu |
+| Nama dan versi aplikasi (`Rimakata/1.4.1`) | Bersama permintaan di atas |
 
-Seperti semua server, LRCLIB juga melihat alamat internetmu. Permintaannya lewat HTTPS dan sertifikat servernya diperiksa. Tidak ada laporan atau statistik yang dikirim; `laporan.txt` dan `jejak.txt` hanya ada di kartumu sampai kamu sendiri membagikannya.
+Seperti semua server, keduanya juga melihat alamat internetmu. Permintaannya lewat HTTPS dan sertifikat servernya diperiksa. Kalau server meminta waktu istirahat, Rimakata menurutinya. Tidak ada laporan atau statistik yang dikirim; `laporan.txt` dan `jejak.txt` hanya ada di kartumu sampai kamu sendiri membagikannya.
 
-**Mematikannya:** **Pengaturan → Privasi → Lirik online**. Setelah dimatikan, Rimakata hanya memakai lirik di kartu dan di dalam file lagu. Wi-Fi baru menyala kalau kamu sendiri membuka **Pengaturan → Wi-Fi**.
+**Menolaknya:** ketuk **Pengaturan → Lirik & internet → Lirik online** sampai tertulis **Tidak**. Pencarian yang sedang berjalan langsung berhenti. Setelah itu, Rimakata hanya memakai lirik di kartu dan di dalam file lagu. Wi-Fi baru menyala kalau kamu sendiri membuka **Pengaturan → Wi-Fi**.
+
+### Sumber cadangan
+Mati sejak awal. Setelah dinyalakan di **Pengaturan → Lirik & internet**, hanya lagu yang lirik sinkronnya tidak didapat dari LRCLIB yang ditanyakan ke LRCMux, dengan data yang sama seperti di tabel di atas. "Tidak didapat" berarti LRCLIB tidak punya, atau sedang tidak bisa menjawab. LRCMux lalu mencarinya di layanan lain: Deezer, KuGou, YouTube Music, Genius, dan NetEase. Yang menghubungi layanan-layanan itu LRCMux, bukan Disc, jadi mereka tidak melihat alamat internetmu.
+
+Yang perlu kamu tahu sebelum menyalakannya, menurut keadaan pada 28 Desember 2026:
+- [Kodenya terbuka](https://github.com/f1nniboy/lrcmux), tetapi situsnya tidak menyebutkan siapa yang mengelola server umumnya dan tidak memuat pernyataan privasi.
+- Menurut kodenya, server itu bisa mencatat alamat internetmu bersama lagu yang ditanyakan. Apakah itu dilakukan, dan berapa lama disimpan, tidak disebutkan.
+- Layanan-layanan itu ditanyai lewat jalur yang tidak didokumentasikan pemiliknya, jadi sumber ini bisa berhenti bekerja sewaktu-waktu.
+
+Mengetuknya sekali lagi langsung mematikannya. Pencarian yang sedang berjalan ikut dihentikan, juga untuk lagu-lagu berikutnya. Lirik yang sudah tersimpan di kartu tetap ada.
 
 ## Yang dibaca dari Disc
 | Data | Untuk apa |
@@ -30,14 +40,14 @@ Seperti semua server, LRCLIB juga melihat alamat internetmu. Permintaannya lewat
 File Wi-Fi itu memang berisi sandi, jadi begini perlakuannya:
 - Program Wi-Fi milik sistem butuh satu file berisi semua jaringan. Rimakata menyusunnya di `/tmp`, yang ada di RAM, dengan izin baca hanya untuk pemiliknya, lalu menghapusnya begitu perintahnya selesai.
 - Sampai versi 1.2.1, file sementara itu dibuat di memori tetap Disc sebelum dihapus. Versi 1.3.0 tidak lagi melakukannya, dan membersihkan sisanya kalau ada.
-- Tidak mau file itu dibaca sama sekali? Matikan **Pengaturan → Privasi → Wi-Fi dari Disc**, lalu tambahkan jaringannya sendiri di Rimakata.
+- Tidak mau file itu dibaca sama sekali? Pilih **Tidak** di **Pengaturan → Lirik & internet → Pakai Wi-Fi Disc**, lalu tambahkan jaringannya sendiri di Rimakata.
 
 ## Yang disimpan
 | Tempat | Isi |
 |---|---|
-| `/usr/data/rimakata` di memori Disc | Lagu dan posisi terakhir, pilihan di Pengaturan, alamat headphone Bluetooth terakhir, daftar koleksi, geseran waktu lirik, dan jaringan Wi-Fi yang ditambahkan di Rimakata |
+| `/usr/data/rimakata` di memori Disc | Lagu dan posisi terakhir, pilihan di Pengaturan, kapasitas baterai yang terukur, alamat headphone Bluetooth terakhir, daftar koleksi, geseran waktu lirik, lirik unduhan tanpa waktu, dan jaringan Wi-Fi yang ditambahkan di Rimakata |
 | `apps/rimakata` di kartu TF | Playlist, sampul yang diperkecil, `laporan.txt`, dan `jejak.txt` |
-| Di samping lagu | Lirik unduhan (`.lrc`) |
+| Di samping lagu | Lirik unduhan yang sinkron (`.lrc`) |
 
 - Sandi Wi-Fi yang diketik di Rimakata disimpan sebagai kunci WPA, bukan teks aslinya. Kunci itu tetap cukup untuk masuk ke jaringan tersebut, jadi perlakukan seperti sandi.
 - `wifi.txt` dihapus dari kartu setiap kali Rimakata dibuka, baik isinya bisa dipakai maupun tidak.
@@ -53,7 +63,8 @@ Kodenya ada di repositori ini. Tempat yang paling berguna untuk dibaca:
 
 | Yang ingin diperiksa | File |
 |---|---|
-| Alamat yang dihubungi dan pemeriksaan sertifikat | [`src/http.c`](../src/http.c), [`src/lyrics.c`](../src/lyrics.c) |
+| Alamat yang dihubungi | [`src/main.c`](../src/main.c) |
+| Yang dikirim, dan pemeriksaan sertifikat | [`src/lyrics.c`](../src/lyrics.c), [`src/http.c`](../src/http.c) |
 | Perlakuan terhadap sandi Wi-Fi | [`src/wifi.c`](../src/wifi.c), [`src/wifi.sh`](../src/wifi.sh) |
 | Isi laporan | [`src/report.c`](../src/report.c) |
 | Pembacaan basis data Disc | [`src/stock.c`](../src/stock.c) |

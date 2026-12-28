@@ -5,6 +5,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "cell.h"
 #include "check.h"
 #include "eq.h"
 #include "fake_song.h"
@@ -20,6 +21,7 @@
 #include "util.h"
 
 static lrc *parse(const char *t) { return lrc_parse(t, strlen(t)); }
+static lrc *words(const char *t) { return lrc_words(t, strlen(t)); }
 
 static void test_lrc(void)
 {
@@ -69,6 +71,44 @@ static void test_lrc(void)
     CHECK(l && l->count == 5000);
     lrc_free(l);
     free(big);
+}
+
+/* Words without times: to be read, and only when they can be a song's words. */
+static void test_words(void)
+{
+    lrc *l = words("[ar:Band]\r\n[by: x]\r\n\r\nsatu\r\n  dua  \r\n\r\n\r\n[Chorus]\r\ntiga?\r\n[Verse 2: Ani]\r\n\r\n");
+    CHECK(l && l->plain && l->count == 6, "%d", l ? l->count : -1); /* one empty line between verses, none at the ends */
+    const char *is[] = {"satu", "dua", "", "[Chorus]", "tiga?", "[Verse 2: Ani]"};
+    for (int i = 0; l && i < l->count; ++i) CHECK(!strcmp(l->lines[i].text, is[i]) && l->lines[i].at_ms == 0, "%d '%s'", i, l->lines[i].text);
+    CHECK(lrc_index(l, 0) == -1 && lrc_index(l, 99999) == -1);
+    lrc *same = words("satu\ndua\n\n[Chorus]\ntiga?\n[Verse 2: Ani]"), *other = words("satu\ndua\n\n[Chorus]\ntiga!\n[Verse 2: Ani]");
+    CHECK(lrc_equal(l, same) && !lrc_equal(l, other) && !lrc_equal(l, NULL) && !lrc_equal(NULL, NULL)); lrc_free(l); lrc_free(same); lrc_free(other);
+    l = words("satu\rdua\rtiga"); CHECK(l && l->count == 3); lrc_free(l);
+    /* Every line at the same time is no timing at all; two lines can be a coincidence. */
+    l = parse("[00:00.00]satu\n[00:00.00]dua\n[00:00.00]tiga"); CHECK(l && l->plain && l->count == 3 && !strcmp(l->lines[2].text, "tiga") && lrc_index(l, 5000) == -1); lrc_free(l);
+    l = parse("[00:01.00]satu\n[00:01.00]dua"); CHECK(l && !l->plain); lrc_free(l);
+    l = parse("[00:01.00]satu\n[00:01.00]dua\n[00:02.00]tiga"); CHECK(l && !l->plain && lrc_index(l, 1500) == 1); lrc_free(l);
+    const char *none[] = {"", "\n\n\n", "www.contoh.com", "beli kabel, kartu TF, baterai", "satu\ndua", "[ar:Band]\n[ti:Judul]\n[al:Album]\n[by:Seseorang]", "\xFF\xFE\x01", "\x01\x02\n\x03\n\x04\n\x05"};
+    for (size_t i = 0; i < ARRAY_LEN(none); ++i) CHECK(!words(none[i]), "'%s'", none[i]);
+    CHECK(!lrc_words(NULL, 5));
+    /* Another alphabet's bytes come out as rows of question marks: that is of no use. A stray one is. */
+    CHECK(!words("\xC4\xE3\xBA\xC3\xCA\xC0\xBD\xE7\n\xC4\xE3\xBA\xC3\xCA\xC0\xBD\xE7\n\xC4\xE3\xBA\xC3\xCA\xC0\xBD\xE7"));
+    l = words("caf\xE9 di sudut jalan yang basah\nmalam ini milik kita berdua saja\npulanglah pelan-pelan"); CHECK(l && l->count == 3 && strchr(l->lines[0].text, '?')); lrc_free(l);
+    /* A whole page without line ends is cut between words, and letters stay whole when there are no spaces. */
+    char page[2400]; size_t n = 0; for (int i = 0; n < 2000; ++i) n += (size_t)sprintf(page + n, "kata%d ", i);
+    l = words(page); size_t all = 0; for (int i = 0; l && i < l->count; ++i) { all += strlen(l->lines[i].text) + 1; CHECK(!strncmp(l->lines[i].text, "kata", 4) && strlen(l->lines[i].text) < 400); } CHECK(l && l->count >= 5 && all == n, "%d %zu %zu", l ? l->count : -1, all, n); lrc_free(l);
+    for (n = 0; n < 1998; n += 3) memcpy(page + n, "\xE4\xBD\xA0", 4);
+    l = words(page); all = 0; for (int i = 0; l && i < l->count; ++i) { all += strlen(l->lines[i].text); CHECK(strlen(l->lines[i].text) % 3 == 0 && !strchr(l->lines[i].text, '?')); } CHECK(l && all == n, "%zu %zu", all, n); lrc_free(l);
+    /* Random damage must never crash; the sanitizers watch. */
+    const char seed[] = "[ar:x]\r\nsatu dua\n\ntiga\xE4\xBD\xA0\r[Chorus]\nempat lima enam tujuh\n\n\ndelapan\n[by:";
+    srand(9);
+    for (int i = 0; i < 40000; ++i) {
+        size_t m = (size_t)rand() % sizeof(seed); char *b = malloc(m + 1); memcpy(b, seed, m);
+        for (int k = 0; k < 4 && m; ++k) b[(size_t)rand() % m] = (char)rand();
+        l = lrc_words(b, m); if (l && (!l->plain || l->count < 1 || !*l->lines[0].text || !*l->lines[l->count - 1].text)) abort(); lrc_free(l); free(b);
+    }
+    for (int i = 0; i < 300; ++i) { size_t m = 300 + (size_t)rand() % 9000; char *b = malloc(m); for (size_t k = 0; k < m; ++k) b[k] = (char)(rand() % (i % 3 ? 256 : 128) | (i % 5 ? 0 : 0x80)); lrc_free(lrc_words(b, m)); free(b); }
+    char *big = malloc(6000 * 3 + 1), *p = big; for (int i = 0; i < 6000; ++i) p += sprintf(p, "x\n%s", i % 2 ? "\n" : ""); l = words(big); CHECK(l && l->count > 4990 && l->count <= 5000, "%d", l ? l->count : -1); lrc_free(l); free(big);
 }
 
 static void test_text(void)
@@ -490,6 +530,55 @@ static void test_library(const char *root)
     library_free(k);
 }
 
+/* The gauge of a battery that holds this much, seen every five seconds while this flows. Returns how long that took. */
+static uint64_t flow(uint64_t t, int *percent, int to, double mah, long ua)
+{
+    double part = 0;
+    for (; *percent != to; t += 5000) {
+        cell_feed(t, *percent, ua);
+        part += labs(ua) / 1000.0 * 5 / 3600 / mah * 100;
+        if (part >= 1) {
+            part -= 1;
+            *percent += ua > 0 ? 1 : -1;
+        }
+    }
+    return t;
+}
+
+static void test_cell(void)
+{
+    int p = 6;
+    cell_start(0);
+    uint64_t t = flow(1000, &p, 18, 1450, 1366000);
+    CHECK(cell_mah() == 0 && cell_span() > 8 && cell_span() < 12); /* too little to tell anything */
+    t = flow(t, &p, 45, 1450, 1366000);
+    CHECK(abs(cell_mah() - 1450) < 40 && cell_health(cell_mah()) >= 98, "%d", cell_mah());
+    t = flow(t, &p, 20, 1015, -136000); /* the other way, and worn */
+    CHECK(abs(cell_mah() - 1015) < 30 && cell_health(cell_mah()) >= 68 && cell_health(cell_mah()) <= 72, "%d", cell_mah());
+    /* Broken off by a pause of the system, by the plug, or by a gauge that jumps: nothing is made up. */
+    int before = cell_mah();
+    t = flow(t, &p, 35, 1450, 1366000);
+    t = flow(t + 600000, &p, 50, 1450, 1366000);
+    CHECK(cell_mah() == before);
+    cell_feed(t, 50, 0); cell_feed(t + 5000, -1, 1366000); cell_feed(t + 10000, 30, 1366000);
+    CHECK(cell_mah() == before && cell_span() == 0);
+    p = 30;
+    t = flow(t + 15000, &p, 70, 200, 1366000); /* no battery of the Disc holds that little: then the gauge means something else */
+    CHECK(cell_mah() == before);
+    /* The gauge puts itself right all at once, or stands still for long: that is not what flowed. The count begins again after it. */
+    for (int kind = 0; kind < 6; ++kind) {
+        static const int jump[] = {5, 12, 2, 3, 0, 0}; int up = kind % 2 ? -1 : 1; cell_start(0); p = up > 0 ? 10 : 90; t = flow(1000, &p, p + up * 10, 1450, up * 1366000L);
+        p += up * jump[kind]; if (!jump[kind]) for (int i = 0; i < 60; ++i, t += 5000) cell_feed(t, p, up * 1366000L); /* five minutes without a step */
+        t = flow(t, &p, p + up * 12, 1450, up * 1366000L); CHECK(cell_mah() == 0, "macam %d: %d", kind, cell_mah());
+        t = flow(t, &p, p + up * 12, 1450, up * 1366000L); CHECK(abs(cell_mah() - 1450) < 60, "macam %d: %d", kind, cell_mah());
+    }
+    /* One that tells only every second percent is as good as any other. */
+    cell_start(0); for (int i = 0; i < 40 * 8; ++i) cell_feed(1000 + (uint64_t)i * 5000, 20 + i / 16 * 2, 1366000); CHECK(abs(cell_mah() - 1518) < 60, "%d", cell_mah());
+    CHECK(cell_health(1600) == 100 && cell_health(1) == 1 && cell_health(725) == 50);
+    cell_start(1300);
+    CHECK(cell_mah() == 1300 && cell_span() == 0);
+}
+
 int main(int argc, char **argv)
 {
     char root[] = "/tmp/rimakata-uji-XXXXXX";
@@ -503,12 +592,14 @@ int main(int argc, char **argv)
         return CHECK_DONE("preset");
     }
     test_lrc();
+    test_words();
     test_text();
     test_language();
     test_tags(root, argc > 1 ? argv[1] : NULL);
     test_store(root);
     test_library(root);
     test_equalizer();
+    test_cell();
     if (!*part)
         test_presets(from, to);
     test_stock(root);

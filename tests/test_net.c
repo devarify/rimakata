@@ -39,17 +39,38 @@ static lyrics_state ask1(lyrics_song s, bool online, bool again, int *lines)
     lrc_free(l);
     return r;
 }
+/* The same, for what comes without times: how many lines of words there are, 0 when they have times. */
+static lyrics_state ask_words(const char *title, bool online, bool again, int *lines, char first[40])
+{
+    lyrics_song s = make(title, "Band", "Album", 210000);
+    lrc *l = NULL;
+    lyrics_request(&s, 1, online, again);
+    lyrics_state r = wait_done(&l, 25000);
+    *lines = l && l->plain ? l->count : 0;
+    if (first) snprintf(first, 40, "%s", l ? l->lines[0].text : "");
+    lrc_free(l);
+    return r;
+}
+static const char *note_of(const char *title, const char *kind)
+{
+    static char p[600];
+    snprintf(p, sizeof(p), "data/lirik/%016llx.%s", (unsigned long long)hash_text(make(title, "", "", 0).path), kind);
+    return p;
+}
+extern atomic_bool test_clock_lost;
+static int rows(const char *name) { char *t = read_file(at(name), 1000000, NULL); int n = 0; for (char *p = t; p && *p; ++p) n += *p == '\n'; free(t); return n; }
 
 static void names(void)
 {
     const char *same[][2] = {{"Yellow", "yellow"}, {"D\xC3\xA9j\xC3\xA0 Vu", "deja vu"}, {"Song (feat. Someone)", "Song"}, {"Song - 2011 Remaster", "SONG"},
-                             {"Song - Remastered 2009", "Song"}, {"Don\xE2\x80\x99t Stop", "Dont Stop"}, {"A & B", "A and B"}, {"\xE5\xA4\x9C\xE6\x9B\xB2", "\xE5\xA4\x9C\xE6\x9B\xB2"}, {"???", "???"}, {"Artist feat. X", "Artist"}};
-    const char *other[][2] = {{"Song", "Song (Live)"}, {"Song", "Song (Acoustic)"}, {"Song", "Song 2"}, {"", ""}, {"Song", ""}, {"\xE5\xA4\x9C", "\xE6\x9B\xB2"}, {"???", "!!!"}, {"Song - Live at X", "Song"}};
+                             {"Song - Remastered 2009", "Song"}, {"Don\xE2\x80\x99t Stop", "Dont Stop"}, {"A & B", "A and B"}, {"\xE5\xA4\x9C\xE6\x9B\xB2", "\xE5\xA4\x9C\xE6\x9B\xB2"}, {"???", "???"}, {"Artist feat. X", "Artist"}, {"Ten 2 Five", "Ten2Five"}, {"Esokkan Masih Ada", "Esok Kan Masih Ada"}};
+    const char *other[][2] = {{"Song", "Song (Live)"}, {"Song", "Song (Acoustic)"}, {"Song", "Song 2"}, {"", ""}, {"Song", ""}, {"\xE5\xA4\x9C", "\xE6\x9B\xB2"}, {"???", "!!!"}, {"Song - Live at X", "Song"}, {" ", " "}, {"Song", "Songs"}, {"Song 1", "Song 11"}};
     for (size_t i = 0; i < ARRAY_LEN(same); ++i) CHECK(lyrics_same(same[i][0], same[i][1]), "%s | %s", same[i][0], same[i][1]);
     for (size_t i = 0; i < ARRAY_LEN(other); ++i) CHECK(!lyrics_same(other[i][0], other[i][1]), "%s | %s", other[i][0], other[i][1]);
 }
 static void answers(void)
 {
+    int rest;
     struct { const char *text; int status; const char *body; } t[] = {
         {"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nabXX", 200, "ab"}, {"HTTP/1.1 200 OK\r\n\r\nabc", 200, "abc"},
         {"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n3\r\nabc\r\n2;x=1\r\nde\r\n0\r\n\r\n", 200, "abcde"},
@@ -58,8 +79,13 @@ static void answers(void)
         {"HTTP/1.1 200 OK", -1, 0}, {"SSH-2.0\r\n\r\n", -1, 0}, {"HTTP/1.1 999 x\r\n\r\n", -1, 0}, {"\r\n\r\n", -1, 0}};
     for (size_t i = 0; i < ARRAY_LEN(t); ++i) {
         char *d = strdup(t[i].text), *b = NULL;
-        CHECK(http_parse(d, strlen(d), &b) == t[i].status && (!t[i].body || !strcmp(b, t[i].body)), "%zu", i);
+        CHECK(http_parse(d, strlen(d), &b, &rest) == t[i].status && (!t[i].body || !strcmp(b, t[i].body)) && rest == 0, "%zu", i);
         free(d);
+    }
+    struct { const char *value; int seconds; } waits[] = {{"30", 30}, {" 5 ", 5}, {"0", 0}, {"-4", 0}, {"99999999999999999999", 86400}, {"Wed, 21 Oct 2015 07:28:00 GMT", 0}, {"", 0}, {"abc", 0}};
+    for (size_t i = 0; i < ARRAY_LEN(waits); ++i) {
+        char d[200], *b; snprintf(d, sizeof(d), "HTTP/1.1 429 Too Many Requests\r\nretry-after:%s\r\nContent-Length: 2\r\n\r\n{}", waits[i].value);
+        CHECK(http_parse(d, strlen(d), &b, &rest) == 429 && rest == waits[i].seconds && !strcmp(b, "{}"), "'%s' %d", waits[i].value, rest);
     }
     srand(5);
     for (int i = 0; i < 30000; ++i) {
@@ -67,7 +93,7 @@ static void answers(void)
         size_t n = strlen(d);
         for (int k = 0; k < 3; ++k) { size_t p = 15 + (size_t)rand() % (n - 15); d[p] = (char)(rand() % 255 + 1); }
         d[(size_t)rand() % n] = d[0] ? d[1] : 'x';
-        http_parse(d, strlen(d), &b);
+        http_parse(d, strlen(d), &b, &rest);
         free(d);
     }
     char e[20] = "q=";
@@ -82,14 +108,15 @@ int main(int argc, char **argv)
     if (argc < 4) return 2;
     root = argv[1];
     char *ca = read_file(argv[3], 100000, NULL);
-    http_server server = {"localhost", argv[2], ca};
+    http_server server = {"localhost", argv[2], "/api", ca}, spare = {"localhost", argv[2], "/cadangan/api", ca};
     if (!true || !ca) return 2;
     store_init(at("data"));
     wifi_init("src/wifi.sh", at("disc.conf"));
     names();
-    lyrics_start(NULL, &server);
+    lyrics_start(NULL, &server, &spare);
     answers();
     int n;
+    char w[40];
     lrc *l = NULL;
 
     /* Without the Wi-Fi: every local source, in order, and never the radio. */
@@ -106,6 +133,13 @@ int main(int argc, char **argv)
     CHECK(ask1(a, false, false, &n) == LYR_READY && n == 1);
     unlink(at("musik/pilihan.lrc")); /* a chosen file that is gone falls back */
     CHECK(ask1(a, true, false, &n) == LYR_READY && n == 2 && !flag("radio"));
+    /* Words without times: those in the song or beside it come at once, but anything with times is better. */
+    if (!fake_song(at("musik/Dalam.flac"), "FAKE\nms=210000\nlyrics=kata dalam|dua|tiga\n")) exit(2);
+    CHECK(ask_words("Dalam", false, false, &n, w) == LYR_WAITING && n == 3 && !strcmp(w, "kata dalam"), "%d %s", n, w);
+    CHECK(ask_words("Dalam", true, false, &n, w) == LYR_OFFLINE && n == 3 && !flag("radio"));
+    put("musik/Dalam.lrc", "kata samping\ndua\ntiga\nempat"); CHECK(ask_words("Dalam", false, false, &n, w) == LYR_WAITING && n == 4 && !strcmp(w, "kata samping"));
+    if (!fake_song(at("musik/Dalam.flac"), "FAKE\nms=210000\nlyrics=[00:01.00]berwaktu|[00:02.00]b\n")) exit(2);
+    CHECK(ask_words("Dalam", false, false, &n, w) == LYR_READY && n == 0 && !strcmp(w, "berwaktu")); unlink(at("musik/Dalam.lrc"));
     lyrics_song b = make("Baru", "Band", "Album", 210000);
     CHECK(ask1(b, false, false, &n) == LYR_WAITING);
     CHECK(ask1(b, true, false, &n) == LYR_OFFLINE && !flag("radio"));
@@ -156,11 +190,83 @@ int main(int argc, char **argv)
     CHECK(own && !strcmp(own, "catatan pribadi"));
     free(own);
 
-    /* A slow answer for an old song never lands on a new one, and quitting is quick. */
+    /* Words without times from the internet, when there is nothing better. They are kept out of the music folder. */
+    CHECK(ask_words("Kata", true, false, &n, w) == LYR_READY && n == 6 && !strcmp(w, "[Chorus]"), "%d %s", n, w);
+    CHECK(!flag("musik/Kata.lrc") && flag(note_of("Kata", "txt")) && flag(note_of("Kata", "kosong")));
+    CHECK(ask_words("Kata", false, false, &n, w) == LYR_READY && n == 6);
+    CHECK(ask_words("Versi Lain", true, false, &n, w) == LYR_READY && n == 3 && !strcmp(w, "versi yang")); char *near_one = read_file(at(note_of("Versi Lain", "txt")), 500, NULL); CHECK(near_one && strstr(near_one, "paling")); free(near_one);
+    CHECK(ask_words("Terlalu Lain", true, false, &n, w) == LYR_NOT_FOUND && n == 0 && !*w && !flag(note_of("Terlalu Lain", "txt")));
+    CHECK(ask_words("Sunyi", true, false, &n, w) == LYR_INSTRUMENTAL && n == 0 && !*w); CHECK(ask_words("Sunyi", false, false, &n, w) == LYR_INSTRUMENTAL && !*w);
+    CHECK(ask_words("Hampir Sunyi", true, false, &n, w) == LYR_READY && n == 6);
+    CHECK(ask_words("Nol", true, false, &n, w) == LYR_READY && n == 6 && !flag("musik/Nol.lrc"));
+    CHECK(ask1(make("Dua3 Empat", "Band", "Album", 210000), true, false, &n) == LYR_READY && n == 2);
+    /* A song of more than an hour, times without words, and answers that are far too big. */
+    CHECK(ask1(make("Sangat Panjang", "Band", "Album", 5000000), true, false, &n) == LYR_READY && n == 2); CHECK(ask1(make("Panjang Tanpa Lirik", "Band", "Album", 5000000), true, false, &n) == LYR_NOT_FOUND);
+    CHECK(ask_words("Hampa", true, false, &n, w) == LYR_READY && n == 6 && !flag("musik/Hampa.lrc")); CHECK(ask1(make("Banyak", "Band", "Album", 210000), true, false, &n) == LYR_SERVER);
+    CHECK(ask1(make("Raksasa", "Band", "Album", 210000), true, false, &n) == LYR_NOT_FOUND && !flag("musik/Raksasa.lrc") && !flag(note_of("Raksasa", "txt")));
+    /* Without a clock the days can't be counted. Then it is how often the song begins that decides when to look again. */
+    test_clock_lost = true; CHECK(ask1(make("Hilang", "Band", "Album", 210000), true, false, &n) == LYR_NOT_FOUND); for (int i = 0; i < 10; ++i) CHECK(ask1(make("Hilang", "Band", "Album", 210000), false, false, &n) == LYR_NOT_FOUND, "%d", i);
+    CHECK(ask1(make("Hilang", "Band", "Album", 210000), false, false, &n) == LYR_WAITING); test_clock_lost = false;
+    /* The words in the song stay when the internet has only words too. */
+    if (!fake_song(at("musik/Kata.flac"), "FAKE\nms=210000\nlyrics=milik sendiri|dua|tiga\n")) exit(2); unlink(at(note_of("Kata", "kosong"))); unlink(at(note_of("Kata", "txt")));
+    CHECK(ask_words("Kata", true, false, &n, w) == LYR_NOT_FOUND && n == 3 && !strcmp(w, "milik sendiri") && !flag(note_of("Kata", "txt")));
+    CHECK(ask_words("Kata", false, false, &n, w) == LYR_READY && n == 3); /* not looked for again so soon */
+    /* A file chosen by hand is the last word, with times or without, until better ones are asked for. */
+    put("musik/pilihanku.lrc", "satu\ndua\ntiga\nempat"); CHECK((l = lyrics_choose(make("Lanjut", "", "", 0).path, at("musik/pilihanku.lrc"))) && l->plain && l->count == 4); lrc_free(l), l = NULL;
+    int before = rows("utama.txt"); CHECK(ask_words("Lanjut", true, false, &n, w) == LYR_READY && n == 4 && rows("utama.txt") == before);
+    CHECK(ask1(make("Lanjut", "Band", "Album", 210000), true, true, &n) == LYR_READY && n == 2 && rows("utama.txt") > before); CHECK(ask1(make("Lanjut", "Band", "Album", 210000), false, false, &n) == LYR_READY && n == 2);
+    /* A note from before 1.4.0 doesn't tell who was asked: look once more. */
+    put(note_of("Baru3", "kosong"), ""); CHECK(ask1(make("Baru3", "Band", "Album", 210000), false, false, &n) == LYR_WAITING);
+    /* A server that wants to be left alone is left alone, also when the listener insists. */
+    put("tunggu.txt", "2"); CHECK(ask1(make("Sibuk", "Band", "Album", 210000), true, false, &n) == LYR_SERVER); before = rows("utama.txt"); uint64_t t0 = now_ms();
+    unlink(at("musik/Lanjut.lrc")); unlink(at(note_of("Lanjut", "lrc"))); CHECK(ask1(make("Lanjut", "Band", "Album", 210000), true, true, &n) == LYR_SERVER && rows("utama.txt") == before && now_ms() - t0 < 1900, "%d", (int)(now_ms() - t0));
+    unlink(at("ups")); CHECK(ask1(make("Baru4", "Band", "Album", 210000), true, false, &n) == LYR_SERVER && !flag("ups")); /* nor does the radio go on for it */
+    while (now_ms() - t0 < 2300) usleep(20000);
+    CHECK(ask1(make("Lanjut", "Band", "Album", 210000), true, false, &n) == LYR_READY && n == 2);
+
+    /* The second source: nothing goes there until it is allowed. */
+    CHECK(ask1(make("Hanya Cadangan", "Band", "Album", 210000), true, false, &n) == LYR_NOT_FOUND && !flag("cadangan.txt"));
+    CHECK(ask1(make("Hanya Cadangan", "Band", "Album", 210000), false, false, &n) == LYR_NOT_FOUND);
+    lyrics_use_spare(true);
+    CHECK(ask1(make("Hanya Cadangan", "Band", "Album", 210000), false, false, &n) == LYR_WAITING); /* now it is worth looking again */
+    CHECK(ask1(make("Hanya Cadangan", "Band", "Album", 210000), true, false, &n) == LYR_READY && n == 3 && flag("musik/Hanya Cadangan.lrc"));
+    char *asked = read_file(at("cadangan.txt"), 1000, NULL); CHECK(asked && !strcmp(asked, "/cadangan/api/get Band|Hanya Cadangan|Album|210\n"), "%s", asked ? asked : "-"); free(asked);
+    unlink(at("musik/Lanjut.lrc")); before = rows("cadangan.txt"); CHECK(ask1(make("Lanjut", "Band", "Album", 210000), true, false, &n) == LYR_READY && rows("cadangan.txt") == before); /* the first one had it */
+    unlink(at(note_of("Sunyi", "kosong"))); CHECK(ask_words("Sunyi", true, false, &n, w) == LYR_INSTRUMENTAL && rows("cadangan.txt") == before);
+    /* Each source is remembered by itself: what the first one doesn't have, it isn't asked for again. Who insists gets a whole new search. */
+    lyrics_use_spare(false); before = rows("utama.txt"); CHECK(ask1(make("Berdua", "Band", "Album", 210000), true, false, &n) == LYR_NOT_FOUND && rows("utama.txt") == before + 2);
+    lyrics_use_spare(true); int second = rows("cadangan.txt"); CHECK(ask1(make("Berdua", "Band", "Album", 210000), true, false, &n) == LYR_NOT_FOUND && rows("utama.txt") == before + 2 && rows("cadangan.txt") == second + 1);
+    CHECK(ask1(make("Berdua", "Band", "Album", 210000), false, false, &n) == LYR_NOT_FOUND); CHECK(ask1(make("Berdua", "Band", "Album", 210000), true, true, &n) == LYR_NOT_FOUND && rows("utama.txt") == before + 4 && rows("cadangan.txt") == second + 2);
+    CHECK(ask_words("Kepanjangan", true, false, &n, w) == LYR_READY && n == 6 && !flag("musik/Kepanjangan.lrc")); /* times past the end: of another version, only the words are good */
+    CHECK(ask_words("Salah Lagu", true, false, &n, w) == LYR_NOT_FOUND && !*w); CHECK(ask_words("Salah Lagu", false, false, &n, w) == LYR_NOT_FOUND);
+    CHECK(ask1(make("Lima", "Band", "Album", 210000), true, false, &n) == LYR_READY && n == 2); CHECK(ask1(make("Rusak", "Band", "Album", 210000), true, false, &n) == LYR_READY && n == 2); /* the first one is in trouble */
+    CHECK(ask1(make("Aneh", "Band", "Album", 210000), true, false, &n) == LYR_SERVER); CHECK(ask1(make("Aneh", "Band", "Album", 210000), false, false, &n) == LYR_WAITING);
+    CHECK(ask1(make("Tanpa Nama", "", "Album", 210000), true, false, &n) == LYR_NOT_FOUND); CHECK(ask1(make("Tanpa Nama", "", "Album", 210000), false, false, &n) == LYR_NOT_FOUND); /* no reason to turn the radio on each time */
+    CHECK(ask1(make("Ditolak", "Band", "Album", 210000), true, false, &n) == LYR_NOT_FOUND); CHECK(ask1(make("Ditolak", "Band", "Album", 210000), false, false, &n) == LYR_WAITING); /* it hasn't answered yet */
+    before = rows("utama.txt"); unlink(at("ups")); CHECK(ask1(make("Ditolak", "Band", "Album", 210000), true, false, &n) == LYR_NOT_FOUND && rows("utama.txt") == before && !flag("ups")); /* there is nobody left to ask now */
+    unlink(at("musik/Hanya Cadangan.lrc")); before = rows("cadangan.txt"); CHECK(ask1(make("Hanya Cadangan", "Band", "Album", 210000), true, false, &n) == LYR_NOT_FOUND && rows("cadangan.txt") == before); /* left alone for an hour */
+    lyrics_use_spare(false); before = rows("cadangan.txt"); CHECK(ask1(make("Ditolak", "Band", "Album", 210000), true, true, &n) == LYR_NOT_FOUND && rows("cadangan.txt") == before);
+
+    /* Words that are there already are shown while better ones are still looked for. */
+    put("jawab.txt", "polos"); put("pelan.txt", "0.7"); lyrics_song early = make("Ragu", "Band", "Album", 210000); t0 = now_ms(); lyrics_request(&early, 1, true, true);
+    for (l = NULL; !l && now_ms() - t0 < 8000; usleep(5000)) lyrics_get(&l);
+    CHECK(l && l->plain && l->count > 10 && lyrics_get(NULL) == LYR_SEARCHING, "%d", (int)lyrics_get(NULL)); lrc_free(l), l = NULL;
+    CHECK(wait_done(&l, 8000) == LYR_READY && l && l->plain); lrc_free(l), l = NULL; unlink(at("jawab.txt")); unlink(at("pelan.txt"));
+
+    /* Looking for networks ends a search. That is then still to be done, and doesn't go on "searching" for ever. */
     lyrics_song slow = make("Lambat", "Band", "Album", 210000);
+    lyrics_request(&slow, 1, true, false); usleep(1500000); CHECK(lyrics_get(NULL) == LYR_SEARCHING); lyrics_scan();
+    for (t0 = now_ms(); lyrics_get(NULL) != LYR_WAITING && now_ms() - t0 < 2000; usleep(5000)) {}
+    CHECK(lyrics_get(NULL) == LYR_WAITING, "%d", (int)lyrics_get(NULL)); lyrics_rest();
+
+    /* A no that comes before a search has begun holds for that one too. */
+    before = rows("utama.txt"); for (int i = 0; i < 12; ++i) { char name[20]; snprintf(name, 20, "Batal %d", i); lyrics_song no = make(name, "Band", "Album", 210000); lyrics_request(&no, 1, true, false); lyrics_rest(); usleep(i % 3 ? 1000 : 60000); }
+    usleep(1500000); CHECK(rows("utama.txt") == before && !flag("radio") && lyrics_get(NULL) == LYR_WAITING, "%d permintaan, %d", rows("utama.txt") - before, (int)lyrics_get(NULL));
+
+    /* A slow answer for an old song never lands on a new one, and quitting is quick. */
     lyrics_request(&slow, 1, true, false);
     usleep(2500000);
-    uint64_t t0 = now_ms();
+    t0 = now_ms();
     CHECK(ask1(b, true, false, &n) == LYR_READY && n == 2 && now_ms() - t0 < 1500, "%d ms", (int)(now_ms() - t0));
     lyrics_request(&slow, 1, true, false);
     usleep(2500000);
@@ -169,14 +275,15 @@ int main(int argc, char **argv)
     CHECK(now_ms() - t0 < 3000 && !flag("radio"), "%d ms", (int)(now_ms() - t0));
 
     /* An unknown certificate or the wrong name gets nothing. */
-    http_server stranger = {"localhost", argv[2], NULL}, wrong = {"127.0.0.1", argv[2], ca};
+    http_server stranger = {"localhost", argv[2], "/api", NULL}, wrong = {"127.0.0.1", argv[2], "/api", ca};
+    int rest;
     atomic_bool stop = false;
     char *body;
     http_init();
-    CHECK(http_get(&stranger, "/api/get", &body, &stop) == -1 && !body);
-    CHECK(http_get(&wrong, "/api/get", &body, &stop) == -1 && !body);
-    http_server dead = {"localhost", "1", ca};
-    CHECK(http_get(&dead, "/", &body, &stop) == -1);
+    CHECK(http_get(&stranger, "/get", &body, &rest, &stop) == -1 && !body);
+    CHECK(http_get(&wrong, "/get", &body, &rest, &stop) == -1 && !body);
+    http_server dead = {"localhost", "1", "", ca};
+    CHECK(http_get(&dead, "/", &body, &rest, &stop) == -1);
     http_free();
     put("wifi.txt", "\xEF\xBB\xBFKantor 5G\r\nsandi rahasia\r\n");
     CHECK(wifi_import(at("wifi.txt")) && !wifi_import("/tidak/ada"));

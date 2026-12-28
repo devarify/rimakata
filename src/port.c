@@ -188,12 +188,19 @@ static bool full_enough(void)
 }
 
 /* What the battery's gauge tells next to how much is left in it. */
-static bool gauge(const char *name, long *value)
+void port_gauge_word(const char *name, char *out, size_t size)
 {
-    char path[300], s[24], *end;
+    char path[300];
     const char *folder = strrchr(port.battery, '/');
     snprintf(path, sizeof(path), "%.*s/%s", folder ? (int)(folder - port.battery) : 0, port.battery, name);
-    peek(path, s, sizeof(s));
+    peek(path, out, size);
+    out[strcspn(out, "\n")] = '\0';
+}
+
+bool port_gauge(const char *name, long *value)
+{
+    char s[24], *end;
+    port_gauge_word(name, s, sizeof(s));
     *value = strtol(s, &end, 10);
     return end != s;
 }
@@ -202,16 +209,16 @@ static bool gauge(const char *name, long *value)
 static bool bad_heat(void)
 {
     long warm;
-    return gauge("temp", &warm) && (warm < COLDEST || warm > (at.said == BAD_HEAT ? HOTTEST - 30 : HOTTEST));
+    return port_gauge("temp", &warm) && (warm < COLDEST || warm > (at.said == BAD_HEAT ? HOTTEST - 30 : HOTTEST));
 }
 
 /* Whether anything really flows into the battery shows here and nowhere else. */
 static void tell_gauge(const char *when)
 {
     long current = 0, volts = 0, warm = 0;
-    gauge("current_now", &current);
-    gauge("voltage_now", &volts);
-    gauge("temp", &warm);
+    port_gauge("current_now", &current);
+    port_gauge("voltage_now", &volts);
+    port_gauge("temp", &warm);
     guard_soon("port: %s: current %ld, %ld uV, temp %ld, %d %%", when, current, volts, warm, port_battery());
 }
 

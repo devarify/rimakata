@@ -37,6 +37,7 @@ static int load(const char *path, song *s)
 }
 
 static int started, playing, sought, opens;
+static char open_now[1024]; /* when the card is taken out, reading on fails, as on the Disc */
 static pthread_t owner;
 static song s;
 static long long at, end;
@@ -65,6 +66,7 @@ int AudioCodecOpen(char *path, char *mode, char *suffix, int target)
 {
     MINE; RULE(!playing && !mode && !suffix && !target);
     if (load(path, &s)) return -1;
+    snprintf(open_now, sizeof(open_now), "%s", path);
     playing = 1; at = 0; sought = 0; ++opens; if (s.wait) usleep((useconds_t)s.wait * 1000);
     end = (long long)(s.cut ? s.cut : s.ms) * s.rate / 1000;
     return 0;
@@ -83,6 +85,7 @@ int AudioCodecRead(int h, char *buffer, int size)
     MINE; RULE(h == 0 && playing && size <= 4096);
     static int hiccup;
     if (++hiccup % 37 == 0) return 0;
+    if (hiccup % 8 == 0 && access(open_now, R_OK)) return -1;
     if ((s.flaky && opens % 2) || (s.start && sought && at == 0) || at >= end) return -1;
     int one = s.channels == 1 && !s.pairs, n = size / (one ? 4 : 8), *o = (int *)buffer;
     if (n > end - at) n = (int)(end - at);

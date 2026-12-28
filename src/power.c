@@ -12,6 +12,7 @@ static enum { LIGHT_ON, LIGHT_DIM, LIGHT_OFF } light;
 static unsigned int full = 60;
 static uint64_t touched, off_since;
 static bool touch_asleep;
+static int most_s = 30, lyrics_s = 300, lock_s = 8;
 
 void power_init(void)
 {
@@ -23,6 +24,23 @@ void power_init(void)
         full = now;
     else
         disc_hw_screen_set(full);
+}
+
+void power_times(int most, int lyrics, int lock)
+{
+    most_s = most;
+    lyrics_s = lyrics;
+    lock_s = lock;
+}
+
+/* Dim first, dark later. */
+static void limits(screen_use use, uint64_t *dim, uint64_t *dark)
+{
+    int s = use == USE_LOCKED ? lock_s : use == USE_READING ? lyrics_s : use == USE_PHOTO && most_s < 300 ? 300 : use == USE_SLOW && most_s < 60 ? 60 : most_s;
+    *dark = s ? (uint64_t)s * 1000 : UINT64_MAX;
+    *dim = s ? (uint64_t)s * 2000 / 3 : 20000;
+    if (use == USE_READING && *dim > 20000)
+        *dim = 20000;
 }
 
 static void sleep_touch(void)
@@ -57,30 +75,30 @@ static void screen_off(void)
 
 int power_update(screen_use use)
 {
-    static const uint64_t limits[][2] = {{8000, 15000}, {15000, 25000}, {30000, 60000}, {20000, 300000}, {180000, 300000}, {5000, 8000}};
-    uint64_t now = now_ms(), idle = now - touched;
+    uint64_t now = now_ms(), idle = now - touched, dim, dark;
+    limits(use, &dim, &dark);
     if (light == LIGHT_OFF) {
         /* For a minute a touch still wakes the screen; after that the touch chip rests and the power key does. */
         if (!touch_asleep && now - off_since >= TOUCH_REST_MS)
             sleep_touch();
         return touch_asleep ? 60000 : (int)(TOUCH_REST_MS - (now - off_since));
     }
-    if (idle >= limits[use][1]) {
+    if (idle >= dark) {
         if (use == USE_LOCKED)
             sleep_touch(); /* before the screen, as the SDK asks */
         screen_off();
         return 1000;
     }
-    if (idle >= limits[use][0]) {
+    if (idle >= dim) {
         if (light == LIGHT_ON) {
             unsigned int low = full / 4 < 4 ? 4 : full / 4;
             if (low < full)
                 disc_hw_backlight_set(low);
             light = LIGHT_DIM;
         }
-        return (int)(limits[use][1] - idle);
+        return dark - idle > 60000 ? 60000 : (int)(dark - idle);
     }
-    return (int)(limits[use][0] - idle);
+    return (int)(dim - idle);
 }
 
 bool power_touch(void)
@@ -110,6 +128,11 @@ void power_toggle(void)
 bool power_screen_off(void)
 {
     return light == LIGHT_OFF;
+}
+
+uint64_t power_dark_since(void)
+{
+    return off_since;
 }
 
 bool power_screen_dim(void)

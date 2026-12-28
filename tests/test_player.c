@@ -176,6 +176,9 @@ static void part_tune(void)
     player_play(a, 0, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(150);
     CHECK(hw.percent_left == 6 && hw.percent_right == 0 && hw.filter == 4 && hw.dre == 1, "%d %d", hw.percent_left, hw.percent_right);
     ao_set_volume(0); rest(50); CHECK(hw.percent_left == 255 && hw.percent_right == 255);
+    /* Every point does something, and never much at once. What an older version saved is no louder now. */
+    int last = 0; for (int i = 1; i <= 100; ++i) { ao_set_volume(i); rest(1); int now = hw.percent_right; CHECK(i == 1 ? now == 131 : now < last && last - now <= 2, "%d: %d sesudah %d", i, now, last); last = now; }
+    static const unsigned char steps[] = {255, 92, 88, 84, 80, 76, 72, 54, 36, 18, 0}; for (int i = 0; i <= 100; ++i) { int then = i == 0 ? 255 : i == 100 ? 0 : i < 10 ? 92 + (10 - i) * 3 : steps[i / 10] - (steps[i / 10] - steps[i / 10 + 1]) * (i % 10) / 10, now = ao_volume_before_14(i); ao_set_volume(now); rest(1); CHECK(hw.percent_right >= then && hw.percent_right <= then + 1, "%d dulu %d, kini %d: %d", i, then, now, hw.percent_right); }
     player_pause(true); wait_state(PLAYER_PAUSED, 700);
     ao_tune(&(ao_tuning){.balance = -99, .filter = 77, .dre = -1}); hw.filter = hw.dre = -5; ao_set_volume(100);
     player_play(a, 0, false); wait_state(PLAYER_PLAYING, 1500); rest(150); CHECK(hw.percent_left == 0 && hw.percent_right == 20 && hw.filter == -5 && hw.dre == -5, "%d %d", hw.percent_right, hw.filter);
@@ -200,8 +203,14 @@ static void part_bluetooth(void)
     ao_set_far_volume(0); rest(500); *peak = 0; rest(300); CHECK(*peak == 0, "%d", *peak); ao_set_far_volume(100); rest(500); *peak = 0; rest(1200); int full = *peak; CHECK(full > 0);
     ao_set_far_volume(50); rest(500); *peak = 0; rest(1200); CHECK(*peak > full * 0.2 && *peak < full * 0.5, "%d dari %d", *peak, full); /* half as loud, not gone */
     ao_set_volume(0); rest(500); *peak = 0; rest(700); CHECK(*peak > full * 0.2); ao_set_volume(100); ao_set_far_volume(100); /* the sockets have their own */
-    player_pause(true); CHECK(wait_state(PLAYER_PAUSED, 700)); p0 = player_get().position_ms; rest(200); f0 = *far; rest(300); CHECK(*far == f0 && player_get().position_ms == p0); player_pause(false); CHECK(wait_state(PLAYER_PLAYING, 2000));
-    player_play(hires, 0, false); CHECK(wait_state(PLAYER_PLAYING, 2000)); p0 = player_get().position_ms; rest(800); CHECK(near(player_get().position_ms - p0, 800, 100), "%d", player_get().position_ms - p0);
+    player_pause(true); CHECK(wait_state(PLAYER_PAUSED, 700)); p0 = player_get().position_ms; rest(200); *peak = 0; f0 = *far; rest(300); CHECK(*peak == 0 && *far - f0 > 9000 && player_get().position_ms == p0, "%d %lld", *peak, *far - f0); player_pause(false); CHECK(wait_state(PLAYER_PLAYING, 2000)); rest(400); CHECK(*peak > 0 && near(player_get().position_ms, p0 + 200, 260), "%d %d", player_get().position_ms, p0);
+    /* Starting the headphones takes two seconds. Jumps, other songs and short pauses don't start them again. */
+    int *again = dlsym(lib, "fake_alsa_opens"), once = *again; const char *other = song("o.flac", "ms=90000");
+    for (int i = 1; i < 6; ++i) { player_seek(i * 11000); rest(260); CHECK(near(player_get().position_ms, i * 11000 + 60, 280), "%d", player_get().position_ms); }
+    player_play(other, 5000, false); CHECK(wait_state(PLAYER_PLAYING, 2000)); rest(300); CHECK(near(player_get().position_ms, 5100, 300) && player_get().duration_ms == 90000); player_pause(true); wait_state(PLAYER_PAUSED, 700); rest(900); player_seek(30000); rest(200); player_pause(false); rest(500); CHECK(near(player_get().position_ms, 30300, 300) && *again == once, "%d, dibuka %d kali", player_get().position_ms, *again - once);
+    player_pause(true); rest(3400); CHECK(!*open); player_pause(false); CHECK(wait_state(PLAYER_PLAYING, 2000) && *open); /* but not for ever: that would cost the battery */
+    player_play(a, 90000, false); CHECK(wait_state(PLAYER_PLAYING, 2000));
+    rest(200); player_play(hires, 0, false); CHECK(wait_state(PLAYER_PLAYING, 2000)); p0 = player_get().position_ms; rest(800); CHECK(near(player_get().position_ms - p0, 800, 100), "%d", player_get().position_ms - p0);
     /* A stream that ran dry goes on, without stopping the music or starting the headphones anew. */
     int *dry = dlsym(lib, "fake_alsa_ran_dry"), *prepared = dlsym(lib, "fake_alsa_prepared"), *times = dlsym(lib, "fake_alsa_opens"); int before = *times; *prepared = 0;
     for (int i = 0; i < 3; ++i) { *dry = 1; f0 = *far; rest(900); CHECK(!*dry && *prepared == i + 1 && *far - f0 > 20000 && player_get().state == PLAYER_PLAYING, "%d %d %lld", *dry, *prepared, *far - f0); }
@@ -219,6 +228,32 @@ static void part_bluetooth(void)
 static char place[10][200];
 static const char *at_place(int i, const char *name, const char *text, size_t n) { snprintf(place[i], 200, "%s/%s", dir, name); if (text && !write_file(place[i], text, n)) exit(2); return place[i]; }
 static void cards(const char *text) { at_place(0, "cards", text, strlen(text)); }
+/* Headphones need two seconds to start, so while the music rests they are given silence, and that may never run out, whatever they tell about
+ * themselves. The place in the song is that of the music, however much silence waits behind it. */
+static void part_jeda(void)
+{
+    if (!getenv("RIMAKATA_ALSA")) { printf("tanpa RIMAKATA_ALSA\n"); exit(2); }
+    ao_alsa_library = getenv("RIMAKATA_ALSA"); void *lib = dlopen(ao_alsa_library, RTLD_NOW); if (!lib) exit(2);
+    int *extra = dlsym(lib, "fake_alsa_extra_ms"), *dry = dlsym(lib, "fake_alsa_dry"), *starts = dlsym(lib, "fake_alsa_starts"), *opens = dlsym(lib, "fake_alsa_opens"), *last = dlsym(lib, "fake_alsa_last"), *peak = dlsym(lib, "fake_alsa_peak");
+    const char *a = song("a.flac", "ms=200000"), *b = song("b.flac", "ms=900"), *dxd = song("d.flac", "ms=60000\nrate=352800"); static const int holds[] = {0, 40, 90, 150, 300}; ao_set_far_volume(100);
+    for (int i = 0; i < 5; ++i) {
+        *extra = holds[i]; ao_route("AA:BB:CC:00:00:01"); player_play(a, 10000, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(700); int d = *dry, s = *starts;
+        uint64_t t = now_ms(); player_pause(true); CHECK(wait_state(PLAYER_PAUSED, 900)); int took = (int)(now_ms() - t); int32_t p = player_get().position_ms; CHECK(took < 480, "%d ms", took); CHECK(near(p, *last / 48, holds[i] > 200 ? 160 : 12), "%d ms: berhenti di %d, musik sampai %d", holds[i], p, *last / 48);
+        rest(150); *peak = 0; rest(900); CHECK(*dry == d && *starts == s && *peak == 0 && player_get().position_ms == p, "%d ms: habis %d kali", holds[i], *dry - d);
+        for (int k = 0; k < 4; ++k) { player_seek(20000 + k * 1000); rest(90 + k * 17); CHECK(player_get().position_ms == 20000 + k * 1000, "%d ms: %d, bukan %d", holds[i], player_get().position_ms, 20000 + k * 1000); }
+        player_pause(false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(800); CHECK(near(player_get().position_ms, 23000 + 800 - 150 - holds[i], 90), "%d ms: %d", holds[i], player_get().position_ms);
+        /* To and fro, faster than anybody means it. */
+        for (int k = 0; k < 6; ++k) { player_pause(!(k & 1)); rest(20 + k * 35); } rest(500); CHECK(player_get().state == PLAYER_PLAYING && *dry == d && *starts == s, "%d ms: habis %d kali", holds[i], *dry - d);
+        /* After the last song they wait for another one. */
+        player_play(b, 0, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); CHECK(wait_state(PLAYER_ENDED, 3000) && near(player_get().position_ms, 900, 25), "%d", player_get().position_ms); rest(400); player_play(a, 5000, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(300); CHECK(*dry == d && *starts == s, "%d ms: habis %d kali", holds[i], *dry - d);
+        /* A song that is opened to wait, as when the program starts: the headphones start meanwhile. */
+        ao_route(""); ao_route("AA:BB:CC:00:00:01"); s = *starts; int o = *opens; player_play(a, 10000, true); CHECK(wait_state(PLAYER_PAUSED, 1500)); rest(350); CHECK(*opens == o + 1 && *starts == s + 1 && player_get().position_ms == 10000, "%d ms: %d kali mulai, di %d", holds[i], *starts - s, player_get().position_ms); d = *dry; rest(500); CHECK(*dry == d);
+        ao_route("");
+    }
+    *extra = 0; ao_route("AA:BB:CC:00:00:01"); player_play(dxd, 0, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(500); int d = *dry; player_pause(true); CHECK(wait_state(PLAYER_PAUSED, 900)); rest(900); CHECK(*dry == d, "habis %d kali", *dry - d);
+    ao_route(""); player_stop(); dlclose(lib); player_start(NULL);
+}
+
 static void part_usb(void)
 {
     char name[60] = ""; mkdir(at_place(1, "card2", NULL, 0), 0755); at_place(1, "card2/pcm0p", "", 0); port.sound = dir;
@@ -238,6 +273,58 @@ static void part_usb(void)
     player_play(hires, 0, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(300); CHECK(player_get().out_rate == 192000); hw.usb_most_rate = 96000; player_play(a, 0, false); wait_state(PLAYER_PLAYING, 1500); player_play(hires, 0, false); CHECK(wait_state(PLAYER_BAD_AUDIO, 3000)); /* more than it can take: said, not skipped silently */
     hw.usb_most_rate = 192000; player_play(a, 0, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(300); long long local = hw.frames; hw.usb_gone = 1; cards(""); CHECK(wait_state(PLAYER_BAD_AUDIO, 4000)); rest(100); local = hw.frames; rest(300); CHECK(hw.frames == local && !hw.dac_powered);
     ao_route(""); player_play(a, 0, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(200); CHECK(hw.dac_powered && !ao_usb_bits());
+}
+
+/* A volume that is changed is heard at once, although half a second waits in the driver, and not a frame is lost or comes twice.
+ * Each sample of these songs is its own number, so what is heard tells how loud it is and where in the song.
+ * They look at what the other thread is still writing: that is meant to be, and would keep ThreadSanitizer busy for minutes. */
+#define WATCHES __attribute__((no_sanitize_thread))
+WATCHES static double heard_db(long long from, int start, long long i) { return hw.heard[i] ? 20 * log10(abs(hw.heard[i]) / (double)(start + i - from)) : -200; }
+WATCHES static int off_place(long long from, int start, long long i, int volume) { return abs(hw.heard[i] - (int)((start + i - from) * pow(10, (volume - 100) * 0.03))); }
+WATCHES static int heard_after(long long from, int start, long long since, double db, bool louder, int rate) { for (long long i = since; i < hw.frames; ++i) if (louder ? heard_db(from, start, i) >= db : heard_db(from, start, i) <= db) return (int)((i - since) * 1000 / rate); return 9999; }
+WATCHES static void part_sigap(void)
+{
+    at_place(1, "card2", NULL, 0); mkdir(place[1], 0755); at_place(1, "card2/pcm0p", "", 0); port.sound = dir; cards(" 2 [PD6 ]: USB-Audio - AKLIAM PD6\n");
+    const char *a = song("a.flac", "ms=200000"), *hires = song("h.flac", "ms=60000\nrate=192000"); hw.usb_card = 2; hw.usb_most_rate = 192000; hw.usb_most_bytes = 4; ao_route(AO_USB); ao_set_usb_volume(50);
+    long long from = hw.frames; int start = 480000; player_play(a, 10000, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(2700); long long t = hw.frames; CHECK(fabs(heard_db(from, start, t - 100) + 30) < 0.1);
+    ao_set_usb_volume(49); rest(400); int took = heard_after(from, start, t, -30.5, false, 48000); CHECK(took > 40 && took < 170, "%d ms", took); CHECK(hw.taken_back == 1 && off_place(from, start, hw.frames - 200, 49) <= 1, "%d", off_place(from, start, hw.frames - 200, 49));
+    t = hw.frames; ao_set_usb_volume(51); rest(500); took = heard_after(from, start, t, -29.5, true, 48000); CHECK(took > 40 && took < 260, "%d ms", took); CHECK(off_place(from, start, hw.frames - 200, 51) <= 1);
+    t = hw.frames; ao_set_usb_volume(0); rest(300); took = heard_after(from, start, t, -100, false, 48000); CHECK(took < 170 && hw.heard[hw.frames - 10] == 0, "%d ms", took); /* silence at once */
+    /* Louder still comes gently, however far a finger slid: 15 dB a second. */
+    ao_set_usb_volume(30); rest(1900); t = hw.frames; CHECK(fabs(heard_db(from, start, t - 100) + 42) < 0.1, "%.1f", heard_db(from, start, t - 100)); ao_set_usb_volume(80); rest(1100); CHECK(fabs(heard_db(from, start, t + 48000) + 42 - 15) < 2.6, "%.1f", heard_db(from, start, t + 48000)); rest(1500); CHECK(off_place(from, start, hw.frames - 200, 80) <= 1);
+    /* A finger that goes to and fro, key by key and in leaps. */
+    int back = hw.taken_back; unsigned seed = 7; for (int i = 0; i < 200; ++i) { ao_set_usb_volume(30 + rand_r(&seed) % 40); rest(rand_r(&seed) % 25); } ao_set_usb_volume(45); rest(1500); CHECK(hw.taken_back - back > 10 && hw.taken_back - back < 60 && !hw.underruns, "%d kali, %d kosong", hw.taken_back - back, hw.underruns); CHECK(off_place(from, start, hw.frames - 200, 45) <= 1, "%d", off_place(from, start, hw.frames - 200, 45));
+    double worst = 0; for (long long i = t; i < hw.frames; ++i) { double step = fabs(heard_db(from, start, i) - heard_db(from, start, i - 1)); if (hw.heard[i] > 2000 && step > worst) worst = step; } CHECK(worst < 0.6, "%.2f dB dari satu contoh ke berikutnya", worst); /* no click */
+    int32_t p0 = player_get().position_ms; ao_set_usb_volume(44); rest(500); ao_set_usb_volume(45); rest(500); CHECK(near(player_get().position_ms - p0, 1000, 60), "%d", player_get().position_ms - p0);
+    /* Paused, jumped and played on while it changes. */
+    ao_set_usb_volume(60); player_pause(true); CHECK(wait_state(PLAYER_PAUSED, 700)); ao_set_usb_volume(40); rest(200); player_pause(false); CHECK(wait_state(PLAYER_PLAYING, 1500)); ao_set_usb_volume(41); player_seek(50000); ao_set_usb_volume(42); rest(900); CHECK(player_get().state == PLAYER_PLAYING && near(player_get().position_ms, 50900, 120), "%d", player_get().position_ms);
+    /* Other kinds of samples, and a high rate, where half a second is a lot. */
+    for (int bytes = 3; bytes >= 2; --bytes) { hw.usb_most_bytes = bytes; player_stop(); player_start(NULL); ao_set_usb_volume(70); from = hw.frames; player_play(a, 10000, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(1200); t = hw.frames; ao_set_usb_volume(60); rest(400); took = heard_after(from, start, t, -23.5, false, 48000); CHECK(took < 170 && off_place(from, start, hw.frames - 200, 60) <= 1 << (32 - bytes * 8), "%d byte: %d ms, %d", bytes, took, off_place(from, start, hw.frames - 200, 60)); }
+    hw.usb_most_bytes = 4; player_stop(); player_start(NULL); from = hw.frames; if (hw.heard_room - from > 192000 * 3) { player_play(hires, 10000, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(1200); t = hw.frames; ao_set_usb_volume(50); rest(400); took = heard_after(from, 1920000, t, -29.5, false, 192000); CHECK(took < 170 && off_place(from, 1920000, hw.frames - 200, 50) <= 1 && !hw.underruns, "192 kHz: %d ms, %d", took, off_place(from, 1920000, hw.frames - 200, 50)); } else CHECK(0, "catatan penuh");
+    /* A driver that gives nothing back: then it takes as long as what waits, as before. */
+    hw.keeps_all = 1; player_stop(); player_start(NULL); ao_set_usb_volume(50); from = hw.frames; player_play(a, 10000, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(2700); t = hw.frames; back = hw.taken_back; ao_set_usb_volume(40); rest(900); took = heard_after(from, start, t, -35, false, 48000); CHECK(hw.taken_back == back && took > 300 && took < 700 && off_place(from, start, hw.frames - 200, 40) <= 1, "%d ms", took);
+    /* Pulled out in the middle of it. */
+    hw.keeps_all = 0; hw.usb_gone = 1; ao_set_usb_volume(41); CHECK(wait_state(PLAYER_BAD_AUDIO, 4000)); hw.usb_gone = 0;
+}
+
+/* What begins anew begins where the ear is, and nothing ticks. */
+WATCHES static void part_halus(void)
+{
+    at_place(1, "card2", NULL, 0); mkdir(place[1], 0755); at_place(1, "card2/pcm0p", "", 0); port.sound = dir; cards(" 2 [PD6 ]: USB-Audio - AKLIAM PD6\n");
+    const char *a = song("a.flac", "ms=200000"); hw.usb_card = 2; hw.usb_most_rate = 192000; hw.usb_most_bytes = 4; ao_route(AO_USB); long long from, t; int start = 480000; unsigned seed;
+    /* Turned up, and at once another song, a jump or a pause: that begins as loud as what was heard last, not as loud as what was still waiting. */
+    for (int what = 0; what < 6; ++what) {
+        static const char *const names[] = {"jeda", "lompat", "lagu lain"}; const char *b = song("b.flac", "ms=190000"); ao_set_usb_volume(10); from = hw.frames; player_play(a, 10000, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(600);
+        t = hw.frames; ao_set_usb_volume(40); rest(what < 3 ? 130 : 420); if (what % 3 == 0) { player_pause(true); CHECK(wait_state(PLAYER_PAUSED, 700)); long long cut = hw.frames; player_pause(false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(150); double jump = heard_db(from, start, cut + 40) - heard_db(from, start, cut - 1); CHECK(fabs(jump) < 0.7, "%s: %+.1f dB sekaligus", names[0], jump); continue; }
+        if (what % 3 == 1) player_seek(60000); else player_play(b, 60000, false);
+        rest(400); long long cut = 0; for (long long i = t; i < hw.frames && !cut; ++i) if (hw.heard[i - 1] > 0 && hw.heard[i] > 3L * hw.heard[i - 1]) cut = i; CHECK(cut, "%s", names[what % 3]); if (!cut) continue;
+        double jump = 20 * log10(hw.heard[cut + 40] / 2880040.0) - heard_db(from, start, cut - 1); CHECK(fabs(jump) < 0.7, "%s: %+.1f dB sekaligus", names[what % 3], jump);
+    }
+    /* Softer never ticks, wherever in the driver's ring the change begins. */
+    ao_set_usb_volume(70); from = hw.frames; player_play(a, 10000, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(1500); player_pause(true); CHECK(wait_state(PLAYER_PAUSED, 700)); player_pause(false); CHECK(wait_state(PLAYER_PLAYING, 1500)); t = hw.frames; seed = 11; for (int i = 0; i < 60; ++i) { ao_set_usb_volume(i % 2 ? 70 : 20 + rand_r(&seed) % 45); rest(62 + rand_r(&seed) % 23); }
+    double steep = 0, high = 0, last = 0; for (long long i = t; i < hw.frames; ++i) { double level = hw.heard[i] / (double)(start + i - from); if (last > 0 && high > 0 && (last - level) / high > steep) steep = (last - level) / high; high = fmax(level, high * 0.9995); last = level; } CHECK(steep > 0 && steep < 0.0075, "turun %.4f dari kerasnya dalam satu contoh", steep);
+    hw.edge = (int)(ao_buffer() / 32 + 2) * 32; ao_set_usb_volume(70); rest(3600); t = hw.frames; int back = hw.taken_back; for (int i = 0; i < 12; ++i) { ao_set_usb_volume(62 - i * 4); rest(230); } hw.edge = 0; CHECK(hw.taken_back - back >= 8, "%d", hw.taken_back - back);
+    steep = high = last = 0; for (long long i = t; i < hw.frames; ++i) { double level = hw.heard[i] / (double)(start + i - from); if (last > 0 && high > 0 && (last - level) / high > steep) steep = (last - level) / high; high = fmax(level, high * 0.9995); last = level; } CHECK(steep > 0 && steep < 0.0075, "turun %.4f dari kerasnya dalam satu contoh, di tepi", steep);
 }
 
 /* One song after the other without a break: every sample of both, and nothing in between. */
@@ -337,7 +424,8 @@ static void part_charge(void)
 int main(int argc, char **argv)
 {
     const char *part = argc > 1 ? argv[1] : "basic";
-    hw.heard_room = 48000 * 40; hw.heard = calloc((size_t)hw.heard_room, sizeof(int));
+    hw.heard_room = 48000 * 90; hw.heard = calloc((size_t)hw.heard_room, sizeof(int));
+    ao_take_back = fake_take_back;
     if (!mkdtemp(dir) || !decoder_load() || !player_start(NULL)) return 2;
     if (!strcmp(part, "basic")) part_basic();
     else if (!strcmp(part, "bad")) part_bad();
@@ -345,7 +433,10 @@ int main(int argc, char **argv)
     else if (!strcmp(part, "units")) part_units();
     else if (!strcmp(part, "tune")) part_tune();
     else if (!strcmp(part, "bluetooth")) part_bluetooth();
+    else if (!strcmp(part, "jeda")) part_jeda();
+    else if (!strcmp(part, "halus")) part_halus();
     else if (!strcmp(part, "usb")) part_usb();
+    else if (!strcmp(part, "sigap")) part_sigap();
     else if (!strcmp(part, "charge")) part_charge();
     else if (!strcmp(part, "gapless")) part_gapless();
     else if (!strcmp(part, "clocks")) part_clocks();
@@ -354,7 +445,7 @@ int main(int argc, char **argv)
     player_stop(); decoder_unload();
     CHECK(hw.dac_powered == 0);
     free(hw.heard);
-    char cmd[100]; snprintf(cmd, sizeof(cmd), "rm -rf '%s'", dir); if (system(cmd)) return 2;
+    char cmd[sizeof(dir) + 20]; snprintf(cmd, sizeof(cmd), "rm -rf '%s'", dir); if (system(cmd)) return 2;
     char name[40]; snprintf(name, sizeof(name), "pemutar %s", part);
     return CHECK_DONE(name);
 }

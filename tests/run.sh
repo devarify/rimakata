@@ -1,21 +1,29 @@
 #!/bin/bash
 # Semua pengujian, berjalan bersamaan. run.sh <folder program>
 # Dengan SHOTS=<folder> gambar tiap layar disimpan di sana, bahan untuk tools/buat_gambar.py.
-cd "$(dirname "$0")/.."; B=$1; L=$B/log; mkdir -p "$L"; rm -f "$L"/*
-job() { n=$1; shift; ( "$@" > "$L/$n" 2>&1; echo "keluar $?" >> "$L/$n" ) & }
-M=tests/contoh
+cd "$(dirname "$0")/.."; B=$1; L=$B/log; mkdir -p "$L"; rm -f "$L"/* "$B/lama" "$B/waktu-diukur"
+# Paling banyak dua bagian per inti prosesor. Kalau lebih, pemeriksaan yang mengukur waktu hanya mengukur antreannya.
+most=${MOST:-$(($(nproc) * 2))}
+job() {
+    n=$1; shift
+    while [ "$(jobs -rp | wc -l)" -ge "$most" ]; do sleep 0.1; done
+    ( t=$SECONDS; "$@" > "$L/$n" 2>&1; echo "keluar $?" >> "$L/$n"; echo "$((SECONDS - t)) s $n" >> "$B/lama" ) &
+}
 export PATH="$PWD/tests/alat:$PATH"
-job inti "$B/test_core" "$M"
-for p in baca rusak jejak; do job "gambar-$p" "$B/test_cover" tests/gambar $p; done
-for p in basic bad storm units sleep tune bluetooth usb charge gapless clocks; do job "pemutar-$p" "$B/test_player" $p; done
-job bluetooth bash tests/bt.sh
+# Yang ini mengukur waktu di awal, jadi yang lain menunggu sampai itu selesai.
+job bluetooth bash tests/bt.sh "$B/waktu-diukur"
+for i in $(seq 200); do { [ -f "$B/waktu-diukur" ] || grep -qs ^keluar "$L/bluetooth"; } && break; sleep 0.1; done
+# Yang terlama lebih dulu, dan pemutar di akhir, saat komputernya sudah lebih lega.
 job jaringan bash tests/net.sh "$B/test_net"
-for p in shots play lyrics browse disc resume card net power careful info share moment silent rim eq shareweb usb warna tidur baterai isi telinga volume cari lanjut silang tambahan nirkabel privasi kunci; do job "layar-$p" bash tests/ui.sh "$B/sim" $p 0 "$SHOTS"; done
+job inti "$B/test_core" tests/contoh
 for s in 1 2; do job "layar-acak-$s" bash tests/ui.sh "$B/sim" wild $s; done
+for p in sel privasi sumber resume silent shots power nirkabel disc share usb info layar net polos latar tidur play silang warna cari volume telinga lanjut tambahan kunci lyrics eq browse baterai rim shareweb isi card careful moment; do job "layar-$p" bash tests/ui.sh "$B/sim" $p 0 "$SHOTS"; done
+for p in rusak baca jejak; do job "gambar-$p" "$B/test_cover" tests/gambar $p; done
+for p in jeda gapless clocks bluetooth sigap halus usb sleep charge basic storm units tune bad; do job "pemutar-$p" "$B/test_player" $p; done
 wait
 bad=0
 for f in "$L"/*; do
     if [ "$(tail -n 1 "$f")" = "keluar 0" ]; then grep -h lulus "$f"; else bad=1; echo "--- $(basename "$f")"; grep -v '^PCM\|^TLS\|^DAC' "$f" | tail -n 25; fi
 done
-echo "jumlah: $(cat "$L"/* | grep -oE '[0-9]+ lulus' | awk '{s += $1} END {print s}') pemeriksaan lulus"
+echo "jumlah: $(cat "$L"/* | grep -oE '[0-9]+ lulus' | awk '{s += $1} END {print s}') pemeriksaan lulus; paling lama: $(sort -rn "$B/lama" | head -n 5 | paste -sd ,)"
 exit $bad
