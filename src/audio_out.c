@@ -216,12 +216,17 @@ void ao_route(const char *address)
     pthread_mutex_unlock(&route_lock);
 }
 
-bool ao_wireless(void)
+ao_kind ao_way(void)
 {
     pthread_mutex_lock(&route_lock);
-    bool on = route[0] && strcmp(route, AO_USB);
+    ao_kind way = !route[0] ? AO_SOCKETS : strcmp(route, AO_USB) ? AO_WIRELESS : AO_CABLE;
     pthread_mutex_unlock(&route_lock);
-    return on;
+    return way;
+}
+
+bool ao_wireless(void)
+{
+    return ao_way() == AO_WIRELESS;
 }
 
 int ao_usb_bits(void)

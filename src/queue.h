@@ -9,6 +9,15 @@ typedef enum { REPEAT_OFF, REPEAT_ALL, REPEAT_ONE } repeat_mode;
 void queue_clear(void);
 /* These songs, starting with number `start` of them. Shuffled at once when shuffle is on. */
 bool queue_set(const int *tracks, int count, int start);
+/* How a shuffled queue came to its order. */
+typedef struct {
+    unsigned int seed;
+    int first, count; /* the place of its first song without shuffle, and how many there were; 0: it isn't shuffled */
+} queue_order;
+queue_order queue_mixed(void);
+int queue_home(void); /* the place of the current song without shuffle */
+/* As queue_set, but in the same order as then, when there still are as many songs. */
+bool queue_set_again(const int *tracks, int count, int now, queue_order order);
 int queue_count(void);
 int queue_at(void);
 /* The track at a place in the queue, or -1. */

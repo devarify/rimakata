@@ -4,10 +4,10 @@ Untuk siapa pun yang melanjutkan Rimakata. Isinya: alasan di balik keputusan, ap
 
 Dokumen lain: [rancangan](rancangan.md) (aturan perilaku dan susunan kode), [panduan pasang](panduan-pasang.md) (untuk pengguna), [privasi](privasi.md) (yang dibaca, disimpan, dan dikirim), [README](../README.md) (cara membangun).
 
-**Keadaan saat ditulis (28 Desember 2026):**
+**Keadaan saat ditulis (29 Desember 2026):**
 - **1.1.0** membuat Disc memulai ulang pada pembukaan pertama. Versi ini tidak boleh dipakai.
 - **Sudah terbukti di Disc:** memasang dan membuka, memutar lagu, Wi-Fi dan lirik (1.0.1), headphone Bluetooth (1.1.3), USB Audio ke AkLIAM PD6 (sejak 1.1.4), halaman volume (1.1.7), pengisian baterai, **Isi baterai**, dan pencarian (1.2.0), lagu tanpa jeda (1.2.1), Bluetooth yang cepat, kunci layar, pengisian di Pure Music (1.3.0), pindah lagu lewat Bluetooth tanpa senyap (1.4.0), serta pembukaan dan penyalaan Bluetooth yang lebih cepat, 192 kHz dan volume yang seketika lewat USB, dan kapasitas baterai (1.5.0).
-- **1.4.0** mengubah volume menjadi per satu angka, menambah pilihan layar, latar lirik, kesehatan baterai, lirik tanpa waktu, dan sumber lirik cadangan, serta mengganti layar kunci. **1.4.1** memperbaiki pencarian lirik. **1.5.0** menambah logo saat dibuka, mempercepat pembukaan dan penyalaan Bluetooth, dan membuat tombol daya hanya menampilkan layar kunci. **1.5.1** mematikan Disc setelah timer tidur dan setelah lama tidak dipakai, dan menghapus tunggu belasan detik saat pindah lagu selagi lirik dicari. **1.6.0** menambah halaman Tentang dan pembaruan langsung dari Disc. **1.6.1** menambah jam di layar kunci, dua playlist yang terisi sendiri, dan ukuran huruf lirik, serta mengamankan penyimpanan playlist. 1.5.0 berjalan 81 menit di Disc; yang baru di 1.5.1, 1.6.0, dan 1.6.1 **belum dipastikan** di sana. Yang baru diuji dengan tiruan tercantum di [bagian 6](#6-yang-belum-diketahui-dan-langkah-berikutnya).
+- **1.4.0** mengubah volume menjadi per satu angka, menambah pilihan layar, latar lirik, kesehatan baterai, lirik tanpa waktu, dan sumber lirik cadangan, serta mengganti layar kunci. **1.4.1** memperbaiki pencarian lirik. **1.5.0** menambah logo saat dibuka, mempercepat pembukaan dan penyalaan Bluetooth, dan membuat tombol daya hanya menampilkan layar kunci. **1.5.1** mematikan Disc setelah timer tidur dan setelah lama tidak dipakai, dan menghapus tunggu belasan detik saat pindah lagu selagi lirik dicari. **1.6.0** menambah halaman Tentang dan pembaruan langsung dari Disc. **1.6.1** menambah jam di layar kunci, dua playlist yang terisi sendiri, dan ukuran huruf lirik, serta mengamankan penyimpanan playlist. **1.7.0** menambah lompatan 15 detik dan ingatan tempat untuk lagu panjang, folder, urutan acak yang diingat, crossfeed, dan DSD. 1.5.0 berjalan 81 menit di Disc; yang baru di 1.5.1, 1.6.0, 1.6.1, dan 1.7.0 **belum dipastikan** di sana. Yang baru diuji dengan tiruan tercantum di [bagian 6](#6-yang-belum-diketahui-dan-langkah-berikutnya).
 
 ## 1. Tujuan, batas, dan keputusan
 
@@ -525,6 +525,50 @@ Pengguna ingin mencoba pembaruan dari Disc, jadi perlu versi yang lebih baru dar
 | "Lyrics background" terpotong di menu lirik berbahasa Inggris. Sudah ada di 1.6.0 | Di menu itu cukup "Background" |
 | Tidak ada pengujian yang tahu kalau isi playlist diberi nama sebelum benar-benar ada di kartu | Kartu tiruannya sekarang menolak file seperti itu |
 
+### 1.7.0
+Sisa daftar ide yang disetujui pengguna: lagu panjang, folder, crossfeed yang awalnya mati, dan DSD, yang tadinya ditandai "perlu diteliti dulu". Ditambah urutan acak yang tetap sama setelah aplikasinya dibuka lagi.
+
+| Keputusan | Alasan |
+|---|---|
+| Di lagu yang lebih dari 20 menit, tombol di samping putar menjadi lompatan 15 detik | Di konser dan podcast, yang dicari biasanya bagian lain dari lagu yang sama. Pindah lagu masih ada di geseran jari dan tombol fisik, jadi tidak perlu tombol ketujuh di layar bulat |
+| Lagu panjang berlanjut hanya bila dipilih sendiri | Yang mengetuknya ingin meneruskan. Yang gilirannya datang di antrean mulai dari awal, seperti lagu lain |
+| Dari mana ia berlanjut selalu diberitahukan | Lagu yang mulai di tengah tanpa keterangan terasa rusak |
+| Folder ada di halaman Lagu, bukan petak ketujuh di beranda | Beranda sudah penuh. Yang mencari menurut folder juga menemukannya di menu lagu |
+| Folder disusun dari koleksi, bukan dari kartu | Terbuka seketika, dan hanya menampilkan folder yang memang berisi lagu |
+| Dari urutan acak hanya angka awal dan lagu pertamanya yang disimpan | Beberapa angka cukup untuk ribuan lagu |
+| Crossfeed punya tiga kekuatan, tanpa penggeser | Nilainya dari bs2b, yang sudah lama dipakai orang. Kode aslinya tidak disalin |
+| DSD dibaca sendiri, tidak lewat dekoder firmware | Belum diketahui apa yang diberikan dekoder itu untuk DSD. Kalau salah, bit DSD yang disangka PCM terdengar sebagai derau keras |
+| DSD menjadi PCM 176,4 kHz, tidak dikirim mentah | Volume, equalizer, crossfeed, dan jaga telinga bekerja pada PCM. Lewat colokan, volumenya memang diatur DAC, tetapi lewat USB dan Bluetooth tidak |
+| Kerasnya tidak dinaikkan 6 dB seperti di sebagian pemutar | Rekaman DSD boleh melewati 0 dB. Menaikkannya bisa memotong suaranya |
+| DST ditolak | Pemampatan yang rumit, dan jarang di luar cakram SACD |
+
+**Ditemukan sambil mengerjakannya:**
+
+| Temuan | Perbaikan |
+|---|---|
+| Derau DSD di atas 20 kHz masih ada di 176,4 kHz. Lewat Bluetooth, pengubah laju milik sistem melipatnya ke dalam musik | Jalur kedua langsung ke 44,1 atau 48 kHz, dengan derau itu dibuang lebih dulu |
+| DAC USB kecil yang tidak menerima 176,4 kHz menolak lagunya | Dicoba lagi lewat jalur yang sama dengan Bluetooth |
+| Di emulator, DSD64 butuh empat kali waktu equalizer 10 pita, dan kehabisan suara kalau dua puluh pengujian berjalan bersamaan | Di `tests/mips.sh` bagian itu berjalan sendiri, setelah yang lain selesai |
+
+Hasil pembacaannya dibandingkan dengan ffmpeg pada file yang sama: keras, sisi, dan arah gelombangnya sama. Beban di emulator untuk satu detik musik: DSD64 0,40 detik, DSD128 0,50, DSD256 0,63, equalizer 10 pita pada 96 kHz 0,11, dan crossfeed 0,015. Di Disc belum diukur.
+
+**Ditemukan oleh dua peninjau sebelum dirilis.** Yang satu memeriksa suaranya, yang lain layar dan simpanannya. Masing-masing membuktikan temuannya dengan program sendiri, dan tiap perbaikan dimulai dari pengujian yang gagal:
+
+| Temuan | Perbaikan |
+|---|---|
+| Lagu DSD yang sudah terbuka gagal bila DAC USB kecil dicolokkan di tengahnya. Jalur sempitnya hanya dicoba saat lagu dibuka | Lagu DSD dibuka ulang di tempat yang sama setiap kali jalan keluarnya berganti: colokan, kabel, atau Bluetooth |
+| Bunyi tik di antara lagu DSD yang menyatu, seperti di rekaman konser. Tiap file disaring seolah di sekelilingnya senyap | Ujung lagu disaring bersama awal lagu berikutnya, dan sebaliknya. Rekaman yang dipotong dua lalu disambung sama persis dengan yang utuh |
+| Crossfeed memotong puncak rekaman yang sudah ditekan sampai batasnya, sampai 9% sampelnya | Hasilnya diturunkan 1 dB |
+| Mengganti crossfeed membuat equalizer mulai dari awal, jadi bas turun sesaat | Kurva yang sama meneruskan ingatannya |
+| DST yang diberi nama `.wav` tetap sampai ke dekoder firmware | Yang dilihat isinya, bukan namanya |
+| Tombol putar besar di folder sebuah konser yang sedang berjalan melemparnya kembali ke awal, dan tempatnya hilang | Yang sudah berjalan selalu diteruskan dari tempatnya sekarang |
+| Tempat yang tersimpan terhapus bila konsernya kemudian mulai sendiri di antrean | Hanya akhir lagu, atau pengguna yang memulainya dari awal, yang menghapusnya. Mengetuk lagunya dalam semenit pertama membawanya ke tempat itu |
+| Jam di pesan berbahasa Inggris terpotong setelah satu jam: "was at 1:1…" | Kalimatnya dipendekkan |
+| "Dilanjutkan dari …" bisa muncul di layar kunci untuk lagu yang sudah lewat | Pesan itu hilang bersama lagunya |
+| Halaman folder mengurutkan semua lagu di kartu setiap kali digambar: 0,3 detik di PC untuk 20.000 lagu | Yang diurutkan hanya foldernya dan lagu yang tampil |
+| Playlist yang memuat lagu yang sama dua kali dilanjutkan dari kemunculan yang pertama | Tempatnya di daftar ikut disimpan (`ke` di `terakhir`) |
+| "DSD jadi PCM + EQ + Crossfeed + Balance" terpotong di Info lagu | Perubahan dari DSD punya baris sendiri, **Konversi** |
+
 ## 3. Yang dipelajari tentang Disc
 
 **Pasti** berarti terlihat langsung di Disc atau tertulis di SDK. **Kuat** berarti beberapa petunjuk sejalan, tetapi belum dibuktikan langsung.
@@ -638,7 +682,7 @@ bash tests/mips.sh ~/rimakata-dev/sdk dist/apps/rimakata/rimakata \
 
 | Lapisan | File | Yang diperiksa |
 |---|---|---|
-| Inti | `tests/test_core.c` | LRC, tag semua format (`tests/contoh/`) termasuk file yang dirusak acak, simpanan, koleksi, antrean, playlist, equalizer, basis data Disc |
+| Inti | `tests/test_core.c` | LRC, tag semua format (`tests/contoh/`) termasuk file yang dirusak acak, simpanan, koleksi, folder, antrean, playlist, equalizer, crossfeed, DSD, basis data Disc |
 | Pemutar | `tests/test_player.c` | Setiap sampel yang keluar: tidak hilang, tidak terulang, waktunya benar; setelan DAC; jalur Bluetooth dengan `libasound` tiruan |
 | Lirik dan jaringan | `tests/test_net.c`, `net.sh` | Pencocokan, server palsu, sertifikat, Wi-Fi, jaringan milik Disc |
 | Program lain selagi musik berjalan | `tests/test_player.c lain` | Kartu suara tiruan yang tetap sibuk selama masih dipegang program mana pun, seperti di kernel |
@@ -652,6 +696,8 @@ bash tests/mips.sh ~/rimakata-dev/sdk dist/apps/rimakata/rimakata \
 | MIPS | `tests/mips.sh` | Biner cocok dengan firmware, semua simbol ada, dan inti serta pemutar berjalan sebagai kode MIPS di qemu |
 
 Basis data Disc dibuat oleh `tests/make_stock.py`; `tests/alat/sqlite3` menggantikan perintah `sqlite3` firmware.
+
+**Hasil 1.7.0:** 15.256 pemeriksaan di PC dalam 92 bagian (jumlahnya sedikit berubah karena ketukan acak), dan 10.885 sebagai kode MIPS: inti, pemutar termasuk Bluetooth dan DSD, sampul, jejak, dan dua puluh bagian layar. Semuanya lulus. ThreadSanitizer, selain `on_crash` di bawah ini, hanya menunjuk kode uji. Paketnya identik saat dibangun ulang dari salinan bersih. Program 1.6.0 yang sudah dirilis juga mengambil versi ini dan membukanya sendiri di layar tiruan. Belum pernah dijalankan di Disc.
 
 **Hasil 1.6.1:** 12.100 pemeriksaan di PC dalam 86 bagian (jumlahnya sedikit berubah karena ketukan acak), dan 9.251 sebagai kode MIPS: inti, pemutar termasuk Bluetooth, sampul, jejak, dan dua puluh bagian layar. Semuanya lulus. ThreadSanitizer, selain `on_crash` di bawah ini, hanya menunjuk kode uji. Lipatan 8.791 baris lirik di ukuran Normal sama dengan 1.6.0. Paketnya identik saat dibangun ulang dari salinan bersih. Program 1.6.0 yang sudah dirilis juga mengambil versi ini dan membukanya sendiri di layar tiruan. Musik yang sedang diputar oleh 1.6.0 (album, suka, playlist, genre, artis) dilanjutkan oleh 1.6.1 di lagu, posisi, dan antrean yang sama; hanya urutan acak yang dibuat baru, seperti setiap kali aplikasinya dibuka.
 
@@ -684,6 +730,8 @@ Contohnya, decoder tiruan kini menghentikan program kalau dua lagu dibuka bersam
 Pelajaran kedua: skrip uji harus menghapus program lama sebelum membangun. Pernah terjadi kompilasi gagal, lalu program uji lama yang berjalan dan melaporkan "lulus".
 
 Pelajaran ketiga, dari 1.1.0: simulator di PC punya memori ribuan MB, jadi kehabisan memori tidak pernah terlihat. Sekarang `RIMAKATA_MEMORY` membuat aplikasi melihat memori sebesar Disc, dan puncaknya ikut diperiksa.
+
+Pelajaran keempat, dari 1.7.0: pengujian yang gagal sekali dari puluhan putaran tetap punya sebab. `tentang2` gagal karena `tests/net.sh` menghapus `/tmp/rimakata-wifi` selagi bagian lain menulis ke sana, dan `crossfeed` bisa berhenti mendadak karena ujinya mencabut tempat rekaman yang masih dipakai pemutar. Keduanya kesalahan di pengujian, dan baru pasti setelah kegagalannya bisa diulang dengan sengaja.
 
 ### Membaca `jejak.txt`, `jejak-restart.txt`, dan `jejak-menyala.txt`
 Setiap baris berisi detik sejak dibuka, memori yang masih tersedia, dan langkahnya. Baris terakhir `jejak-restart.txt` adalah langkah terakhir yang sempat tercatat sebelum perangkat dimulai ulang.
@@ -736,6 +784,7 @@ File ini ada di `apps/rimakata/` pada kartu TF. Rimakata menulisnya sendiri saat
 - **Lanjut otomatis dan timer tidur.** Lagu tanpa jeda sudah terbukti: 12 kali di `jejak.txt` 1.2.1 lewat AkLIAM PD6 (29 sampai 45 ms), dan sekali di 1.3.0 lewat Bluetooth (43 ms).
 - **Mematikan Disc** setelah timer tidur dan setelah lama tidak dipakai (1.5.1), termasuk apakah layarnya tetap gelap sampai mati.
 - **Pengisian baterai**: ikon 1.2.1, penundaan karena suhu, dan apakah DAC kembali terbaca setelah **Isi baterai**.
+- **Yang baru di 1.7.0:** lagu panjang, folder, urutan acak, crossfeed, dan DSD. Yang paling belum pasti: apakah prosesor Disc sanggup memutar DSD256 dan DSD512 selagi layarnya bergerak, seberapa hangat Disc karenanya, dan bagaimana DSD terdengar di sebelah lagu PCM.
 - **Yang baru di 1.6.1:** jam di layar kunci, Baru ditambahkan, Sering diputar, dan ukuran lirik. Yang paling belum pasti: waktu yang diberikan kartu exFAT untuk file baru, dan apakah zona waktunya masih terbaca.
 - **Memperbarui dari Disc** (1.6.0): tanda tangan dan penggantian file di kartu sungguhan, dan apakah firmware menganggap aplikasinya tetap berjalan setelah `execv`. Kode jaringannya sudah dicoba ke kedua alamat GitHub dengan file publik lain, termasuk satu yang 4,2 MB.
 - **Pindah lagu selagi lirik dicari** (1.5.1): harus secepat biasanya.
@@ -760,5 +809,7 @@ File ini ada di `apps/rimakata/` pada kartu TF. Rimakata menulisnya sendiri saat
 7. **Colok dan cabut pengisi daya di beranda** untuk melihat apakah petirnya muncul dan hilang seketika.
 8. **Salin sebuah album baru ke kartu,** lalu lihat apakah ia di puncak **Baru ditambahkan**, dalam urutannya sendiri.
 9. **Buka lirik lagu yang tidak ada di LRCLIB**, lalu nyalakan **Sumber cadangan** dan coba lagi. `lyrics from api.lrcmux.dev: … after … ms` di `laporan.txt` menunjukkan jawabannya.
+10. **Setelah 1.7.0 terpasang, putar sebuah file `.dsf`** lewat colokan, lalu lewat Bluetooth, selama beberapa menit dengan layar lirik terbuka. `jejak.txt` tidak boleh memuat `ran dry`, kecuali saat aliran Bluetooth baru dibuka. Mulai dengan volume rendah.
+11. **Ganti-ganti crossfeed selagi sebuah lagu berjalan**, dan dengarkan apakah ada bunyi tik.
 
 Setelah itu coba setiap butir di atas, lalu simpan laporan dari **Pengaturan → Cek perangkat**. Laporan itu memuat susunan tabel, preset equalizer yang terbaca, dan program Bluetooth yang tersedia. Setiap perbedaan dengan tiruan dijadikan aturan baru di pengujian.

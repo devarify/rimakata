@@ -65,4 +65,8 @@
 #define IC_SCHEDULE "\xEE\xA2\xB5"
 #define IC_WHATSHOT "\xEE\xA0\x8E"
 #define IC_FORMAT_SIZE "\xEE\x89\x85"
+#define IC_REPLAY_15 "\xEE\x81\x99"
+#define IC_FORWARD_15 "\xEE\x81\x96"
+#define IC_FOLDER "\xEE\x8B\x87"
+#define IC_COMPARE_ARROWS "\xEE\xA4\x95"
 #endif

@@ -21,7 +21,7 @@ typedef struct {
 } track_info;
 
 /* Reads song files directly, so the firmware decoder is left to the player alone.
- * FLAC, MP3/AAC (ID3), M4A, Ogg, Opus, WAV, AIFF and APE. False when nothing was recognised. */
+ * FLAC, MP3/AAC (ID3), M4A, Ogg, Opus, WAV, AIFF, APE and DSD. False when nothing was recognised. */
 bool tags_read(const char *path, track_info *info);
 /* Lyrics stored inside the song; caller frees. */
 char *tags_lyrics(const char *path);

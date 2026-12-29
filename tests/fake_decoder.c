@@ -36,6 +36,7 @@ static int load(const char *path, song *s)
     return s->broken ? -1 : 0;
 }
 
+int fake_decoder_asked; /* how many songs it was started for */
 static int started, playing, sought, opens;
 static char open_now[1024]; /* when the card is taken out, reading on fails, as on the Disc */
 static pthread_t owner;
@@ -43,7 +44,7 @@ static song s;
 static long long at, end;
 #define MINE RULE(started && pthread_equal(owner, pthread_self()))
 
-void wzInitAllFileHandle(void) { RULE(!started); started = 1; owner = pthread_self(); }
+void wzInitAllFileHandle(void) { ++fake_decoder_asked; RULE(!started); started = 1; owner = pthread_self(); }
 void WzCloseAllFileHandle(void) { MINE; RULE(!playing); started = 0; }
 
 int GetAudioMediaInfoSimple(char *p, struct MediaInfo **m) { (void)p; *m = calloc(1, sizeof(**m)); return 1; }

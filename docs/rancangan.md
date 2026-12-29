@@ -1,9 +1,9 @@
 # Rimakata: rancangan
 
-Pemutar musik lengkap dengan lirik berjalan untuk Snowsky Disc (dual CS43131), dipasang dari kartu TF. Dokumen ini menjelaskan versi 1.6.1. Alasan dan riwayatnya ada di [catatan pengembangan](catatan-pengembangan.md).
+Pemutar musik lengkap dengan lirik berjalan untuk Snowsky Disc (dual CS43131), dipasang dari kartu TF. Dokumen ini menjelaskan versi 1.7.0. Alasan dan riwayatnya ada di [catatan pengembangan](catatan-pengembangan.md).
 
 **Tujuan:** dari "ingin dengar" ke "sudah terputar" secepat mungkin, dengan lirik yang pas.
-**Bukan tujuan:** streaming dan mengubah setelan Disc. DSD belum didukung.
+**Bukan tujuan:** streaming dan mengubah setelan Disc.
 **Batas:** firmware tidak diubah. Saat aplikasi dibuka, firmware menghentikan player bawaan, dan memulihkannya saat aplikasi ditutup. Karena itu menerima Bluetooth, AirPlay, dan USB DAC tidak mungkin dari dalam aplikasi.
 
 ## Pendekatan
@@ -11,7 +11,7 @@ Pemutar musik lengkap dengan lirik berjalan untuk Snowsky Disc (dual CS43131), d
 |---|---|
 | **C + LVGL dari SDK (dipilih)** | Ringan, gaya sama dengan contoh resmi, memakai decoder firmware |
 | Mengendalikan player bawaan | Ditolak: belum ada antarmukanya, perlu mengubah firmware |
-| Decoder sendiri | Ditolak: menggandakan yang sudah ada di firmware |
+| Decoder sendiri | Ditolak: menggandakan yang sudah ada di firmware. Satu pengecualian: DSD, lihat [DSD](#dsd) |
 
 ## Layar
 | Layar | Isi |
@@ -20,16 +20,18 @@ Pemutar musik lengkap dengan lirik berjalan untuk Snowsky Disc (dual CS43131), d
 | Beranda | Enam petak: Disukai, Playlist, Album, Artis, Genre, Lagu. Pencarian, pengaturan, dan status baterai di atas. |
 | Cari | Papan ketik. Jumlah lagu yang cocok terlihat sejak huruf pertama. Kembali dari hasilnya membawa ke ketikan semula. |
 | Daftar | Album, artis, genre, dan playlist. Album, artis, dan semua lagu bisa digulir cepat per huruf di tepi kanan bila isinya lebih dari 24. Halaman playlist dimulai dengan dua daftar yang terisi sendiri: Baru ditambahkan dan Sering diputar. |
-| Isi daftar | Sampul, tombol putar dan acak, lalu lagunya. Titik tiga atau tekan lama membuka menu lagu. |
-| Putar | Sampul memenuhi layar, judul, garis waktu, putar/jeda, sebelumnya, berikutnya, acak, ulangi, suka, menu, lirik, antrean. Baris status di puncak: baterai, dan timer tidur bila terpasang. |
+| Isi daftar | Sampul, tombol putar dan acak, lalu lagunya. Titik tiga atau tekan lama membuka menu lagu. Halaman Lagu punya satu tombol lagi: folder. |
+| Folder | Folder di dalamnya menurut abjad, lalu lagu yang ada langsung di sana. Folder yang memuat lagu yang sedang diputar diberi warna. |
+| Putar | Sampul memenuhi layar, judul, garis waktu, putar/jeda, sebelumnya, berikutnya, acak, ulangi, suka, menu, lirik, antrean. Baris status di puncak: baterai, dan timer tidur bila terpasang. Untuk lagu yang lebih dari 20 menit, tombol sebelumnya dan berikutnya diganti mundur dan maju 15 detik. |
 | Lirik | Baris yang dinyanyikan berwarna putih dan berada di tengah. Ketuk sebuah baris untuk pindah ke sana. Lirik tanpa waktu tampil putih semuanya, digeser sendiri, dan tempatnya diingat selama lagunya sama; ikon pengatur diganti ikon untuk mencari lagi. |
 | Antrean | Urutan lagu berikutnya. "Lalu lagu sejenis" di bawah judulnya berarti Lanjut otomatis menyala. |
 | Info lagu | Judulnya resolusi (FLAC 24/96), lalu bitrate, sample rate, bit depth, kanal, kompresi, durasi, ukuran, keluaran, dan apa yang diubah pada suara |
 | Bagikan | Satu menu, tiga kartu tanpa tombol untuk difoto: album, info lagu, dan lirik. Geser ke samping untuk berpindah; dari layar lirik, kartu lirik tampil dulu. Kartu lirik mencari liriknya sendiri bila belum ada. Bila dibuka untuk lagu yang sedang diputar, kartunya ikut berganti dengan lagu; kartu lagu lain tetap. Layar terang 3 menit; ketuk untuk kembali. |
 | Timer tidur | 15, 30, 45, 60, 90 menit, atau akhir lagu. Di bawah judulnya tertulis bahwa sesudahnya Disc mati |
+| Crossfeed | Mati, Ringan, Sedang, Kuat |
 | Volume | Angka besar, penggeser, serta − dan + yang bisa ditahan |
 | Layar kunci | Sampul sebagai piringan, dengan jam di kirinya dan menit di kanannya. Cincin tipis di tepi piringan menunjukkan jalannya lagu, dan warna sampul yang diburamkan memenuhi latar. Di bawahnya judul, artis, dan gembok dengan "Geser ke atas". |
-| Pengaturan | Bluetooth, USB Audio, isi baterai (hanya di mode USB Audio tanpa DAC), equalizer, Wi-Fi, Setelan dari Disc, jaga telinga, lanjut otomatis, layar, baterai, bahasa, lirik & internet, cek perangkat, tentang Rimakata, keluar |
+| Pengaturan | Bluetooth, USB Audio, isi baterai (hanya di mode USB Audio tanpa DAC), equalizer, crossfeed, Wi-Fi, Setelan dari Disc, jaga telinga, lanjut otomatis, layar, baterai, bahasa, lirik & internet, cek perangkat, tentang Rimakata, keluar |
 | Pengaturan → Layar | Waktu layar mati, waktu untuk lirik, kunci layar beserta lama tampil dan kapan mulai mengunci, latar lirik, ukuran lirik, warna menu |
 | Pengaturan → Lirik & internet | Lirik online, sumber cadangan, dan Wi-Fi milik Disc. Di bawah tiap pilihan tertulis akibatnya. Menyalakan sumber cadangan meminta persetujuan; mematikannya tidak. |
 | Latar lirik | Sebelas pilihan melingkar, dengan contoh di tengah. Juga ada di menu `•••` layar lirik. |
@@ -48,7 +50,7 @@ Bilah kecil di bawah layar koleksi menunjukkan lagu yang sedang diputar. Baris d
 | Geser bawah | Kembali | Menggulir; kembali bila belum ada lirik | Menggulir |
 
 - **Geser ke kanan dari tepi kiri** (56 piksel dari tepi bulat): kembali di semua layar, seperti player bawaan. Papan ketik dikecualikan supaya ketikan yang tergeser tidak menutupnya. Panah di atas tetap ada.
-- **"Sebelumnya"** pada tombol layar: setelah 3 detik, lagu kembali ke awal dulu. Lagu pertama selalu kembali ke awalnya sendiri, kecuali Ulangi semua menyala.
+- **"Sebelumnya"** pada tombol layar: setelah 3 detik, lagu kembali ke awal dulu. Lagu pertama selalu kembali ke awalnya sendiri, kecuali Ulangi semua menyala. Pada lagu panjang tombolnya melompat 15 detik; geseran jari dan tombol fisik tetap mengganti lagu.
 - **Garis waktu:** menarik jari jauh dari garis membatalkannya. Usapan naik atau turun yang dimulai di garis tetap dianggap usapan, begitu juga usapan cepat ke samping (kurang dari 250 ms).
 - **Layar redup:** sentuhan pertama menerangkan layar. Tombol tetap bekerja, tetapi garis waktu dan baris lirik tidak, supaya lagu tidak meloncat hanya karena layarnya ingin dilihat.
 - **Tombol volume:** sekali, dua kali, dan tahan mengikuti pilihan di Settings Disc. Sekali mengubah volume satu angka. Dua tekanan cepat datang sebagai satu kejadian dari driver, jadi dihitung dua angka supaya tidak ada yang hilang. Selama ditahan, satu angka tiap ulangan, dan dua angka setelah sepuluh ulangan. Bila dipakai mengganti lagu, Vol+ = sebelumnya dan Vol− = berikutnya.
@@ -73,6 +75,10 @@ Koleksi memakai dasar hitam, huruf putih, dan satu aksen pilihan pengguna: Koral
 - **Buka/tutup:** lagu, posisi, layar, dan perangkat Bluetooth terakhir dipulihkan. Antrean disusun ulang dari sumbernya. Data rusak diabaikan.
 - **Suara:** setiap berhenti atau pindah posisi, PCM ditutup dan disiapkan dari awal. PCM yang sudah dihentikan tidak boleh dipakai lagi. Bluetooth adalah pengecualian: headphone butuh hampir 2 detik untuk memulai aliran baru, jadi alirannya dibiarkan terbuka saat pindah lagu atau posisi, dan diisi senyap sampai 20 detik setelah jeda. Yang dijaga isi penyangga di sisi Disc, bukan tundaan yang dilaporkan headphone, supaya aliran tidak kehabisan data. Senyap itu tidak ikut dihitung dalam posisi lagu.
 - **Tanpa jeda:** antarmuka memberi tahu pemutar lagu berikutnya. Begitu lagu habis dibaca, suaranya masih menunggu di penyangga (500 ms; lewat Bluetooth 200 ms; lewat USB pada sample rate tinggi 80 sampai 200 ms); pada saat itu decoder ditutup dan dibuka untuk lagu berikutnya. PCM tidak pernah berhenti. Judul dan lirik baru berganti saat lagu barunya benar-benar terdengar. Bila sample rate berbeda atau filenya gagal dibuka, lagu selesai seperti biasa.
+- **Lagu panjang** (`LONG_MS`, 20 menit): tempatnya ditulis ke `tempat` saat lagunya ditinggalkan, untuk paling banyak 100 lagu, dan hanya bila letaknya antara semenit pertama dan semenit terakhir. Lagu itu berlanjut dari sana bila pengguna yang memilihnya; bila gilirannya datang sendiri di antrean, ia mulai dari awal. Dari mana ia berlanjut selalu diberitahukan. Lagu yang mulai sendiri tidak menghapus tempat yang lama dalam semenit pertamanya, dan mengetuknya saat itu membawanya ke sana. Geseran mundur di lagu pertama antrean mengulangnya dari awal, dan memberi tahu tempat yang tadi supaya bisa kembali.
+- **Folder** (`src/folders.c`): disusun dari daftar koleksi, jadi kartunya tidak dibaca lagi. Puncaknya adalah folder terdalam yang memuat semua lagu. Tombol besar memutar semua yang ada di bawahnya; mengetuk sebuah lagu memutar lagu-lagu yang ada langsung di folder itu.
+- **Urutan acak** disimpan sebagai angka awalnya dan lagu pertamanya (`urutan` di `terakhir`), bukan sebagai daftar. Dibuka lagi, urutannya dihitung ulang sama persis, selama jumlah lagu di sumbernya masih sama; kalau tidak, dibuat yang baru. Tempat lagunya di daftar juga disimpan (`ke`), karena sebuah lagu bisa ada dua kali di sana.
+- **Crossfeed** (`eq_cross` di `src/eq.c`): sisi yang lain ditambahkan setelah disaring sampai 650 atau 700 Hz, 9,5 dB, 6 dB, atau 4,5 dB lebih pelan, dan sisi sendiri dinaikkan di atas batas itu supaya warnanya tetap. Penyaringnya mengikuti gagasan bs2b milik Boris Mikhaylov, dengan kode sendiri. Penyaringnya sekaligus memberi tundaan kecil seperti jarak kedua telinga. Suaranya diturunkan 1 dB, supaya rekaman yang sudah ditekan sampai batasnya tidak terpotong. Mengganti kekuatannya memudar dalam 1.024 frame, bersama equalizer. Selama mati, tidak ada satu bit pun yang berubah.
 - **Lanjut otomatis:** 20 detik sebelum lagu terakhir habis, sampai 20 lagu ditambahkan ke antrean: paling banyak 10 dari artis yang sama, sisanya dari genre yang sama, atau sembarang bila keduanya tidak ada. Lagu yang sudah ada di antrean tidak diulang. Tidak berlaku saat Ulangi aktif atau timer "akhir lagu ini" terpasang.
 - **Pencarian** (`src/search.c`): semua kata harus ada di judul, artis, atau album. Awal kata didahulukan, lalu judul sebelum artis sebelum album. Aksen, tanda baca, dan spasi diabaikan.
 - **Baru ditambahkan** (`library_newest`): 100 lagu menurut waktu filenya ditulis ke kartu. Lagu satu album yang datangnya berjarak paling lama satu jam dianggap datang bersama, dan tetap dalam urutan albumnya. Sebagian komputer menyalin juga tanggal lama filenya; karena itu lagu yang belum ada pada pembacaan sebelumnya dianggap lebih baru daripada semua yang sudah ada. Aturan itu hanya dipakai bila paling sedikit separuh lagu yang dikenal masih ada; kalau tidak, itu kartu lain, dan yang berlaku adalah tanggal di kartunya. File yang sama di folder lain, dengan nama, ukuran, dan waktu ubah yang sama, adalah lagu yang dipindah: waktunya dibawa, tag-nya dibaca lagi. Huruf besar dan kecil tidak dibedakan, sama seperti di kartunya. Waktunya disimpan di kolom paling belakang daftar koleksi, supaya 1.6.0 tetap bisa membaca daftar itu. Kalau kartunya dilepas di tengah pembacaan, hasilnya dibuang.
@@ -138,11 +144,20 @@ Dipelajari dari uji di Disc dan catatan [Disc Albums](https://github.com/pipe-co
 - `AudioCodecSeek` memakai milidetik.
 - Kalau sebuah lagu gagal, dicoba sekali lagi dari awal, lalu sebabnya ditulis ke `laporan.txt`.
 
+## DSD
+Dekoder firmware tidak dipakai untuk DSD: belum diketahui apa yang diberikannya, dan bit DSD yang disangka PCM adalah derau sekeras-kerasnya. Karena itu `.dsf` dan `.dff` tidak pernah sampai ke sana, juga kalau isinya ditolak.
+- **Isi file dikenali dari isinya**, bukan dari namanya: `.dsf` dan `.dff`, DSD64 sampai DSD512, keluarga 44,1 dan 48 kHz. Dari file dengan lebih dari dua kanal, dua yang pertama yang diputar. DST ditolak.
+- **Dua penyaring FIR:** dari 1 bit ke 352,8 kHz dengan tabel per delapan bit, lalu ke 176,4 kHz 32 bit. Rata dalam 0,02 dB sampai 22 kHz, separuh kerasnya di 47 kHz, dan yang terlipat kembali di bawah −114 dB.
+- **Jalur sempit** 44,1 atau 48 kHz, rata sampai 19,5 kHz, untuk Bluetooth dan DAC yang menolak 176,4 kHz. Derau DSD di atas 20 kHz dibuang di sini, supaya pengubah laju milik sistem tidak melipatnya ke dalam musik. Bila keluarannya diganti di tengah lagu (colokan, kabel, atau Bluetooth), lagunya dibuka ulang di tempat yang sama begitu posisinya disiapkan lagi.
+- **Kerasnya apa adanya:** 0 dB DSD menjadi −6 dB PCM. Tidak ada kenaikan yang disembunyikan.
+- **Lagu yang menyatu:** ujung lagu disaring bersama awal lagu berikutnya (`dsd_follow`), jadi rekaman yang dipotong di tengah musik tersambung tanpa bekas. Pemutar memberitahukannya pada detik terakhir.
+- **Lompatan tepat** sampai ke sampelnya, karena letak tiap bit bisa dihitung.
+
 ## Susunan kode
 | Bagian | File di `src/` |
 |---|---|
-| Suara | `player` utas pemutar, `decoder` pembungkus libfiio_decoder, `eq` equalizer, `audio_out` DAC, PCM, jalur Bluetooth, dan DAC USB |
-| Koleksi | `tags` pembaca tag, `library` lagu dan pengelompokan, `lists` disukai dan playlist, `plays` hitungan lagu yang didengar, `queue` antrean, `search` pencarian, `cover` sampul dan warna, `jpeg` pembaca JPEG hemat memori |
+| Suara | `player` utas pemutar, `decoder` pembungkus libfiio_decoder, `dsd` pembaca DSD, `eq` equalizer dan crossfeed, `audio_out` DAC, PCM, jalur Bluetooth, dan DAC USB |
+| Koleksi | `tags` pembaca tag, `library` lagu dan pengelompokan, `lists` disukai dan playlist, `plays` hitungan lagu yang didengar, `queue` antrean, `folders` folder, `search` pencarian, `cover` sampul dan warna, `jpeg` pembaca JPEG hemat memori |
 | Lirik | `lrc` pembaca, `lyrics` pencarian, `http` dan `roots` HTTPS |
 | Disc | `stock` setelan dan data player bawaan, `wifi` + `wifi.sh`, `bt` + `bt.sh`, `port` USB-C, pengisian, dan baterai, `cell` kapasitas baterai, `power` layar dan sentuhan |
 | Tampilan | `ui` semua layar, `splash` logo pembuka, `roll` daftar panjang, `draw` huruf dan bentuk, `icons.h`, `text` terjemahan |

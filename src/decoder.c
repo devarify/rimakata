@@ -8,6 +8,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "dsd.h"
 #include "tags.h"
 #include "util.h"
 
@@ -68,6 +69,7 @@ void decoder_unload(void)
 
 void decoder_close(void)
 {
+    dsd_close();
     if (now.handle >= 0)
         api.close(now.handle);
     if (now.started)
@@ -162,15 +164,32 @@ static bool try_open(const char *path, decoder_info *out)
     return false;
 }
 
-bool decoder_open(const char *path, decoder_info *info)
+bool decoder_open(const char *path, bool narrow, decoder_info *info)
 {
     if (!api.library || !file_exists(path))
         return false;
+    decoder_close();
+    dsd_sound s;
+    if (dsd_open(path, narrow, &s)) {
+        *info = (decoder_info){.rate = s.rate, .channels = s.channels, .duration_ms = s.duration_ms, .remade = true};
+        return true;
+    }
+    if (has_ext(path, "dsf") || has_ext(path, "dff") || dsd_named(path)) { /* the firmware might play the bits as they are, and that is loud noise */
+        note("song failed: %s | no DSD that can be played", path_name(path));
+        return false;
+    }
     return try_open(path, info) || try_open(path, info);
+}
+
+void decoder_follow(const char *path)
+{
+    dsd_follow(path);
 }
 
 int decoder_read(int32_t *frames, int count)
 {
+    if (dsd_is_open())
+        return dsd_read(frames, count);
     int done = 0;
     while (now.handle >= 0 && done < count) {
         if (now.at == now.have) {
@@ -193,6 +212,7 @@ int decoder_read(int32_t *frames, int count)
 /* Milliseconds: with seconds the decoder starts over (seen on real devices by the Disc Albums project). */
 void decoder_seek(int32_t position_ms)
 {
+    dsd_seek(position_ms);
     now.have = now.at = 0;
     if (now.handle >= 0)
         api.seek(now.handle, position_ms);

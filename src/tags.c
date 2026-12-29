@@ -6,6 +6,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include "dsd.h"
 #include "util.h"
 
 #define MAX_TEXT (1 << 20) /* the largest text field worth reading: lyrics */
@@ -821,6 +822,24 @@ static void monkey(job *j, int64_t from)
     describe(j, "APE", (int)le(h + 16, 2), true, j->size - from);
 }
 
+static bool dsd(job *j)
+{
+    dsd_format d;
+    if (!dsd_look(j->f, j->size, &d))
+        return false;
+    char name[12];
+    snprintf(name, sizeof(name), d.packed ? "DST" : "DSD%d", d.rate / (d.rate % 44100 ? 48000 : 44100));
+    j->info->rate = d.rate;
+    j->info->channels = d.channels;
+    j->info->duration_ms = dsd_ms(&d);
+    describe(j, name, 1, true, 0);
+    j->info->kbit = d.packed ? 0 : (int)(((int64_t)d.rate * d.channels + 500) / 1000);
+    j->known = true;
+    if (d.tag && go(j, d.tag))
+        id3(j);
+    return true;
+}
+
 static bool look(job *j)
 {
     uint8_t h[12] = {0};
@@ -843,6 +862,8 @@ static bool look(job *j)
             describe(j, j->info->lossless ? "ALAC" : "AAC", j->info->bits, j->info->lossless, j->sound);
         return j->known;
     }
+    if (!memcmp(h, "DSD ", 4) || !memcmp(h, "FRM8", 4))
+        return dsd(j);
     if (!memcmp(h, "RIFF", 4) && !memcmp(h + 8, "WAVE", 4))
         return chunks(j, true);
     if (!memcmp(h, "FORM", 4) && !memcmp(h + 8, "AIF", 3))
@@ -866,7 +887,7 @@ static bool open_job(job *j, const char *path)
     bool ok = fseeko(j->f, 0, SEEK_END) == 0 && (j->size = (int64_t)ftello(j->f)) > 0 && look(j);
     fclose(j->f);
     j->info->bytes = j->size > 0 ? j->size : 0;
-    if (j->info->rate < 0 || j->info->rate > 768000)
+    if (j->info->rate < 0 || j->info->rate > (j->info->bits == 1 ? 45158400 : 768000))
         j->info->rate = 0;
     return ok;
 }

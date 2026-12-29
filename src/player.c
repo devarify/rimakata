@@ -46,6 +46,9 @@ static int32_t seen_limit_ms;
 /* Owned by the player thread. */
 static struct {
     bool open;
+    bool remade, narrow;  /* a DSD song: whether it was opened with the lower rate */
+    ao_kind way;          /* and for which way out */
+    char follows[1024];   /* the song it was told comes next */
     unsigned int rate, out_rate, step; /* step: whole-number upsampling for unusual rates */
     int64_t base, written;             /* frames at out_rate */
     float gain;
@@ -174,6 +177,7 @@ static void use_info(const decoder_info *info)
     /* Never push a loud song into clipping. */
     if (song.gain > 1 && song.gain * (info->peak > 0 ? info->peak : 1) > 1)
         song.gain = info->peak > 0 && info->peak < 1 ? 1 / info->peak : 1;
+    song.follows[0] = '\0';
     song.fresh.duration_ms = info->duration_ms;
     song.fresh.raised = (int)song.step;
     song.fresh.gain_db = song.gain == 1 ? 0 : 20 * log10f(song.gain);
@@ -198,13 +202,18 @@ static bool go_on(char *path, size_t size)
     uint64_t from = now_ms();
     decoder_close();
     song.open = false;
-    if (!decoder_open(next, &info))
+    ao_kind way = song.remade ? song.way : ao_way();
+    bool narrow = song.remade ? song.narrow : way == AO_WIRELESS;
+    if (!decoder_open(next, narrow, &info))
         return false;
     if (output_rate((unsigned int)info.rate) != song.out_rate) {
         decoder_close();
         return false;
     }
     song.open = true;
+    song.remade = info.remade;
+    song.narrow = narrow;
+    song.way = way;
     use_info(&info);
     song.fresh.song = hash_text(next);
     song.old_ms = (int32_t)((song.base + song.written) * 1000 / song.out_rate);
@@ -222,13 +231,16 @@ static bool go_on(char *path, size_t size)
     return true;
 }
 
-static player_state open_song(const char *path, int32_t position_ms)
+static player_state open_as(const char *path, int32_t position_ms, ao_kind way, bool narrow)
 {
     close_song();
     decoder_info info;
-    if (!decoder_open(path, &info))
+    if (!decoder_open(path, narrow, &info))
         return PLAYER_BAD_FILE;
     song.open = true;
+    song.remade = info.remade;
+    song.narrow = narrow;
+    song.way = way;
     unsigned int out = output_rate((unsigned int)info.rate);
     if (!out) {
         note("song failed: %s | no output for %d Hz", path_name(path), info.rate);
@@ -251,6 +263,15 @@ static player_state open_song(const char *path, int32_t position_ms)
         return PLAYER_BAD_AUDIO;
     go_to(position_ms, true);
     return PLAYER_PLAYING;
+}
+
+static player_state open_song(const char *path, int32_t position_ms)
+{
+    ao_kind way = ao_way();
+    player_state state = open_as(path, position_ms, way, way == AO_WIRELESS);
+    if (state == PLAYER_BAD_AUDIO && song.remade && !song.narrow) /* a small DAC may not take 176.4 kHz, but all take 44.1 */
+        state = open_as(path, position_ms, way, true);
+    return state;
 }
 
 static bool send(const int32_t *frames, unsigned int count)
@@ -300,6 +321,21 @@ static int32_t place(void)
     return song.out_rate ? (int32_t)((song.base + song.written) * 1000 / song.out_rate) : 0;
 }
 
+/* The end of a DSD song and the beginning of the next are made of each other's bits, where one runs on into the other. */
+static void tell_next(void)
+{
+    if (!song.remade || song.done || song.fresh.duration_ms - place() > 1000)
+        return;
+    char next[sizeof(next_path)];
+    pthread_mutex_lock(&lock);
+    snprintf(next, sizeof(next), "%s", next_path);
+    pthread_mutex_unlock(&lock);
+    if (strcmp(next, song.follows)) {
+        snprintf(song.follows, sizeof(song.follows), "%s", next);
+        decoder_follow(next);
+    }
+}
+
 /* A block takes a moment to read. When it takes long, what is still waiting to be played runs out. */
 #define SLOW_MS 250
 static void *run(void *unused)
@@ -342,7 +378,8 @@ static void *run(void *unused)
             snprintf(path, sizeof(path), "%s", ask.path);
         if (set || play)
             paused = ask.paused;
-        if (seek && !play && (song.crossing || !song.open) && (state == PLAYER_PLAYING || state == PLAYER_PAUSED || state == PLAYER_ENDED)) {
+        bool other_way = song.remade && song.way != ao_way(); /* it may need another rate there */
+        if (seek && !play && (song.crossing || !song.open || other_way) && (state == PLAYER_PLAYING || state == PLAYER_PAUSED || state == PLAYER_ENDED)) {
             /* The jump is meant for the song that is heard, and the decoder has left that already. */
             if (song.crossing) {
                 if (!next_told)
@@ -373,7 +410,7 @@ static void *run(void *unused)
             ao_stop();
             decoder_info again;
             bool ended = state == PLAYER_ENDED;
-            if (ended && !decoder_open(path, &again)) /* what is left after the end can't be trusted to jump */
+            if (ended && !decoder_open(path, song.narrow, &again)) /* what is left after the end can't be trusted to jump */
                 state = PLAYER_BAD_FILE;
             else {
                 guard_soon("player: jumps from %d to %d ms", place(), position);
@@ -410,6 +447,7 @@ static void *run(void *unused)
         }
 
         uint64_t asked = now_ms();
+        tell_next();
         int n = song.done ? -1 : next_block(block), took = (int)(now_ms() - asked);
         if (took >= SLOW_MS || (n > 0 && empty * 5 >= SLOW_MS))
             guard_soon("player: waited %d ms for the song at %d ms", took + empty * 5, place());

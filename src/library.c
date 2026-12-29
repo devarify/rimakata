@@ -18,7 +18,7 @@
 #define INDEX_HEADER "rimakata-index 4\n" /* up to 1.6.0 a row ends before the date the song came, and those versions leave out what is behind their end */
 #define ONE_VISIT 3600 /* seconds: songs of an album came together when no more than this lies between one and the next */
 
-static const char *const audio_ext[] = {"flac", "mp3", "wav", "m4a", "aac", "ogg", "opus", "ape", "wma", "aif", "aiff"};
+static const char *const audio_ext[] = {"flac", "mp3", "wav", "m4a", "aac", "ogg", "opus", "ape", "wma", "aif", "aiff", "dsf", "dff"};
 
 bool library_is_audio(const char *name)
 {

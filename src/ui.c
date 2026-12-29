@@ -22,6 +22,7 @@
 #include "disc_hw.h"
 #include "draw.h"
 #include "eq.h"
+#include "folders.h"
 #include "guard.h"
 #include "library.h"
 #include "lists.h"
@@ -44,12 +45,12 @@
 #include "util.h"
 
 typedef enum { S_HOME, S_ALBUMS, S_ARTISTS, S_GENRES, S_LISTS, S_TRACKS, S_PLAYER, S_LYRICS, S_QUEUE, S_MENU, S_INFO, S_SHARE, S_ADD, S_FILES, S_BAD_LRC,
-               S_DELETE, S_SETTINGS, S_BLUETOOTH, S_USB, S_DISC, S_EQ, S_LANGUAGE, S_COLOR, S_NAP, S_WIFI, S_KEYS, S_CHECK, S_EARS, S_LOUD, S_VOLUME, S_CHARGE, S_PRIVACY, S_SCREEN, S_PICK, S_BACK, S_BATTERY, S_SPARE, S_ABOUT, S_SIZE } screen_id;
+               S_DELETE, S_SETTINGS, S_BLUETOOTH, S_USB, S_DISC, S_EQ, S_CROSS, S_LANGUAGE, S_COLOR, S_NAP, S_WIFI, S_KEYS, S_CHECK, S_EARS, S_LOUD, S_VOLUME, S_CHARGE, S_PRIVACY, S_SCREEN, S_PICK, S_BACK, S_BATTERY, S_SPARE, S_ABOUT, S_SIZE } screen_id;
 typedef enum { FINE, BAD_SONG, NO_CARD, NO_SOUND } trouble_id;
-typedef enum { FROM_ALL, FROM_ALBUM, FROM_ARTIST, FROM_GENRE, FROM_LIST, FROM_LIKES, FROM_SEARCH, FROM_NEW, FROM_OFTEN } source_kind;
+typedef enum { FROM_ALL, FROM_ALBUM, FROM_ARTIST, FROM_GENRE, FROM_LIST, FROM_LIKES, FROM_SEARCH, FROM_NEW, FROM_OFTEN, FROM_FOLDER } source_kind; /* saved by number: new ones come last */
 
-/* Where songs come from. An album is named by the path of one of its songs, a search by what was typed, the others by
- * their name. */
+/* Where songs come from. An album is named by the path of one of its songs, a folder by its own path, with a "/" at the end when
+ * the folders in it are meant as well, a search by what was typed, the others by their name. */
 typedef struct {
     source_kind kind;
     char name[1024];
@@ -67,6 +68,8 @@ typedef struct {
 #define HOLD_MS 600
 #define AHEAD 6
 #define RESTART_MS 3000 /* later in a song, "previous" first goes back to its beginning */
+#define LONG_MS 1200000 /* from here on a song is rather a concert or a podcast: what matters there is the way within it */
+#define JUMP_MS 15000
 #define LEAD_MS 150     /* a line lights up a moment before it is sung, the time it takes to draw */
 
 static ui_options opt;
@@ -125,6 +128,7 @@ static struct {
     uint64_t seen, heard, rested, told;
 } ear;
 static int eq_choice = -1; /* as on the Disc, 0 off, or a preset */
+static int cross;           /* how strong the crossfeed is, or CROSS_OFF */
 static int chosen_lang = -1, system_lang = -1;
 static char settings_seen[2000];
 static char routed[18], last_bt[18]; /* headphones or AO_USB in use; headphones to connect again the next time */
@@ -341,10 +345,12 @@ static void use(void)
 
 /* For what must not be missed: when nobody can see it now, it comes with the light. */
 static char unseen[100];
+static bool of_song; /* it is about the song that plays, so it goes with it */
 
 static void toast_kept(const char *s)
 {
     snprintf(unseen, sizeof(unseen), "%s", power_screen_off() ? s : "");
+    of_song = false;
     toast(s);
 }
 
@@ -475,11 +481,14 @@ static const char *album_of(const char *s) { return *s ? s : text(T_NO_ALBUM); }
 
 static void save(void)
 {
-    saved_state s = {.position_ms = position(), .playing = playing || bt_first, .on_lyrics = screen == S_LYRICS, .volume = volumes[0], .far_volume = volumes[1], .usb_volume = ear.remembered ? ear.wanted : volumes[2], .color = color_choice, .ears = ears, .eq = eq_choice,
+    saved_state s = {.position_ms = position(), .playing = playing || bt_first, .on_lyrics = screen == S_LYRICS, .volume = volumes[0], .far_volume = volumes[1], .usb_volume = ear.remembered ? ear.wanted : volumes[2], .color = color_choice, .ears = ears, .eq = eq_choice, .cross = cross,
                      .shuffle = queue_shuffle(), .carry_on = carries, .lock = lock_on, .lock_shows = lock_shows, .lock_after = lock_after, .dark_after = dark_after, .lyrics_dark = lyrics_dark, .lyrics_back = lyrics_back, .lyrics_size = lyrics_size, .battery_mah = cell_mah(), .online = online_on, .spare = spare_on, .disc_wifi = disc_wifi, .repeat = (int)queue_repeat(), .source = (int)playing_from.kind, .source_since = (int)playing_from.since};
     snprintf(s.path, sizeof(s.path), "%s", song.path);
     snprintf(s.source_name, sizeof(s.source_name), "%s", playing_from.name);
     snprintf(s.bluetooth, sizeof(s.bluetooth), "%s", last_bt);
+    queue_order o = queue_mixed();
+    s.list_at = queue_home();
+    s.order_seed = o.seed, s.order_first = o.first, s.order_count = o.count;
     if (chosen_lang >= 0)
         snprintf(s.lang, sizeof(s.lang), "%s", lang_tags[chosen_lang]);
     store_save(&s);
@@ -570,6 +579,7 @@ static int *collect(const source *from, int *count)
     case FROM_SEARCH: return search_songs(lib, from->name, count);
     case FROM_NEW: return library_newest(lib, 100, count);
     case FROM_OFTEN: return plays_tracks(lib, 50, from->since, count);
+    case FROM_FOLDER: return folders_tracks(lib, from->name, count);
     }
     return NULL;
 }
@@ -650,6 +660,12 @@ static void keep_timing(void)
     tuning = TUNE_NOT;
 }
 
+/* A song counts once half of it, or four minutes, was really heard: what was skipped wasn't, and a pause isn't music. */
+static int32_t heard_enough(void)
+{
+    return song.duration_ms <= 0 ? 60000 : song.duration_ms > 480000 ? 240000 : song.duration_ms / 2;
+}
+
 static struct {
     int y, line; /* how far words without times were read; y is -1 when their size has changed */
     int top;     /* the line under the title, which may be taller than the page, */
@@ -685,6 +701,8 @@ static void take_song(int i, int32_t at, bool start)
     stopped_at = at;
     scrub = -1;
     shift = store_shift(song.path);
+    if (of_song)
+        unseen[0] = '\0';
     if (!goes_on) {
         take_lines(NULL);
         memset(&listened, 0, sizeof(listened));
@@ -694,16 +712,52 @@ static void take_song(int i, int32_t at, bool start)
     fetch_lyrics(false, false);
 }
 
+static bool began_alone; /* the song that plays: nobody chose to hear it from its beginning */
+
+/* A long song goes on there when it is chosen again, unless it was as good as over, or had hardly begun and that was somebody's wish. */
+static void keep_place(const char *path, int32_t length, int32_t at)
+{
+    if (length >= LONG_MS && (at >= 60000 || !began_alone))
+        store_set_place(path, at >= 60000 && at < length - 60000 ? at : 0);
+}
+
 static void play_track(int i, int32_t at, bool start)
 {
     if (!lib || i < 0 || i >= lib->track_count)
         return;
+    if (strcmp(song.path, lib->tracks[i].path))
+        keep_place(song.path, song.duration_ms, position());
+    began_alone = false;
     take_song(i, at, start);
     bt_first &= !start;
     serial = player_play(song.path, at, !start);
     turns = player_get().turns;
     told[0] = '\0';
     save();
+}
+
+static void toast_time(int id, int32_t ms)
+{
+    char s[100], at[24];
+    clock_text(at, sizeof(at), ms);
+    snprintf(s, sizeof(s), text(id), at);
+    toast_kept(s);
+    of_song = true;
+    note_pill.until += 1200;
+}
+
+/* The one of the queue that somebody wants to hear now. When its turn comes by itself, a long song starts at its beginning. */
+static void play_chosen(void)
+{
+    int t = queue_current();
+    bool same = lib && t >= 0 && t < lib->track_count && !strcmp(song.path, lib->tracks[t].path);
+    if (same) /* it plays already: from here it goes on */
+        keep_place(song.path, song.duration_ms, position());
+    int32_t at = lib && t >= 0 && t < lib->track_count && lib->tracks[t].duration_ms >= LONG_MS ? store_place(lib->tracks[t].path) : 0;
+    play_track(t, at, true);
+    listened.counted |= at && at >= heard_enough(); /* the last time */
+    if (at)
+        toast_time(T_GOES_ON_FROM, at);
 }
 
 /* ---- going on ---- */
@@ -774,13 +828,19 @@ static void step_song(int by, bool ended)
     if (by > 0)
         carry_on();
     else if (!queue_at() && queue_repeat() != REPEAT_ALL) { /* nothing comes before the first one */
+        int32_t was = position();
         play_track(current, 0, playing);
+        if (song.duration_ms >= LONG_MS && was >= 60000) /* in case that was a mistake */
+            toast_time(T_FROM_START, was);
         return;
     }
     int t = queue_step(by, ended);
-    if (t >= 0)
-        play_track(t, 0, playing || !ended);
-    else if (queue_jump(0)) /* the end: ready to start over */
+    if (t >= 0 && !ended)
+        play_chosen();
+    else if (t >= 0) {
+        play_track(t, 0, playing);
+        began_alone = true;
+    } else if (queue_jump(0)) /* the end: ready to start over */
         play_track(queue_current(), 0, false);
 }
 
@@ -799,6 +859,21 @@ static void previous_song(int unused)
             save();
     } else
         step_song(-1, false);
+}
+
+static void show_time(int32_t at);
+
+/* The player shows this at once and gets there in its own time, so the next jump starts from there. */
+static void jump(int ms)
+{
+    if (current < 0 || trouble)
+        return;
+    int32_t to = position() + ms, last = song.duration_ms - 1000;
+    to = to < 0 ? 0 : to > last ? last : to;
+    player_seek(to);
+    show_time(to);
+    if (!playing)
+        save();
 }
 
 static void show_playing(void)
@@ -839,6 +914,12 @@ static bool same_source(const source *a, const source *b)
 {
     if (a->kind != b->kind)
         return false;
+    if (a->kind == FROM_FOLDER) { /* with the folders in it or without, its page is the same */
+        size_t x = strlen(a->name), y = strlen(b->name);
+        x -= x && a->name[x - 1] == '/';
+        y -= y && b->name[y - 1] == '/';
+        return x == y && !strncmp(a->name, b->name, x);
+    }
     if (a->kind != FROM_ALBUM)
         return a->kind == FROM_ALL || a->kind == FROM_LIKES || !strcasecmp(a->name, b->name);
     int x = library_find(lib, a->name), y = library_find(lib, b->name);
@@ -1170,12 +1251,6 @@ static void song_over(void)
         step_song(1, true);
 }
 
-/* A song counts once half of it, or four minutes, was really heard: what was skipped wasn't, and a pause isn't music. */
-static int32_t heard_enough(void)
-{
-    return song.duration_ms <= 0 ? 60000 : song.duration_ms > 480000 ? 240000 : song.duration_ms / 2;
-}
-
 static void count_play(const player_status *p)
 {
     uint64_t now = now_ms();
@@ -1202,7 +1277,9 @@ static void watch_player(void)
             return;
         }
         queue_step(1, true);
+        keep_place(song.path, song.duration_ms, song.duration_ms);
         take_song(t, 0, playing);
+        began_alone = true;
         told[0] = '\0'; /* it may have to go on with the same song once more */
         save();
     }
@@ -1363,7 +1440,7 @@ static int text_width(const char *s)
 }
 
 static struct {
-    char title[300], sub[60], right[60];
+    char title[300], sub[100], right[60];
     const char *symbol;
     action run;
     int arg;
@@ -1566,9 +1643,12 @@ static void tap_list(int i)
 
 static int *shown, shown_count;
 
+static folders inside; /* the folder that is looked at: the ones in it */
+
 static void forget_shown(void)
 {
     free(shown);
+    folders_free(&inside);
     shown = NULL;
     shown_count = 0;
 }
@@ -1594,16 +1674,26 @@ static const char *song_name(int i) { return lib->tracks[shown[i]].title; }
 /* What stands on the page is what plays, even if its source has other songs by now: what is heard most changes meanwhile. */
 static bool play_from_page(int start)
 {
-    bool ok = queue_from(&here.from, shown, shown_count, start);
+    source from = here.from;
+    int *all = NULL, count = shown_count;
+    if (from.kind == FROM_FOLDER && start < 0 && strlen(from.name) + 1 < sizeof(from.name)) { /* the buttons mean everything in it */
+        strcat(from.name, "/");
+        all = collect(&from, &count);
+    }
+    bool ok = queue_from(&from, all ? all : shown, count, start);
+    free(all);
     if (ok)
-        play_track(queue_current(), 0, true);
+        play_chosen();
     return ok;
 }
 
 static void tap_song(int i)
 {
     /* The song that plays just goes on; tapped in another list, that one follows it from now on. */
-    if (shown[i] == current && !trouble && (plays_this(&here.from) || queue_from(&here.from, shown, shown_count, i))) {
+    if (shown[i] == current && began_alone && position() < 60000 && song.duration_ms >= LONG_MS && store_place(song.path)) {
+        if (play_from_page(i)) /* unless it began by itself, and that isn't where somebody left it */
+            open_player(0);
+    } else if (shown[i] == current && !trouble && (plays_this(&here.from) || queue_from(&here.from, shown, shown_count, i))) {
         if (!playing) /* who taps a song wants to hear it */
             toggle(0);
         open_player(0);
@@ -1618,10 +1708,59 @@ static void more_song(int i)
     go(S_MENU);
 }
 
+/* ---- a folder: first the ones in it, then its songs ---- */
+
+static void describe_inside(int i, roll_row *r)
+{
+    if (i >= inside.count) {
+        describe_song(i - inside.count, r);
+        return;
+    }
+    const folder *f = &inside.list[i];
+    size_t up = strlen(here.from.name), n = strlen(f->name);
+    snprintf(r->title, sizeof(r->title), "%s", f->name);
+    count_text(r->sub, sizeof(r->sub), f->songs);
+    r->symbol = IC_FOLDER;
+    r->on = current >= 0 && !strncmp(song.path, here.from.name, up) && song.path[up] == '/' && !strncmp(song.path + up + 1, f->name, n) && song.path[up + 1 + n] == '/';
+}
+
+static void tap_inside(int i)
+{
+    if (i >= inside.count) {
+        tap_song(i - inside.count);
+        return;
+    }
+    source s = here.from;
+    size_t up = strlen(s.name);
+    if ((size_t)snprintf(s.name + up, sizeof(s.name) - up, "/%s", inside.list[i].name) < sizeof(s.name) - up)
+        open_source(s);
+}
+
+static void more_inside(int i)
+{
+    if (i >= inside.count)
+        more_song(i - inside.count);
+}
+
+static void open_folders(int unused)
+{
+    (void)unused;
+    source s = {.kind = FROM_FOLDER};
+    folders_top(lib, opt.music, s.name, sizeof(s.name));
+    open_source(s);
+}
+
+/* What the big button of the page would play is what plays: in a folder with others in it that is more than its own songs. */
+static bool plays_page(void)
+{
+    size_t n = strlen(playing_from.name);
+    return plays_this(&here.from) && (!inside.count || (n && playing_from.name[n - 1] == '/'));
+}
+
 static void play_shown(int unused)
 {
     (void)unused;
-    if (!trouble && plays_this(&here.from)) {
+    if (!trouble && plays_page()) {
         toggle(0);
         dirty = true;
     } else if (play_from_page(-1))
@@ -1660,7 +1799,10 @@ static void show_tracks(void)
 {
     const source *from = &here.from;
     shown = collect(from, &shown_count);
-    if (!shown_count) {
+    bool folder = from->kind == FROM_FOLDER;
+    if (folder)
+        inside = folders_in(lib, from->name);
+    if (!shown_count && !inside.count) {
         if (from->kind == FROM_LIKES)
             message(M_NO_LIKES, NULL, NULL, 0, NULL, 0, 56, 226);
         else if (from->kind == FROM_OFTEN)
@@ -1671,15 +1813,26 @@ static void show_tracks(void)
             go_back(0);
         return;
     }
-    const track *t = &lib->tracks[shown[0]];
-    bool all = from->kind == FROM_ALL || from->kind == FROM_SEARCH, ours = from->kind == FROM_LIST && lists_ours(lists_find(from->name));
-    const char *name = from->kind == FROM_ALL ? text(T_ALL_SONGS) : from->kind == FROM_LIKES ? text(T_LIKED) : from->kind >= FROM_NEW ? text(auto_lists[from->kind - FROM_NEW].name) : from->kind == FROM_ALBUM ? album_of(t->album)
+    const track *t = shown_count ? &lib->tracks[shown[0]] : NULL;
+    bool all = from->kind == FROM_ALL || from->kind == FROM_SEARCH || folder, ours = from->kind == FROM_LIST && lists_ours(lists_find(from->name));
+    const char *name = folder ? path_name(from->name) : from->kind == FROM_ALL ? text(T_ALL_SONGS) : from->kind == FROM_LIKES ? text(T_LIKED) : from->kind >= FROM_NEW ? text(auto_lists[from->kind - FROM_NEW].name) : from->kind == FROM_ALBUM ? album_of(t->album)
                      : from->kind == FROM_ARTIST ? artist_of(from->name) : from->kind == FROM_GENRE && !from->name[0] ? text(T_NO_GENRE) : from->name;
+    int songs = shown_count;
+    for (int i = 0; i < inside.count; ++i)
+        songs += inside.list[i].songs;
+    if (folder) {
+        char top[sizeof(from->name)];
+        folders_top(lib, opt.music, top, sizeof(top));
+        if (!strcmp(from->name, top))
+            name = text(T_FOLDERS);
+    }
     char sub[300], count[60];
-    count_text(count, sizeof(count), shown_count);
+    count_text(count, sizeof(count), songs);
     snprintf(sub, sizeof(sub), "%s", from->kind == FROM_ALBUM ? artist_of(*t->album_artist ? t->album_artist : t->artist) : count);
 
     roll_spec spec = {.count = shown_count, .head = all ? 176 : 220, .describe = describe_song, .tap = tap_song, .more = more_song, .name = from->kind == FROM_ALL ? song_name : NULL};
+    if (folder)
+        spec = (roll_spec){.count = inside.count + shown_count, .head = 176, .describe = describe_inside, .tap = tap_inside, .more = more_inside};
     lv_obj_t *in = roll_create(page, &spec, here.scroll);
     int y = 50;
     if (!all) {
@@ -1705,7 +1858,11 @@ static void show_tracks(void)
     words(in, 60, y + 28, 240, 1, F16, 0xCFC4C9, sub);
     y = all ? 104 : 74;
     int left = all ? 118 : 58, right = all ? 180 : 254;
-    bool this_one = plays_this(from);
+    if (from->kind == FROM_ALL) { /* three in a row */
+        left = 94, right = 150;
+        solid(icon_button(in, 218, y + 6, 48, IC_FOLDER, I26, 0xFFFFFF, open_folders, 0), raised_color);
+    }
+    bool this_one = plays_page();
     solid(icon_button(in, left, y + 6, 48, IC_SHUFFLE, I26, queue_shuffle() ? colors.accent : 0xFFFFFF, shuffle_shown, 0), raised_color);
     icon_button(solid(box(in, right, y, 60, 60), 0), 0, 0, 60, this_one && playing ? IC_PAUSE : IC_PLAY_ARROW, I34, 0x000000, play_shown, 0);
     lv_obj_t *play = lv_obj_get_child(in, -1);
@@ -1734,7 +1891,7 @@ static void tap_queued(int i)
             toggle(0);
         go_back(0);
     } else if (queue_jump(i))
-        play_track(queue_current(), 0, true);
+        play_chosen();
 }
 
 static void more_queued(int i)
@@ -1802,6 +1959,8 @@ static void menu_open(int kind)
     const track *k = &lib->tracks[t];
     if (kind == FROM_ALBUM)
         snprintf(s.name, sizeof(s.name), "%s", k->path);
+    else if (kind == FROM_FOLDER)
+        snprintf(s.name, sizeof(s.name), "%.*s", (int)(path_name(k->path) - k->path) - 1, k->path);
     else {
         const group *g = group_of(BY_ARTIST, t);
         snprintf(s.name, sizeof(s.name), "%s", g ? g->name : "");
@@ -1848,6 +2007,7 @@ static void menu_share(int unused)
 }
 
 static const char *eq_name(void);
+static const char *cross_name(int strength);
 static const char *back_name(int i);
 static uint32_t back_color(int choice, const cover *c);
 
@@ -1883,6 +2043,7 @@ static void show_menu(void)
             option(IC_FORMAT_SIZE, text(T_LYRICS_SIZE), text(T_SIZES + lyrics_size), false, open_page, S_SIZE);
         }
     }
+    option(IC_FOLDER, text(T_GO_FOLDER), "", false, menu_open, FROM_FOLDER);
     option(IC_INFO, text(T_SONG_INFO), "", false, open_page, S_INFO);
     option(IC_SHARE, text(T_SHARE), "", false, menu_share, 0);
     show_options(title_of(lib->tracks[t].title), artist_of(lib->tracks[t].artist));
@@ -1904,7 +2065,7 @@ static void comma(char *s)
 
 static struct {
     int name;
-    char value[60];
+    char value[100];
 } made[12];
 static int made_count;
 
@@ -1941,14 +2102,16 @@ static const char *read_quality(const char *path, track_info *t, char *head, siz
     snprintf(name, sizeof(name), "%s", t->codec[0] ? t->codec : dot ? dot + 1 : "");
     for (char *c = name; *c && !t->codec[0]; ++c)
         *c = (char)toupper((unsigned char)*c);
-    if (t->bits && t->rate)
+    if (t->bits == 1 && t->rate) /* DSD: its name says how many times the rate of a CD */
+        snprintf(head, size, "%s %.1f MHz", name, t->rate / 1e6);
+    else if (t->bits && t->rate)
         snprintf(head, size, "%s %d/%s", name, t->bits, khz(t->rate));
     else if (t->kbit)
         snprintf(head, size, "%s %d kbps", name, t->kbit);
     else
         snprintf(head, size, "%s", name);
     comma(head);
-    return !t->codec[0] ? "" : !t->lossless ? text(T_QUALITY_LOSSY) : t->bits > 16 && t->rate >= 48000 ? text(T_QUALITY_HIRES)
+    return !t->codec[0] ? "" : !t->lossless ? text(T_QUALITY_LOSSY) : t->bits == 1 || (t->bits > 16 && t->rate >= 48000) ? text(T_QUALITY_HIRES)
            : t->bits == 16 && t->rate == 44100 ? text(T_QUALITY_CD) : text(T_QUALITY_LOSSLESS);
 }
 
@@ -2091,7 +2254,9 @@ static void find_facts(const track_info *t)
     made_count = 0;
     if (t->kbit)
         fact(T_BITRATE, "%d kbps%s", t->kbit, t->varies ? " VBR" : !strcmp(t->codec, "MP3") ? " CBR" : "");
-    if (t->rate)
+    if (t->rate >= 1000000)
+        fact(T_RATE, "%g MHz", t->rate / 1e6);
+    else if (t->rate)
         fact(T_RATE, "%s kHz", khz(t->rate));
     if (t->bits)
         fact(T_DEPTH, "%d-bit", t->bits);
@@ -2110,13 +2275,15 @@ static void find_facts(const track_info *t)
         fact(T_SIZE, "%.1f MB", (double)t->bytes / 1e6);
     if (now && p.out_rate && (p.state == PLAYER_PLAYING || p.state == PLAYER_PAUSED)) {
         /* What Rimakata itself does to the sound on its way out-> */
-        char done_to[60] = "";
+        char done_to[100] = "";
         if (p.raised > 1)
             snprintf(done_to, sizeof(done_to), "%d×", p.raised);
         if (p.gain_db != 0)
             snprintf(done_to + strlen(done_to), sizeof(done_to) - strlen(done_to), "%sGain %+.1f dB", done_to[0] ? " + " : "", p.gain_db);
         if (disc.equalizing)
             snprintf(done_to + strlen(done_to), sizeof(done_to) - strlen(done_to), "%sEQ", done_to[0] ? " + " : "");
+        if (cross)
+            snprintf(done_to + strlen(done_to), sizeof(done_to) - strlen(done_to), "%sCrossfeed", done_to[0] ? " + " : "");
         if (disc.tuning.balance)
             snprintf(done_to + strlen(done_to), sizeof(done_to) - strlen(done_to), "%s%s", done_to[0] ? " + " : "", text(T_BALANCE));
         if (way() == 2 && volumes[2] < 100)
@@ -2125,7 +2292,10 @@ static void find_facts(const track_info *t)
             fact(T_OUTPUT, "USB %s kHz %d-bit", khz(p.out_rate), ao_usb_bits());
         else
             fact(T_OUTPUT, "%s%s kHz", ao_wireless() ? "Bluetooth " : "DAC ", khz(p.out_rate));
-        fact(T_CHANGED, "%s", done_to[0] ? done_to : text(T_UNCHANGED));
+        if (t->bits == 1)
+            fact(T_CONVERTED, "%s", text(T_FROM_DSD));
+        if (t->bits != 1 || done_to[0])
+            fact(T_CHANGED, "%s", done_to[0] ? done_to : text(T_UNCHANGED));
     }
 }
 
@@ -2135,9 +2305,12 @@ static void share_table(lv_obj_t *all, const track_info *t)
     enum { ROWS = 7, STEP = 24 };
     int row = 0;
     find_facts(t);
-    bool full = made_count > ROWS + 1;
+    int count = 0;
+    for (int i = 0; i < made_count; ++i)
+        count += made[i].name != T_CHANGED && made[i].name != T_CONVERTED;
+    bool full = count > ROWS;
     for (int i = 0; i < made_count && row < ROWS; ++i) {
-        if (made[i].name == T_CHANGED || (made[i].name == T_LENGTH && full))
+        if (made[i].name == T_CHANGED || made[i].name == T_CONVERTED || (made[i].name == T_LENGTH && full))
             continue;
         int y = 118 + STEP * row++;
         lv_obj_set_style_text_align(words(all, 48, y + 1, 130, 1, F16, 0xD5CCD0, text(made[i].name)), LV_TEXT_ALIGN_LEFT, 0);
@@ -2542,9 +2715,10 @@ static void show_player(void)
     lv_obj_add_event_cb(touch, bar_event, LV_EVENT_ALL, NULL);
 
     icon_button(page, 31, 243, 46, IC_SHUFFLE, I26, queue_shuffle() ? colors.accent : 0xD5CCD0, flip_shuffle, 0);
-    icon_button(page, 84, 238, 56, IC_SKIP_PREVIOUS, I44, 0xFFFFFF, previous_song, 0);
+    bool far = song.duration_ms >= LONG_MS; /* a stroke still leads to another song */
+    icon_button(page, 84, 238, 56, far ? IC_REPLAY_15 : IC_SKIP_PREVIOUS, I44, 0xFFFFFF, far ? jump : previous_song, -JUMP_MS);
     view.play = lv_obj_get_child(solid(icon_button(page, 148, 234, 64, IC_PLAY_ARROW, I44, 0x000000, toggle, 0), 0xFFFFFF), 0);
-    icon_button(page, 220, 238, 56, IC_SKIP_NEXT, I44, 0xFFFFFF, next_song, 0);
+    icon_button(page, 220, 238, 56, far ? IC_FORWARD_15 : IC_SKIP_NEXT, I44, 0xFFFFFF, far ? jump : next_song, JUMP_MS);
     icon_button(page, 283, 243, 46, queue_repeat() == REPEAT_ONE ? IC_REPEAT_ONE : IC_REPEAT, I26, queue_repeat() ? colors.accent : 0xD5CCD0, turn_repeat, 0);
     show_playing();
 
@@ -3666,6 +3840,7 @@ static void show_settings(void)
     if (port_feeds() && port_ours() && !usb.found) /* the cable gives power in this mode; this turns it round */
         option(IC_BOLT, text(T_CHARGE), "", false, ask_charge, 0);
     option(IC_GRAPHIC_EQ, text(T_EQ), eq_name(), false, open_page, S_EQ);
+    option(IC_COMPARE_ARROWS, "Crossfeed", cross_name(cross), false, open_page, S_CROSS);
     option(IC_WIFI, "Wi-Fi", "", false, pick_wifi, 0);
     option(IC_TUNE, text(T_FROM_DISC), "", false, open_page, S_DISC);
     option(IC_HEARING, text(T_EARS), "", false, open_page, S_EARS);
@@ -3915,6 +4090,27 @@ static void show_eq(void)
     show_options(text(T_EQ), alike ? text(T_ALIKE_NOTE) : NULL);
 }
 
+static const char *cross_name(int strength)
+{
+    return text(strength ? T_CROSS_LIGHT + strength - CROSS_LIGHT : T_OFF);
+}
+
+static void pick_cross(int strength)
+{
+    cross = strength;
+    eq_cross(cross);
+    guard_soon("crossfeed %d", cross);
+    save();
+    dirty = true;
+}
+
+static void show_cross(void)
+{
+    for (int i = 0; i < CROSS_COUNT; ++i)
+        option(i ? IC_COMPARE_ARROWS : IC_REMOVE, cross_name(i), "", cross == i, pick_cross, i);
+    show_options("Crossfeed", text(T_CROSS_NOTE));
+}
+
 /* What the Disc's own Settings say, so nobody has to set it twice. Only to look at: it is changed in one place. */
 static void show_disc(void)
 {
@@ -4078,6 +4274,7 @@ static void build(void)
     case S_USB: show_usb(); break;
     case S_DISC: show_disc(); break;
     case S_EQ: show_eq(); break;
+    case S_CROSS: show_cross(); break;
     case S_LANGUAGE: show_language(); break;
     case S_COLOR: show_color(); break;
     case S_NAP: show_nap(); break;
@@ -4622,6 +4819,8 @@ void ui_start(void)
     volumes[1] = s.far_volume < loudest(1) ? s.far_volume : loudest(1);
     volumes[2] = s.usb_volume;
     eq_choice = s.eq;
+    cross = s.cross;
+    eq_cross(cross);
     color_choice = s.color;
     ears = s.ears;
     carries = s.carry_on;
@@ -4686,14 +4885,16 @@ void ui_start(void)
     int last = library_find(lib, s.path);
     guard_step("%d songs known, last one %d%s", lib ? lib->track_count : 0, last, s.playing ? ", was playing" : "");
     if (last >= 0 && !careful) {
-        playing_from.kind = s.source >= FROM_ALL && s.source <= FROM_OFTEN ? (source_kind)s.source : FROM_ALL;
+        playing_from.kind = s.source >= FROM_ALL && s.source <= FROM_FOLDER ? (source_kind)s.source : FROM_ALL;
         snprintf(playing_from.name, sizeof(playing_from.name), "%s", s.source_name);
         playing_from.since = (unsigned int)s.source_since;
         int count, at = -1, *tracks = collect(&playing_from, &count);
+        if (s.list_at >= 0 && s.list_at < count && tracks[s.list_at] == last) /* it may be in it twice */
+            at = s.list_at;
         for (int i = 0; i < count && at < 0; ++i)
             if (tracks[i] == last)
                 at = i;
-        if (at < 0 || !queue_set(tracks, count, at)) { /* the list changed meanwhile: go on with the album */
+        if (at < 0 || !queue_set_again(tracks, count, at, (queue_order){s.order_seed, s.order_first, s.order_count})) { /* the list changed meanwhile: go on with the album */
             free(tracks);
             playing_from.kind = FROM_ALBUM;
             snprintf(playing_from.name, sizeof(playing_from.name), "%s", s.path);
@@ -4704,10 +4905,12 @@ void ui_start(void)
         bt_first = s.playing && last_bt[0] && !usb.found;
         play_track(last, s.position_ms, s.playing && !bt_first);
         listened.counted = s.position_ms >= heard_enough(); /* before the app was closed */
+        began_alone = true; /* or not: nobody knows any more, so nothing is forgotten */
         go(S_PLAYER);
         if (s.on_lyrics)
             go(S_LYRICS);
-    }
+    } else if (last >= 0)
+        keep_place(s.path, lib->tracks[last].duration_ms, s.position_ms);
     scan_stop = scan_ready = false;
     scan_found = 0;
     scanning = scan_started = pthread_create(&scan_thread, NULL, scan_run, lib) == 0;

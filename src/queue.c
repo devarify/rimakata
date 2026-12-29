@@ -12,17 +12,25 @@ static item *items;
 static int count, at;
 static bool shuffled;
 static repeat_mode repeat;
+static queue_order order;
+
+static int compare_home(const void *a, const void *b)
+{
+    return ((const item *)a)->home - ((const item *)b)->home;
+}
 
 void queue_clear(void)
 {
     free(items);
     items = NULL;
     count = at = 0;
+    order.count = 0;
 }
 
-/* The current song stays first, the rest follows in any order. */
-static void mix(void)
+/* The current song stays first, the rest follows in any order: the same one for the same number. */
+static void mix(unsigned int seed)
 {
+    order = (queue_order){seed, at, count};
     if (count < 2)
         return;
     item now = items[at];
@@ -30,7 +38,11 @@ static void mix(void)
     items[0] = now;
     at = 0;
     for (int i = count - 1; i > 1; --i) {
-        int k = 1 + rand() % i;
+        unsigned int x = seed += 0x9E3779B9; /* the well-known splitmix32 */
+        x = (x ^ x >> 16) * 0x21F0AAAD;
+        x = (x ^ x >> 15) * 0x735A2D97;
+        x ^= x >> 15;
+        int k = 1 + (int)(x % (unsigned int)i);
         item t = items[i];
         items[i] = items[k];
         items[k] = t;
@@ -48,11 +60,35 @@ bool queue_set(const int *tracks, int n, int start)
     items = fresh;
     count = n;
     at = start < 0 || start >= n ? 0 : start;
+    order.count = 0;
     if (shuffled)
-        mix();
+        mix((unsigned int)rand());
     return true;
 }
 
+static void stand_at(int home)
+{
+    for (int i = 0; i < count; ++i)
+        if (items[i].home == home)
+            at = i;
+}
+
+bool queue_set_again(const int *tracks, int n, int now, queue_order how)
+{
+    bool same = shuffled && how.count == n && how.first >= 0 && how.first < n && now >= 0 && now < n;
+    if (!queue_set(tracks, n, same ? how.first : now))
+        return false;
+    if (same) {
+        qsort(items, (size_t)count, sizeof(*items), compare_home);
+        at = how.first;
+        mix(how.seed);
+        stand_at(now);
+    }
+    return true;
+}
+
+queue_order queue_mixed(void) { return order.count ? order : (queue_order){0}; }
+int queue_home(void) { return count ? items[at].home : 0; }
 int queue_count(void) { return count; }
 int queue_at(void) { return at; }
 int queue_track(int place) { return place >= 0 && place < count ? items[place].track : -1; }
@@ -135,27 +171,21 @@ bool queue_insert(int track)
     return true;
 }
 
-static int compare_home(const void *a, const void *b)
-{
-    return ((const item *)a)->home - ((const item *)b)->home;
-}
-
 void queue_set_shuffle(bool on)
 {
     if (on == shuffled)
         return;
     shuffled = on;
+    order.count = 0;
     if (on) {
-        mix();
+        mix((unsigned int)rand());
         return;
     }
     if (!count)
         return;
     int home = items[at].home;
     qsort(items, (size_t)count, sizeof(*items), compare_home);
-    for (int i = 0; i < count; ++i)
-        if (items[i].home == home)
-            at = i;
+    stand_at(home);
 }
 
 int queue_renumber(const int *fresh, int n)

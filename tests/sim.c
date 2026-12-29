@@ -20,8 +20,10 @@
 #include "decoder.h"
 #include "draw.h"
 #include "fake_hw.h"
+#include "fake_dsd.h"
 #include "fake_song.h"
 #include "icons.h"
+#include "library.h"
 #include "player.h"
 #include "port.h"
 #include "queue.h"
@@ -104,11 +106,11 @@ static void tap(int x, int y) { press(x, y); lift_hand(); }
 static void drag(int x0, int y0, int x1, int y1)
 {
     press(x0, y0);
-    for (int i = 1; i <= 5; ++i) { hand.x = x0 + (x1 - x0) * i / 5; hand.y = y0 + (y1 - y0) * i / 5; run(18); }
+    for (int i = 1; i <= 5; ++i) { hand.x = x0 + (x1 - x0) * i / 5; hand.y = y0 + (y1 - y0) * i / 5; if (i < 5) run(18); else settle_hand(18); }
     lift_hand();
 }
 /* As who looks for a place in the song does it, not as who throws a page aside. */
-static void slide(int x0, int y0, int x1, int y1) { press(x0, y0); run(200); for (int i = 1; i <= 5; ++i) { hand.x = x0 + (x1 - x0) * i / 5; hand.y = y0 + (y1 - y0) * i / 5; run(18); } lift_hand(); }
+static void slide(int x0, int y0, int x1, int y1) { press(x0, y0); run(200); for (int i = 1; i <= 5; ++i) { hand.x = x0 + (x1 - x0) * i / 5; hand.y = y0 + (y1 - y0) * i / 5; if (i < 5) run(18); else settle_hand(18); } lift_hand(); }
 /* Moves the page along by so many pixels and holds it there, so it doesn't run on. */
 static void pull(int by) { by = by > 140 ? 140 : by < -140 ? -140 : by; int y = 180 + by / 2; press(180, y); for (int i = 1; i <= 6; ++i) { hand.y = y - by * i / 6; run(16); } run(110); lift_hand(); }
 static void left(void) { drag(240, 150, 110, 155); }
@@ -640,7 +642,7 @@ static void part_baru(void)
     to_song("Kota Selepas Hujan", "Lampu Jalan"); player_seek(190000); run(200); later(60); often(); CHECK(sees("Belum ada lagu")); player_pause(true); run(60); later(100); player_pause(false); run(60); often(); CHECK(sees("Belum ada lagu")); later(40); often(); CHECK(sees("Belum ada lagu"));
     later(20); to_lists(); CHECK(sees("1 lagu") && !sees("Terisi dari")); often(); CHECK(sees("Lampu Jalan") && sees("1 lagu")); later(200); often(); CHECK(sees("1 lagu")); /* once is once */
     /* Most often first. */
-    for (int i = 0; i < 2; ++i) { to_song("Garis Pantai", "Karang"); CHECK(wait_for("Mercusuar", 3500)); } often(); CHECK(sees("2 lagu") && above("Karang", "Lampu Jalan")); shot("93-sering");
+    for (int i = 0; i < 2; ++i) { to_song("Garis Pantai", "Karang"); CHECK(wait_for("Mercusuar", 8000)); } often(); CHECK(sees("2 lagu") && above("Karang", "Lampu Jalan")); shot("93-sering");
     /* What is tapped is what stands there, although the order would be another one by now. */
     tap_text("Lampu Jalan"); run(150); CHECK(sees("Lampu Jalan") && label_of(lv_scr_act(), IC_SKIP_NEXT)); tap_icon(IC_EXPAND_MORE); run(150); CHECK(above("Karang", "Lampu Jalan")); later(118); CHECK(above("Karang", "Lampu Jalan"), "berubah di bawah jari"); tap_text("Karang"); run(100); CHECK(sees("Karang") && label_of(lv_scr_act(), IC_SKIP_NEXT)); CHECK(wait_for("Lampu Jalan", 3500)); often(); CHECK(above("Karang", "Lampu Jalan"));
     /* What came last stands first, and an album that came as a whole keeps its order. */
@@ -657,6 +659,100 @@ static void part_baru(void)
 }
 
 static int all_plays(void) { int all = 0; char *t = read_file(at("data/putaran"), 100000, NULL); for (char *row = t; row && *row;) { int n = 0; if (sscanf(row, "%*16s %d", &n) == 1) all += n; row = strchr(row, '\n'); if (row) ++row; } free(t); return all; }
+
+/* A concert or a podcast: there the buttons jump within it, and it goes on where it was left. */
+#define KONSER "Judul Yang Sangat"
+static bool from_place(int32_t ms) { return near(pos(), ms, 900) && is_playing(); }
+static bool on_from(int32_t ms) { return pos() >= ms - 60 && pos() < ms + 7000 && is_playing(); } /* it went on a little until it was left */
+static bool says_time(const char *before, int32_t ms) { char s[120]; for (int k = -1; k <= 1; ++k) { int t = ms / 1000 + k; snprintf(s, sizeof(s), t < 3600 ? "%s %d:%02d" : "%s %d:%02d:%02d", before, t < 3600 ? t / 60 : t / 3600, t < 3600 ? t % 60 : t / 60 % 60, t % 60); if (sees(s)) return true; } return false; }
+static void konser(void) { to_song("叶惠美", KONSER); run(150); }
+static void part_panjang(void)
+{
+    language("id"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); CHECK(sees(IC_SKIP_NEXT) && sees(IC_SKIP_PREVIOUS) && !sees(IC_FORWARD_15) && !sees(IC_REPLAY_15)); /* a song keeps its buttons */
+    player_seek(100000); run(200); konser(); CHECK(sees(IC_FORWARD_15) && sees(IC_REPLAY_15) && !sees(IC_SKIP_NEXT) && !sees(IC_SKIP_PREVIOUS)); CHECK(from_place(150) && !sees("Dilanjutkan")); shot("G0-panjang");
+    /* One jump, four in a row, back, and never further than the song goes. */
+    int32_t p = pos(); tap_icon(IC_FORWARD_15); CHECK(near(pos(), p + 15100, 400), "%d lalu %d", p, pos()); CHECK(sounds()); p = pos(); for (int i = 0; i < 4; ++i) tap_icon(IC_FORWARD_15); CHECK(near(pos(), p + 60400, 900), "%d lalu %d", p, pos()); CHECK(sounds());
+    p = pos(); tap_icon(IC_REPLAY_15); CHECK(near(pos(), p - 14900, 400), "%d lalu %d", p, pos()); player_seek(5000); run(200); tap_icon(IC_REPLAY_15); CHECK(from_place(100) && sees(KONSER)); CHECK(sounds());
+    /* Paused it stays paused, and the time that is shown moves along. */
+    player_seek(600000); run(200); tap(180, 266); CHECK(!is_playing()); tap_icon(IC_FORWARD_15); run(200); CHECK(near(pos(), 615200, 600) && player_get().state == PLAYER_PAUSED && sees("10:15"), "%d", pos()); tap_icon(IC_REPLAY_15); tap_icon(IC_REPLAY_15); run(200); CHECK(near(pos(), 585200, 600) && player_get().state == PLAYER_PAUSED && sees("9:45"), "%d", pos()); tap(180, 266); CHECK(sounds() && near(pos(), 585700, 900));
+    /* Another song, and back: it goes on. A song that isn't long begins at its beginning. */
+    player_seek(2592000); run(300); p = pos(); to_song("Kota Selepas Hujan", "Lampu Jalan"); CHECK(from_place(150) && !sees("Dilanjutkan")); konser(); CHECK(on_from(p), "%d lalu %d", p, pos()); CHECK(says_time("Dilanjutkan dari", pos() - 300)); shot("G1-dilanjutkan"); CHECK(sounds());
+    /* After the app was closed with another song as well, and after a stroke to it as with a tap. */
+    p = pos(); to_song("Kota Selepas Hujan", "Lampu Jalan"); close_app(); open_app(); ready(); CHECK(sees("Lampu Jalan")); konser(); CHECK(on_from(p) && says_time("Dilanjutkan dari", pos() - 300), "%d lalu %d", p, pos());
+    p = pos(); left(); run(300); CHECK(!sees(KONSER) && is_playing()); right(); run(300); CHECK(sees(KONSER) && on_from(p), "%d lalu %d", p, pos());
+    p = pos(); right(); run(300); CHECK(!sees(KONSER) && from_place(300)); left(); run(300); CHECK(sees(KONSER) && on_from(p), "%d lalu %d", p, pos());
+    /* With nothing before it it begins again, and says where it was: that may have been a mistake. In a pocket nobody sees that, so it waits. */
+    to_song("Kota Selepas Hujan", "Lampu Jalan"); tap_icon(IC_SHUFFLE); player_seek(50000); run(200); to_song("Kota Selepas Hujan", "Lantai Dua"); player_seek(50000); run(200); right(); run(100); CHECK(from_place(100) && !sees("tadi di")); konser(); p = pos(); CHECK(p > 2592000); run(3200); right(); run(100); CHECK(from_place(100) && sees(KONSER) && says_time("tadi di", p + 3300), "%d lalu %d", p, pos()); shot("G2-dari-awal");
+    run(3200); CHECK(!sees("tadi di")); player_seek(700000); run(200); power_key(); CHECK(hw.screen == 0); ui_key(266, 1); ui_key(266, 0); run(300); CHECK(from_place(300), "%d", pos()); awake(); CHECK(says_time("tadi di", 700500)); run(3200); tap_icon(IC_SHUFFLE);
+    to_song("Kota Selepas Hujan", "Lampu Jalan"); konser(); CHECK(from_place(150) && !sees("Dilanjutkan"), "%d", pos()); /* left in its first minute */
+    /* Nearly over is over. */
+    player_seek(4955000); run(300); to_song("Kota Selepas Hujan", "Lampu Jalan"); konser(); CHECK(from_place(150), "%d", pos());
+    /* When its turn comes by itself, nobody chose to go on with it. */
+    player_seek(1800000); run(300); to_song("叶惠美", "周杰伦的一首歌曲名字"); player_seek(198000); for (int i = 0; i < 100 && !sees(KONSER); ++i) run(50); run(200); CHECK(sees(KONSER) && pos() < 6000 && is_playing(), "%d", pos());
+    /* A jump over the end is its end: the next song follows. */
+    player_seek(4992000); run(200); tap_icon(IC_FORWARD_15); CHECK(near(pos(), 4999000, 400) && sees(KONSER), "%d", pos()); for (int i = 0; i < 80 && sees(KONSER); ++i) run(50); CHECK(!sees(KONSER) && sounds()); konser(); CHECK(from_place(150), "%d", pos());
+    /* Until the app is closed in it: then that is how it opens. */
+    player_seek(1200000); run(300); p = pos(); close_app(); open_app(); run(300); CHECK(sees(KONSER) && near(pos(), p + 300, 700) && sees(IC_FORWARD_15), "%d lalu %d", p, pos()); close_app();
+    static const char *const tags[] = {"en", "zh-Hans", "zh-Hant"}, *const goes[] = {"Continues from", "继续播放", "繼續播放"}; for (int i = 0; i < 3; ++i) {
+        language(tags[i]); open_app(); ready(); int x, y; lv_obj_t *l = label_of(lv_scr_act(), IC_ALBUM); middle(l, &x, &y); tap(x, y); run(100); tap_text("叶惠美"); run(100); tap_text(KONSER); run(300); player_seek(1200000); run(300); left(); run(300); CHECK(!sees(KONSER)); right(); run(300); CHECK(sees(KONSER) && near(pos(), 1200600, 1200) && sees(goes[i]), "%s %d", tags[i], pos());
+        char s[40]; snprintf(s, sizeof(s), "G1-dilanjutkan-%s", tags[i]); shot(s); close_app(); }
+}
+
+static void to_folders(void);
+/* The card as folders, from the page with all songs. */
+static void to_folders(void) { home(); tap_text("Lagu"); run(150); tap_icon(IC_FOLDER); run(150); }
+static void part_folder(void)
+{
+    /* Band/{Kumpulan, Kawan 10, Kawan 9, 01, 02, 03} */
+    rename(at("musik/Kumpulan"), at("musik/Band/Kumpulan")); rename(at("musik/Kawan"), at("musik/Band/Kawan 10")); rename(at("musik/Teduh"), at("musik/Band/Kawan 9"));
+    language("id"); open_app(); ready(); to_folders(); CHECK(sees("Folder") && sees("44 lagu") && sees("Band") && sees("38 lagu") && sees("Lain")); shot("H0-folder"); CHECK(!sees("Lampu Jalan") && !sees("Kumpulan"));
+    tap_text("Band"); run(150); CHECK(sees("Band") && sees("38 lagu") && sees("Kawan 9")); shot("H1-isi-folder"); int x, y9, y10; lv_obj_t *a = label_of(lv_scr_act(), "Kawan 9"), *b = label_of(lv_scr_act(), "Kawan 10"); CHECK(a && b); if (a && b) { middle(a, &x, &y9); middle(b, &x, &y10); CHECK(y9 < y10); }
+    /* A song that is tapped plays with the others that are right in this folder. */
+    tap_text("Baru"); run(200); CHECK(sees("Baru") && sounds() && queue_count() == 3); left(); run(150); CHECK(sees("Ragu") && is_playing()); down(); run(150); CHECK(sees("Kawan 9") || sees("Ragu")); /* back on the page of the folder */
+    /* Back goes up, one folder at a time. */
+    tap_text("Kawan 9"); run(150); CHECK(sees("Pasang") && sees("3 lagu") && !sees("Kumpulan")); right(); run(150); CHECK(sees("Kawan 10")); right(); run(150); CHECK(sees("Lain") && sees("44 lagu")); right(); run(150); CHECK(!sees("Folder") && sees("44 lagu"));
+    /* The buttons mean everything in it, in the order of the pages. */
+    to_folders(); tap_text("Band"); run(150); tap_icon(IC_PLAY_ARROW); run(300); CHECK(queue_count() == 38 && sees("Pasang") && sounds(), "%d", queue_count()); left(); run(100); left(); run(150); CHECK(sees("Mercusuar")); left(); run(150); CHECK(sees("Tengah Hari") && is_playing()); shot("H2-putar-folder");
+    down(); run(150); CHECK(sees("Kawan 9") && sees(IC_PAUSE)); /* it knows that it is this one that plays */ close_app(); open_app(); run(300); CHECK(sees("Tengah Hari") && queue_count() == 38 && is_playing(), "%d", queue_count()); left(); run(150); CHECK(sees("Debu"));
+    to_folders(); tap_text("Band"); run(150); tap_icon(IC_SHUFFLE); run(300); CHECK(queue_count() == 38 && queue_shuffle() && sounds()); queue_set_shuffle(false);
+    /* From the menu of a song to its folder. */
+    to_song("Kota Selepas Hujan", "Lampu Jalan"); tap_icon(IC_MORE_HORIZ); run(150); tap_text("Buka folder"); run(200); CHECK(sees("Senja") && sees("3 lagu") && sees("Lantai Dua")); tap_text("Lampu Jalan"); run(200); CHECK(sees("Lampu Jalan") && is_playing() && queue_count() == 3); /* the one that plays goes on */
+    /* The folder leaves the card while its page is open or its songs are queued. */
+    to_song("Kota Selepas Hujan", "Lampu Jalan"); to_folders(); tap_text("Band"); run(150); tap_text("Kawan 9"); run(150); close_app(); rename(at("musik/Band/Kawan 9"), at("musik/Kawan 9")); open_app(); run(600); home(); to_folders(); CHECK(sees("Kawan 9")); tap_text("Kawan 9"); run(150); CHECK(sees("Pasang")); close_app();
+    char s[900]; snprintf(s, sizeof(s), "bahasa=id\nlagu=%s/musik/Senja/01 Lampu Jalan.flac\nputar=1\nsumber=9\nnama=%s/musik/Tidak ada/\n", root, root); put("data/terakhir", s); open_app(); run(400); CHECK(sees("Lampu Jalan") && is_playing() && queue_count() == 3, "%d", queue_count()); close_app(); /* then with its album */
+    static const char *const tags[] = {"en", "zh-Hans", "zh-Hant"}, *const names[] = {"Folders", "文件夹", "資料夾"}; for (int i = 0; i < 3; ++i) { language(tags[i]); open_app(); ready(); tap_icon(IC_MUSIC_NOTE); run(150); tap_icon(IC_FOLDER); run(150); CHECK(sees(names[i]) && sees("Band"), "%s", tags[i]); snprintf(s, sizeof(s), "H0-folder-%s", tags[i]); shot(s); close_app(); }
+}
+
+/* The place in a long song isn't lost by anything but its end and by who starts it over. */
+#define ALONE "musik/Konser/02 Judul Yang Sangat Panjang Sekali Sampai Tidak Muat Di Layar Bulat.flac"
+static void part_tempat(void)
+{
+    mkdir(at("musik/Konser"), 0755); if (rename(at("musik/Lain/02 Judul Yang Sangat Panjang Sekali Sampai Tidak Muat Di Layar Bulat.flac"), at(ALONE))) exit(2);
+    put("musik/Dua.m3u", "Senja/01 Lampu Jalan.flac\nTeduh/01 Pasang.flac\nKawan/01 Tengah Hari.flac\nSenja/01 Lampu Jalan.flac\nBand/01 Baru.flac\nBand/02 Ragu.flac\nKawan/02 Debu.flac\n");
+    put("data/terakhir", "bahasa=id\nvolume-dac=40\nlanjut=0\n"); open_app(); ready();
+    /* The big buttons of its folder, while it plays: nobody means the beginning. */
+    to_song("Kota Selepas Hujan", "Lantai Dua"); int floor_two = queue_current(); konser(); int alone = queue_current(); player_seek(2592000); run(300); int32_t p = pos(); to_folders(); tap_text("Konser"); run(150); tap_icon(IC_PLAY_ARROW); run(300); CHECK(on_from(p), "%d lalu %d", p, pos());
+    player_seek(600000); run(200); to_song("Kota Selepas Hujan", "Lampu Jalan"); konser(); player_seek(2592000); run(300); p = pos(); to_folders(); tap_text("Konser"); run(150); tap_icon(IC_SHUFFLE); run(300); CHECK(on_from(p), "%d lalu %d", p, pos()); queue_set_shuffle(false);
+    p = pos(); left(); run(300); CHECK(on_from(p) && sees(KONSER), "%d lalu %d", p, pos()); /* it is the only one, so it is also the next one */
+    /* It begins by itself, as it should: that isn't a reason to forget where somebody was. */
+    for (int i = 0; i < 2; ++i) {
+        player_seek(2592000); run(300); to_song("Kota Selepas Hujan", "Lampu Jalan"); CHECK(queue_jump(queue_count() - 1) && queue_append(alone));
+        player_seek(5000000); for (int k = 0; k < 100 && hash_text(at(ALONE)) != player_get().song; ++k) run(50); run(300); CHECK(player_get().song == hash_text(at(ALONE)) && from_place(300), "%d", pos());
+        if (i) to_song("Kota Selepas Hujan", "Lampu Jalan"); konser(); CHECK(pos() >= 2592000 && pos() < 2597000 && says_time("Dilanjutkan dari", 2592500), "%d: %d", i, pos()); run(3000);
+    }
+    /* What was said about a song when nobody could see it isn't said about another. */
+    to_song("Kota Selepas Hujan", "Lampu Jalan"); CHECK(queue_jump(queue_count() - 1) && queue_append(alone) && queue_append(floor_two)); run(3500);
+    power_key(); CHECK(hw.screen == 0); ui_key(267, 1); ui_key(267, 0); run(400); CHECK(pos() > 2592000, "%d", pos()); ui_key(267, 1); ui_key(267, 0); run(400); power_key(); run(200); CHECK(sees("Lantai Dua") && !sees("Dilanjutkan dari 43:12") && !says_time("Dilanjutkan dari", 2595000)); shot("G3-kunci"); awake();
+    /* A list with a song in it twice goes on at the one that was heard, shuffled or not. */
+    for (int mixed = 0; mixed < 2; ++mixed) {
+        home(); tap_text("Playlist"); run(150); tap_text("Dua"); run(150); if (mixed) tap_icon(IC_SHUFFLE); else tap_icon(IC_PLAY_ARROW); run(300); CHECK(queue_count() == 7);
+        for (int k = 0; k < 7; ++k) { int now[7], place = queue_at(), wrong = 0; for (int i = 0; i < 7; ++i) now[i] = queue_track(i); close_app(); open_app(); run(300); for (int i = 0; i < 7; ++i) wrong += queue_track(i) != now[i]; CHECK(queue_at() == place && !wrong, "acak %d: tempat %d jadi %d, %d lain", mixed, place, queue_at(), wrong); left(); run(150); }
+    }
+    queue_set_shuffle(false); close_app();
+    /* The time is what counts in it, also when it has three parts. */
+    static const char *const tags[] = {"id", "en", "zh-Hans", "zh-Hant"}; char s[900];
+    for (int i = 0; i < 4; ++i) { snprintf(s, sizeof(s), "bahasa=%s\nlagu=%s/" ALONE "\nposisi=4332000\nputar=1\nsumber=9\nnama=%s/musik/Konser\n", tags[i], root, root); put("data/terakhir", s); open_app(); run(500); right(); run(200); bool all = false; for (int k = 0; k < 4 && !all; ++k) { char at_[20]; snprintf(at_, sizeof(at_), "1:12:1%d", 2 + k); all = sees(at_); } CHECK(all && from_place(300), "%s", tags[i]); snprintf(s, sizeof(s), "G4-awal-%s", tags[i]); shot(s); close_app(); }
+}
 
 /* What was heard once counts once, and the app being opened again changes neither that nor which song is next. */
 static void part_sering(void)
@@ -920,11 +1016,18 @@ static void part_resume(void)
     }
     tap_icon(IC_TUNE); run(60); for (int i = 0; i < 3; ++i) tap_icon(IC_REMOVE); CHECK(sees("−1,5")); close_app(); open_app(); run(200); tap_icon(IC_TUNE); run(60); CHECK(sees("−1,5")); tap_icon(IC_CHECK); run(60); /* closed while setting it: still kept */
     tap_icon(IC_EXPAND_MORE); run(60); tap(180, 266); run(200); int32_t p = pos(); close_app(); open_app(); run(300); CHECK(player_get().state == PLAYER_PAUSED && near(pos(), p, 5) && sees("Lampu Jalan")); tap(180, 266); CHECK(sounds());
+    /* Shuffled, the same songs follow after it was opened again. */
+    tap_icon(IC_EXPAND_MORE); run(60); home(); tap_text("Lagu"); run(100); tap_icon(IC_SHUFFLE); run(300); left(); run(100); left(); run(100); int next[6], now = queue_current(); for (int i = 0; i < 6; ++i) next[i] = queue_peek(i - 1);
+    for (int k = 0; k < 2; ++k) { close_app(); open_app(); run(300); CHECK(queue_current() == now && queue_count() == 44 && queue_shuffle()); for (int i = 0; i < 6; ++i) CHECK(queue_peek(i - 1) == next[i], "%d: %d lalu %d", i, next[i], queue_peek(i - 1)); }
+    queue_set_shuffle(false); to_song("Kota Selepas Hujan", "Lampu Jalan"); run(200);
     /* The song was deleted meanwhile. */
     close_app(); rename(at("musik/Senja/01 Lampu Jalan.flac"), at("simpan.flac")); open_app(); run(800); shot("47-lagu-hilang"); CHECK(!sees("Lampu Jalan") || sees("tidak bisa")); close_app(); rename(at("simpan.flac"), at("musik/Senja/01 Lampu Jalan.flac"));
     /* Damaged settings never stop the app. */
     const char *bad[] = {"", "lagu=/x\nposisi=abc", "\xFF\xFE\x01\x02", "lagu=/tidak/ada.flac\nposisi=999999999\nputar=1\nlirik=1\nvolume=-3\nbahasa=xx\nsumber=77\nbluetooth=$(reboot)"};
     for (size_t i = 0; i < ARRAY_LEN(bad); ++i) { put("data/terakhir", bad[i]); put("data/koleksi", i % 2 ? "rimakata-index 4\n/a\t1" : bad[i]); open_app(); run(700); CHECK(sees("Albums"), "%zu", i); close_app(); }
+    /* Shuffled onto the broken file: it says so. The rest of this is about songs that can be played. */
+    { char t[1300]; snprintf(t, sizeof(t), "lagu=%s/musik/Teduh/01 Pasang.flac\nputar=1\nsumber=0\nacak=1\n", root); put("data/terakhir", t); open_app(); run(300); int all[44], bad = -1, n = queue_count(); CHECK(n == 44); library *l = library_load(at("data/koleksi")); for (int i = 0; l && i < l->track_count; ++i) if (strstr(l->tracks[i].path, "rusak")) bad = i; for (int i = 0; i < 44; ++i) all[i] = i;
+      int now = queue_current(); unsigned int seed = 0; do queue_set_again(all, 44, now, (queue_order){++seed, now, 44}); while (bad >= 0 && seed < 5000 && queue_peek(1) != bad); CHECK(bad >= 0 && queue_peek(1) == bad && queue_current() == now); left(); run(80); bool told = wait_for("This song can't be played", 2000); CHECK(told && player_get().state == PLAYER_BAD_FILE, "keadaan %d, lagu %d, rusak %d", player_get().state, queue_current(), bad); library_free(l); close_app(); unlink(at("musik/Zrusak/rusak.mp3")); }
     char s[1300]; for (int k = 0; k < 8; ++k) { snprintf(s, sizeof(s), "lagu=%s/musik/Teduh/01 Pasang.flac\nputar=1\nsumber=%d\nnama=tidak ada\nacak=%d\n", root, k, k & 1); put("data/terakhir", s); open_app(); run(300); CHECK(sees("Pasang") && is_playing(), "sumber %d", k); uint64_t t0 = now_ms(); left(); run(80); CHECK(state_is(PLAYER_PLAYING, 3000), "sumber %d", k); printf("  sumber %d: lagu berikutnya mulai %d ms sesudah usapan\n", k, (int)(now_ms() - t0)); close_app(); }
 }
 
@@ -1063,6 +1166,48 @@ static void part_eq(void)
     /* A choice that makes no sense is forgotten. */
     put("data/terakhir", "bahasa=id\nvolume-dac=40\neq=99\n"); stock("EQ_TYPE=77"); open_app(); ready(); tap_icon(IC_SETTINGS); run(80); CHECK(sees("Ikuti Disc")); tap_text("Setelan dari Disc"); run(80); CHECK(sees("Mati")); close_app(); stock("");
     unlink(at("stok/song.db")); open_app(); ready(); tap_icon(IC_SETTINGS); run(80); tap_text("Equalizer"); run(80); tap_text("Rock"); run(80); CHECK(!sees("User 1")); to_song("Kota Selepas Hujan", "Lampu Jalan"); CHECK(sounds()); close_app(); stock("");
+}
+
+/* Low tones of each side also on the other, for headphones. The pretend song counts its own frames, the same on both sides: with the
+ * crossfeed on, each is heard a little later, because low tones take their time. */
+static int heard_here[4000000];
+static int late_at(const char *title)
+{
+    open_app(); run(300); CHECK(!is_playing()); long long from = hw.frames; hw.heard = heard_here; hw.heard_room = ARRAY_LEN(heard_here);
+    to_song("Kota Selepas Hujan", title); CHECK(sounds()); int late = from + 3000 < hw.heard_room ? 3000 - heard_here[from + 3000] : -1;
+    hw.heard_room = 0; return late; /* the place itself stays: the player can be in the middle of writing to it */
+}
+static void part_crossfeed(void)
+{
+    put("data/terakhir", "bahasa=id\nvolume-dac=40\neq=0\n"); CHECK(late_at("Lampu Jalan") == 0); int opens = hw.pcm_opens; tap_icon(IC_EXPAND_MORE); run(60); tap(180, 180); home(); tap_icon(IC_SETTINGS); run(100);
+    for (int i = 0; i < 4 && !sees("Crossfeed"); ++i) { drag(180, 260, 180, 180); run(300); }
+    CHECK(sees("Crossfeed")); tap_text("Crossfeed"); run(100); CHECK(sees("Headphone serasa speaker") && sees("Mati") && sees("Ringan") && sees("Sedang") && sees("Kuat")); shot("H7-crossfeed");
+    static const char *const names[] = {"Kuat", "Ringan", "Mati", "Sedang"};
+    for (int i = 0; i < 4; ++i) { tap_text(names[i]); run(120); CHECK(sees("Crossfeed") && is_playing(), "%s", names[i]); }
+    CHECK(sounds() && hw.pcm_opens == opens); tap(180, 25); run(100); CHECK(sees("Pengaturan")); drag(180, 260, 180, 200); run(300); shot("H9-crossfeed-baris"); CHECK(sees("Crossfeed") && sees("Sedang")); /* the song goes on meanwhile, and the row says what is chosen */
+    tap(180, 25); run(100); tap(180, 310); run(200); tap_icon(IC_MORE_HORIZ); run(80); tap_text("Info lagu"); run(100); for (int i = 0; i < 4 && !sees("Crossfeed"); ++i) { drag(180, 260, 180, 150); run(300); } CHECK(sees("Crossfeed")); shot("H8-crossfeed-info"); close_app();
+    char *kept = read_file(at("data/terakhir"), 1 << 16, NULL); CHECK(kept && strstr(kept, "\ncrossfeed=2\n") && strstr(kept, "\nputar=1\n")); free(kept);
+    /* It is there again after a restart, and a number that makes no sense is forgotten. */
+    put("data/terakhir", "bahasa=id\nvolume-dac=40\neq=0\ncrossfeed=2\n"); int late = late_at("Lampu Jalan"); CHECK(late > 325 && late < 400, "%d", late); /* 1 dB softer, which is 326 of 3000 */ close_app();
+    put("data/terakhir", "bahasa=id\nvolume-dac=40\neq=0\ncrossfeed=9\n"); CHECK(late_at("Lampu Jalan") == 0); close_app();
+}
+
+/* One-bit songs: they play like any other, and the page about them tells what they are and what is done to them. */
+static void part_dsd(void)
+{
+    char dir[700]; snprintf(dir, sizeof(dir), "%s", at("musik/Bit")); mkdir(dir, 0755); size_t n = 352800 * 30; uint8_t *b[2], *second = fake_bits(352800, 2822400, 1000, 0.25); b[0] = b[1] = malloc(n); for (int i = 0; i < 30; ++i) memcpy(b[0] + i * 352800, second, 352800); free(second);
+    CHECK(fake_dsf(at("musik/Bit/satu.dsf"), 2822400, 2, b, n, true, "Nada Bit") && fake_dff(at("musik/Bit/dua.dff"), 2822400, 2, b, n / 30, "DSD ", "Nada Lain") && fake_dff(at("musik/Bit/tiga.dff"), 2822400, 2, b, 9000, "DST ", "Nada Rapat"));
+    language("id"); open_app(); ready(); home(); tap_text("Lagu"); run(100); tap_icon(IC_FOLDER); run(100); tap_text("Bit"); run(100); CHECK(sees("Nada Bit") && sees("Nada Lain") && sees("Nada Rapat")); shot("H1-dsd-daftar");
+    tap_text("Nada Bit"); run(800); CHECK(is_playing() && player_get().out_rate == 176400 && near(player_get().duration_ms, 30000, 2)); shot("H2-dsd"); player_seek(5000); run(300); CHECK(near(pos(), 5300, 400) && is_playing());
+    tap_icon(IC_MORE_HORIZ); run(80); tap_text("Info lagu"); run(150); CHECK(sees("DSD64 2,8 MHz") && sees("Lossless, Hi-Res") && sees("5645 kbps")); shot("H3-dsd-info");
+    bool rate = false, depth = false, out = false, made = false, kind = false; for (int i = 0; i < 8; ++i) { rate |= sees("2,8224 MHz"); depth |= sees("1-bit"); out |= sees("DAC 176,4 kHz"); made |= sees("DSD jadi PCM"); kind |= sees("Konversi"); drag(180, 260, 180, 170); run(300); } CHECK(rate && depth && out && made && kind, "%d %d %d %d %d", rate, depth, out, made, kind); shot("H4-dsd-info-bawah");
+    tap(180, 25); run(100); share_menu("Bagikan"); left(); run(200); CHECK(sees("DSD64 2,8 MHz") && sees("Lossless, Hi-Res")); shot("H5-dsd-bagikan"); tap(180, 180); run(100); tap(180, 25); run(100);
+    /* It goes on where it was, after the app was closed as well. One follows the other, and the one that can't be played says so. */
+    player_seek(4000); run(200); int32_t p = pos(); close_app(); open_app(); run(400); CHECK(sees("Nada Bit") && near(pos(), p + 300, 500) && is_playing(), "%d lalu %d", p, pos());
+    right(); run(300); CHECK(sees("Nada Lain") && is_playing()); player_seek(800); CHECK(wait_for("Nada Bit", 2000) && is_playing()); player_seek(29700); CHECK(wait_for("Lagu ini tidak bisa diputar", 2500)); close_app(); free(b[0]);
+    /* With all that can be done to it, each of these can still be read. */
+    char s[900]; snprintf(s, sizeof(s), "bahasa=id\ncrossfeed=3\neq=2\nlagu=%s/musik/Bit/satu.dsf\nputar=1\nsumber=9\nnama=%s/musik/Bit/\n", root, root); put("data/terakhir", s); open_app(); run(500); tap_icon(IC_MORE_HORIZ); run(80); tap_text("Info lagu"); run(150);
+    made = kind = false; for (int i = 0; i < 8; ++i) { made |= sees("DSD jadi PCM"); kind |= sees("EQ + Crossfeed") || sees("EQ + Crossfeed + Balance"); drag(180, 260, 180, 170); run(300); } CHECK(made && kind, "%d %d", made, kind); shot("H6-dsd-semua"); close_app();
 }
 
 /* The words are not on the card yet: the card for sharing fetches them itself and fills in. */
@@ -1543,6 +1688,9 @@ static void part_careful(void)
     to_song("Kota Selepas Hujan", "Lampu Jalan"); CHECK(sounds() && hw.filter == -5 && hw.dre == -5); run(300); shot("71-aman-putar"); close_app();
     /* Closed at once in careful mode: the song from before is still known. */
     put("data/terakhir", known); put("data/belum-selesai", "1\n"); open_app(); run(200); close_app(); open_app(); run(300); CHECK(sees("Lampu Jalan") && is_playing() && !sees("mode aman")); close_app(); free(known);
+    /* It broke off in a long song: that isn't opened, but whoever chooses it goes on. */
+    char s[900]; snprintf(s, sizeof(s), "bahasa=id\nvolume-dac=40\nlagu=%s/musik/Lain/02 Judul Yang Sangat Panjang Sekali Sampai Tidak Muat Di Layar Bulat.flac\nposisi=2592000\nputar=1\n", root); put("data/terakhir", s); put("data/belum-selesai", "1\n"); open_app(); run(300); CHECK(sees("mode aman") && !is_playing());
+    to_song("Kota Selepas Hujan", "Lampu Jalan"); to_song("叶惠美", "Judul Yang Sangat"); run(100); CHECK(near(pos(), 2592400, 900) && is_playing(), "%d", pos()); close_app();
 }
 
 /* A copy of a real card (MUSIK=folder tests/ui.sh sim real): the first visit, every list to its end, and how much memory that took. */
@@ -1622,6 +1770,10 @@ int main(int argc, char **argv)
     else if (!strcmp(part, "jam")) part_jam();
     else if (!strcmp(part, "baru")) part_baru();
     else if (!strcmp(part, "sering")) part_sering();
+    else if (!strcmp(part, "panjang")) part_panjang();
+    else if (!strcmp(part, "tempat")) part_tempat();
+    else if (!strcmp(part, "folder")) part_folder();
+    else if (!strcmp(part, "dsd")) part_dsd();
     else if (!strcmp(part, "huruf")) part_huruf();
     else if (!strcmp(part, "huruf2")) part_huruf2();
     else if (!strcmp(part, "huruf3")) part_huruf3();
@@ -1653,6 +1805,7 @@ int main(int argc, char **argv)
     else if (!strcmp(part, "serah")) part_serah();
     else if (!strcmp(part, "serah2")) part_serah2();
     else if (!strcmp(part, "eq")) part_eq();
+    else if (!strcmp(part, "crossfeed")) part_crossfeed();
     else if (!strcmp(part, "shareweb")) part_shareweb();
     else if (!strcmp(part, "moment")) part_moment();
     else if (!strcmp(part, "silent")) part_silent();

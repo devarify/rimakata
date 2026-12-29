@@ -10,6 +10,7 @@
 #include "check.h"
 #include "decoder.h"
 #include "eq.h"
+#include "fake_dsd.h"
 #include "fake_song.h"
 #include "fake_hw.h"
 #include "player.h"
@@ -444,6 +445,58 @@ static void part_charge(void)
     for (int i = 0; i < line.count; ++i) CHECK(line.what[i] == METER || line.what[i] == METER_END); /* never anything unknown to a power chip */
 }
 
+/* One-bit songs. They come at 176.4 kHz where every number is played as it is, and at 44.1 where the system would lower the rate itself. */
+static const char *one_bit(const char *name, int rate, int ms)
+{
+    static char p[6][200]; static int i; i = (i + 1) % 6; snprintf(p[i], sizeof(p[i]), "%s/%s", dir, name);
+    size_t n = (size_t)((int64_t)rate / 8 * ms / 1000); uint8_t *b[2]; b[0] = fake_bits(n, rate, 1000, 0.5); b[1] = b[0];
+    if (!(strstr(name, "dsf") ? fake_dsf(p[i], rate, 2, b, n, true, NULL) : fake_dff(p[i], rate, 2, b, n, strstr(name, "rapat") ? "DST " : "DSD ", NULL))) exit(2);
+    free(b[0]); return p[i];
+}
+static int loudest(long long from, int n) { int most = 0; for (long long i = from; i < from + n && i < hw.heard_room; ++i) most = abs(hw.heard[i]) > most ? abs(hw.heard[i]) : most; return most; }
+static int decoder_asked(void) { void *l = dlopen(getenv("RIMAKATA_DECODER"), RTLD_NOW | RTLD_NOLOAD); int *n = l ? dlsym(l, "fake_decoder_asked") : NULL; if (!n) exit(2); return *n; }
+static void part_dsd(void)
+{
+    if (!getenv("RIMAKATA_ALSA")) { printf("tanpa RIMAKATA_ALSA\n"); exit(2); }
+    ao_alsa_library = getenv("RIMAKATA_ALSA"); void *lib = dlopen(ao_alsa_library, RTLD_NOW); if (!lib) exit(2);
+    int *opens = dlsym(lib, "fake_alsa_opens"), *peak = dlsym(lib, "fake_alsa_peak"); long long *far = dlsym(lib, "fake_alsa_frames");
+    const char *a = one_bit("a.dsf", 2822400, 6000), *rare = one_bit("j.dff", 3072000, 2000), *brief = one_bit("p.dsf", 2822400, 700), *flac = song("f.flac", "ms=900\nrate=44100"); ao_set_volume(100); ao_set_far_volume(100);
+    long long from = hw.frames; player_play(a, 0, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(500);
+    player_status s = player_get(); CHECK(s.out_rate == 176400 && s.duration_ms == 6000 && s.raised == 1 && s.gain_db == 0 && near(s.position_ms, 500, 120) && hw.underruns == 0, "%d Hz, %d dari %d ms", s.out_rate, s.position_ms, s.duration_ms);
+    CHECK(near(loudest(from + 1000, 50000) / 1000000, 1077, 8), "%d", loudest(from + 1000, 50000)); /* the tone alone is 1073.7; the rest is what DSD has above hearing */
+    player_seek(3000); rest(300); CHECK(near(player_get().position_ms, 3250, 150)); player_pause(true); CHECK(wait_state(PLAYER_PAUSED, 700)); player_pause(false); CHECK(wait_state(PLAYER_PLAYING, 700)); int once = hw.pcm_opens;
+    /* One after the other without a break, as with any songs of the same rate. */
+    player_play(brief, 0, false); player_next(brief); CHECK(wait_state(PLAYER_PLAYING, 1500)); once = hw.pcm_opens; CHECK(wait_turn(1, 2000) && hw.pcm_opens == once && hw.underruns == 0, "%u kali, dibuka lagi %d kali, %d kosong", player_get().turns, hw.pcm_opens - once, hw.underruns); CHECK(wait_state(PLAYER_ENDED, 2000)); player_seek(100); CHECK(wait_state(PLAYER_PLAYING, 700));
+    player_play(rare, 0, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); CHECK(player_get().out_rate == 192000 && player_get().duration_ms == 2000);
+    /* A concert cut into songs in the middle of the music: nothing is heard of the cut. */
+    { uint8_t *all = fake_bits(352800, 2822400, 100, 0.5); size_t cut = 176400 / 3528 * 3528 + 880; char x[200], y[200]; snprintf(x, sizeof(x), "%s/konser1.dsf", dir); snprintf(y, sizeof(y), "%s/konser2.dsf", dir);
+      if (!fake_dsf(x, 2822400, 2, (uint8_t *[]){all, all}, cut, true, NULL) || !fake_dsf(y, 2822400, 2, (uint8_t *[]){all + cut, all + cut}, 352800 - cut, true, NULL)) exit(2); free(all);
+      player_play(x, 0, false); player_next(y); from = hw.frames; CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(900); CHECK(player_get().song == hash_text(y) && player_get().state == PLAYER_PLAYING); int jump = 0; for (long long i = from + 20000; i < from + 150000 && i < hw.frames && i < hw.heard_room; ++i) { int d = abs(hw.heard[i] / 2 - hw.heard[i - 1] / 2); jump = d > jump ? d : jump; } CHECK(jump < 1 << 24 && jump > 1 << 20, "loncatan %.3f, %lld dari %lld", jump / 1073741824.0, from, hw.frames); }
+    /* To the headphones in the middle of a song, and back: the place stays, the rate changes. */
+    player_play(a, 1000, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(200); ao_route("AA:BB:CC:00:00:01"); player_seek(2000); rest(900); long long f0 = *far; *peak = 0; rest(500);
+    CHECK(player_get().out_rate == 44100 && player_get().state == PLAYER_PLAYING && near(player_get().position_ms, 3200, 300) && near((int)(*far - f0), 22050, 4000), "%d Hz, %d ms, %lld", player_get().out_rate, player_get().position_ms, *far - f0); CHECK(near(*peak, 16384, 100), "%d", *peak);
+    player_seek(1000); rest(200); CHECK(player_get().out_rate == 44100 && near(player_get().position_ms, 1100, 250)); int o = *opens;
+    player_play(flac, 0, false); player_next(brief); CHECK(wait_state(PLAYER_PLAYING, 1500)); CHECK(wait_turn(3, 2500) && *opens == o && player_get().out_rate == 44100, "%d kali", *opens - o); /* both at 44.1: no break */
+    player_play(a, 1000, true); CHECK(wait_state(PLAYER_PAUSED, 1500)); ao_route(""); player_seek(1500); rest(100); CHECK(player_get().state == PLAYER_PAUSED && player_get().position_ms == 1500 && player_get().out_rate == 176400, "%d, %d ms, %d Hz", player_get().state, player_get().position_ms, player_get().out_rate);
+    player_pause(false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(300); CHECK(near(player_get().position_ms, 1750, 150));
+    /* A small DAC on the cable that doesn't know such rates still plays it. */
+    hw.usb_card = 2; hw.usb_most_bytes = 4; hw.usb_most_rate = 192000; port.sound = dir; mkdir(at_place(1, "card2", NULL, 0), 0755); at_place(1, "card2/pcm0p", "", 0); cards(" 2 [PD6 ]: USB-Audio - AKLIAM PD6\n");
+    ao_route(AO_USB); player_play(a, 0, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); CHECK(player_get().out_rate == 176400); hw.usb_most_rate = 96000; player_play(a, 0, false); player_stop(); player_start(NULL); player_play(a, 500, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); rest(300);
+    CHECK(player_get().out_rate == 44100 && near(player_get().position_ms, 750, 150), "%d Hz", player_get().out_rate);
+    /* The cable goes in while the song plays, or waits: it goes on there, and back at the sockets it is whole again. */
+    for (int i = 0; i < 2; ++i) {
+        ao_route(""); player_seek(1000); CHECK(wait_state(PLAYER_PLAYING, 700)); rest(200); CHECK(player_get().out_rate == 176400 && near(player_get().position_ms, 1200, 150), "%d Hz, %d ms", player_get().out_rate, player_get().position_ms);
+        if (i) { player_pause(true); CHECK(wait_state(PLAYER_PAUSED, 700)); }
+        ao_route(AO_USB); player_seek(2000); rest(200); if (i) { CHECK(player_get().state == PLAYER_PAUSED); player_pause(false); } CHECK(wait_state(PLAYER_PLAYING, 700)); rest(200);
+        CHECK(player_get().state == PLAYER_PLAYING && player_get().out_rate == 44100 && near(player_get().position_ms, 2300, 200), "%d: %d, %d Hz, %d ms", i, player_get().state, player_get().out_rate, player_get().position_ms);
+    }
+    ao_route("");
+    /* Packed as DST, or no DSD at all behind the name: refused, never given to anybody who might play the bits as noise. */
+    char p[200]; snprintf(p, sizeof(p), "%s/palsu.dsf", dir); write_file(p, "FAKE\nms=9000\n", 13); char other[200]; snprintf(other, sizeof(other), "%s/samaran.wav", dir); const char *no[] = {one_bit("rapat.dff", 2822400, 100), p, other}; if (rename(no[0], other)) exit(2); one_bit("rapat.dff", 2822400, 100);
+    int asked = decoder_asked(); for (int i = 0; i < 3; ++i) { player_play(no[i], 0, false); CHECK(wait_state(PLAYER_BAD_FILE, 1500), "%d", i); } CHECK(decoder_asked() == asked, "%d", decoder_asked() - asked);
+    player_play(a, 0, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); dlclose(lib);
+}
+
 int main(int argc, char **argv)
 {
     const char *part = argc > 1 ? argv[1] : "basic";
@@ -462,6 +515,7 @@ int main(int argc, char **argv)
     else if (!strcmp(part, "sigap")) part_sigap();
     else if (!strcmp(part, "charge")) part_charge();
     else if (!strcmp(part, "gapless")) part_gapless();
+    else if (!strcmp(part, "dsd")) part_dsd();
     else if (!strcmp(part, "clocks")) part_clocks();
     else if (!strcmp(part, "lain")) part_others();
     else part_sleep();

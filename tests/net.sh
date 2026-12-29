@@ -19,7 +19,7 @@ tool udhcpc 'touch "$R/ip"'
 tool ifconfig 'if [ $# = 1 ]; then [ -f "$R/ip" ] && [ -f "$R/radio" ] && echo "          inet addr:10.0.0.7  Bcast:10.0.0.255"; elif [ "$2" = down ]; then rm -f "$R/ip"; fi; exit 0'
 # Quick sleeps: the script waits whole seconds for real hardware.
 tool sleep '/bin/sleep 0.05'
-rm -rf /tmp/rimakata-wifi
+rm -rf /tmp/rimakata-wifi/pid /tmp/rimakata-wifi/ctrl # not the folder: the parts for the screens write to it at the same time
 python3 -I "$(dirname "$0")/server.py" "$R/s.pem" "$R/s.key" "$R/port" & server=$!
 for i in $(seq 100); do [ -s "$R/port" ] && break; /bin/sleep 0.05; done
 PATH="$R/bin:$PATH" timeout 100 $program "$R" "$(cat "$R/port")" "$R/ca.pem"; code=$?

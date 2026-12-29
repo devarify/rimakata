@@ -18,6 +18,7 @@ typedef struct {
     int volume, far_volume, usb_volume; /* sockets, Bluetooth, USB */
     int volume_before_14;   /* of the sockets, as versions up to 1.3.0 counted it; -1: none was saved */
     int eq;                 /* -1 as on the Disc, 0 off, or a preset */
+    int cross;              /* CROSS_OFF at first, or how strong */
     int color;              /* of the menus, 0 to THEME_COUNT - 1 */
     int ears;               /* EARS_REST and EARS_USB, both on at first */
     char bluetooth[18]; /* the headphones in use, or empty */
@@ -37,6 +38,9 @@ typedef struct {
     int source;       /* what the queue was made from, its name, and when: a plays_now() */
     char source_name[1024];
     int source_since;
+    unsigned int order_seed; /* how it was shuffled, a queue_order */
+    int order_first, order_count;
+    int list_at; /* the place of the song in the source: it may be there twice */
 } saved_state;
 
 /* Folder for settings. Falls back to memory only when it can't be written. */
@@ -48,5 +52,8 @@ void store_save(const saved_state *state);
 /* Lyric timing per song, in ms, kept within 10 s. Headphones have one too, under a name that no song has. */
 int store_shift(const char *song);
 void store_set_shift(const char *song, int ms);
+/* Where a song was left, in ms from its beginning, for the last ones it was set for; 0: nothing is known, or no longer. */
+int store_place(const char *song);
+void store_set_place(const char *song, int ms);
 
 #endif

@@ -11,7 +11,10 @@
 #include "cell.h"
 #include "check.h"
 #include "clock.h"
+#include "dsd.h"
 #include "eq.h"
+#include "fake_dsd.h"
+#include "folders.h"
 #include "fake_hw.h"
 #include "fake_song.h"
 #include "library.h"
@@ -129,7 +132,7 @@ static void test_text(void)
     CHECK(!strcmp(s, "/a.b/lagu"));
     path_stem(s, sizeof(s), "/a/.x");
     CHECK(!strcmp(s, "/a/.x"));
-    CHECK(library_is_audio("a.FLAC") && !library_is_audio("._a.flac") && !library_is_audio("a.dsf") && !library_is_audio("flac"));
+    CHECK(library_is_audio("a.FLAC") && !library_is_audio("._a.flac") && library_is_audio("a.dsf") && library_is_audio("a.DFF") && !library_is_audio("a.dsd") && !library_is_audio("flac"));
 }
 
 static void put(const char *dir, const char *name, const char *text)
@@ -201,6 +204,230 @@ static void test_equalizer(void)
     for (int i = 1; i < 48000; ++i) step = fmax(step, fabs((double)out[i * 2] - out[i * 2 - 2]));
     CHECK(step < own * 1.25, "loncatan %.0f, lagunya sendiri %.0f", step, own);
     eq_set(NULL);
+}
+
+/* How loud a tone comes out on both sides: left only (0), the same on both (1), or against each other (-1). */
+static void crossed(int strength, unsigned int rate, double hz, double right, double *a, double *b)
+{
+    static int32_t s[96000 * 2];
+    int n = 96000;
+    for (int i = 0; i < n; ++i) {
+        double v = sin(2 * M_PI * hz * i / rate) * 500e6;
+        s[i * 2] = (int32_t)v, s[i * 2 + 1] = (int32_t)(v * right);
+    }
+    eq_set(NULL); eq_cross(strength); eq_rate(rate);
+    for (int i = 0; i < n; i += 480) eq_run(s + i * 2, 480);
+    *a = *b = 0;
+    for (int i = n / 2; i < n; ++i) *a = fmax(*a, fabs((double)s[i * 2])), *b = fmax(*b, fabs((double)s[i * 2 + 1]));
+    *a = 20 * log10(*a / 500e6 + 1e-9), *b = 20 * log10(*b / 500e6 + 1e-9);
+}
+
+static void test_cross(void)
+{
+    static const double level[] = {0, 9.5, 6, 4.5}; /* how much softer the low tones are on the other side */
+    static const unsigned int rates[] = {44100, 96000, 192000};
+    double a, b;
+    for (int r = 0; r < 3; ++r) {
+        for (int k = CROSS_LIGHT; k < CROSS_COUNT; ++k) {
+            crossed(k, rates[r], 40, 0, &a, &b);
+            CHECK(fabs(a - b - level[k]) < 0.5, "%d, %u Hz: rendah terpisah %.2f dB", k, rates[r], a - b);
+            crossed(k, rates[r], 10000, 0, &a, &b);
+            CHECK(a - b > 20 && a > -4.5 && a < -0.9, "%d, %u Hz: tinggi %.2f dan %.2f dB", k, rates[r], a, b);
+            /* What is in the middle keeps its sound: singing doesn't become dull or loud. */
+            double low = 9, high = -99;
+            for (double hz = 30; hz < 18000; hz *= 1.5) {
+                crossed(k, rates[r], hz, 1, &a, &b);
+                CHECK(fabs(a - b) < 0.01, "%g dan %g", a, b);
+                low = fmin(low, a), high = fmax(high, a);
+            }
+            CHECK(high < -0.95 && low > -3.5, "%d, %u Hz: tengah dari %.2f sampai %.2f dB", k, rates[r], low, high);
+        }
+    }
+    /* Off, or a number that means nothing: not one bit is changed. */
+    static int32_t in[4800 * 2], out[4800 * 2];
+    for (int i = 0; i < 9600; ++i) in[i] = (int32_t)((uint32_t)i * 2654435761u);
+    int none[] = {CROSS_OFF, -1, CROSS_COUNT, 99};
+    for (int i = 0; i < 4; ++i) { memcpy(out, in, sizeof(in)); eq_cross(none[i]); eq_rate(44100); eq_run(out, 4800); CHECK(!memcmp(in, out, sizeof(in)), "%d", none[i]); }
+    /* The loudest there is, on one side or against each other: it never wraps round. */
+    for (int k = CROSS_LIGHT; k < CROSS_COUNT; ++k) {
+        int wrong = 0;
+        for (int i = 0; i < 9600; ++i) in[i] = i / 200 % 2 ? INT32_MAX : INT32_MIN;
+        memcpy(out, in, sizeof(in)); eq_cross(k); eq_rate(44100); eq_run(out, 4800);
+        for (int i = 200; i < 9600; ++i) if (i % 200 > 190) wrong += (in[i] > 0) != (out[i] > 0);
+        CHECK(!wrong, "%d: %d", k, wrong);
+    }
+    /* Loud records as they are sold, pressed against the limit: nothing is cut off. */
+    for (int k = CROSS_LIGHT; k < CROSS_COUNT; ++k) for (int kind = 0; kind < 2; ++kind) {
+        static int32_t loud[48000 * 2]; double l = 0, r = 0; int cut = 0; srand(1); eq_set(NULL); eq_cross(k); eq_rate(48000);
+        for (int i = 0; i < 48000; ++i) {
+            double at = 2 * M_PI * i / 48000, v[2]; l += 0.3 * (2.0 * rand() / RAND_MAX - 1 - l), r += 0.3 * (2.0 * rand() / RAND_MAX - 1 - r);
+            if (kind) v[0] = 1.3 * (sin(55 * at) + 0.7 * sin(330 * at)), v[1] = 1.3 * (sin(55 * at) + 0.7 * sin(415 * at)); else v[0] = 1.62 * (sin(60 * at) + l), v[1] = 1.62 * (sin(60 * at) + r);
+            for (int c = 0; c < 2; ++c) loud[i * 2 + c] = v[c] >= 1 ? INT32_MAX : v[c] <= -1 ? INT32_MIN : (int32_t)(v[c] * INT32_MAX);
+        }
+        for (int i = 0; i < 48000; i += 480) eq_run(loud + i * 2, 480);
+        for (int i = 0; i < 96000; ++i) cut += loud[i] == INT32_MAX || loud[i] == INT32_MIN;
+        CHECK(!cut, "%d, macam %d: %d terpotong", k, kind, cut);
+    }
+    /* Another crossfeed leaves the curve alone: the bass goes on as if it had been like that from the start. */
+    {
+        static int32_t always[48000 * 2], later[48000 * 2]; eq_curve bass; double off = 0; eq_preset(4, &bass);
+        for (int i = 0; i < 96000; ++i) always[i] = later[i] = (int32_t)(sin(2 * M_PI * 60 * (i / 2) / 48000) * 1e9);
+        eq_set(&bass); eq_cross(CROSS_MEDIUM); eq_rate(48000); eq_reset(); for (int i = 0; i < 48000; i += 480) eq_run(always + i * 2, 480);
+        eq_cross(CROSS_OFF); eq_rate(48000); eq_reset(); for (int i = 0; i < 48000; i += 480) { if (i == 24000) eq_cross(CROSS_MEDIUM); eq_run(later + i * 2, 480); }
+        for (int i = 24500 * 2; i < 96000; ++i) off = fmax(off, fabs((double)always[i] - later[i])); CHECK(off < 1e6, "meleset %.4f", off / 1e9); eq_set(NULL); eq_cross(0);
+    }
+    /* Together with a curve, and switched on, off and over while the music plays: no click. */
+    eq_curve c; double step = 0, own = 2 * M_PI * 200 / 48000 * 1e9;
+    static int32_t s[48000 * 2];
+    for (int i = 0; i < 48000; ++i) s[i * 2] = (int32_t)(sin(2 * M_PI * 200 * i / 48000) * 1e9), s[i * 2 + 1] = 0;
+    eq_cross(0); eq_set(NULL); eq_rate(48000);
+    for (int i = 0, k = 0; i < 48000; i += 480) { if (i % 4800 == 0) { eq_cross(k = (k + 3) % 4); if (i % 9600 == 0) eq_preset(2, &c), eq_set(k ? &c : NULL); } eq_run(s + i * 2, 480); }
+    for (int i = 1; i < 48000; ++i) for (int k = 0; k < 2; ++k) step = fmax(step, fabs((double)s[i * 2 + k] - s[i * 2 - 2 + k]));
+    CHECK(step < own * 1.25, "loncatan %.0f, lagunya sendiri %.0f", step, own);
+    /* After a jump nothing of the old place is heard any more. */
+    eq_set(NULL); eq_cross(CROSS_STRONG); eq_rate(48000);
+    for (int i = 0; i < 9600; ++i) in[i] = 1 << 30;
+    eq_run(in, 4800); eq_reset(); memset(out, 0, sizeof(out)); eq_run(out, 4800);
+    int left_over = 0; for (int i = 0; i < 9600; ++i) left_over += out[i] != 0;
+    CHECK(!left_over, "%d", left_over);
+    eq_cross(CROSS_OFF); eq_set(NULL);
+}
+
+/* Everything a song gives, in odd portions. */
+static int32_t *dsd_all(const char *path, bool narrow, int *frames, dsd_sound *s)
+{
+    *frames = 0;
+    if (!dsd_open(path, narrow, s)) return NULL;
+    int room = 1 << 17, n; int32_t *out = malloc((size_t)room * 8);
+    static const int parts[] = {512, 1, 333, 2, 1024};
+    for (int i = 0; *frames + 1024 <= room && (n = dsd_read(out + *frames * 2, parts[i % 5])) > 0; ++i) *frames += n;
+    return out;
+}
+
+/* The filter, measured from outside: one bit is turned over at a time, and what changes in the sound is its answer. From all the answers
+ * together follows how loud any frequency comes through, also those far above hearing that must not fold down into the music. */
+static void dsd_filter(const char *path, int rate, bool narrow)
+{
+    int step = rate / (rate % 44100 ? 48000 : 44100) / (narrow ? 1 : 4), gap = 200, n[2];
+    size_t bytes = (size_t)(step * gap * (step + 2)) / 8;
+    uint8_t *b[2] = {fake_bits(bytes, rate, 0, 0), fake_bits(bytes, rate, 0, 0)}; dsd_sound s; int32_t *out[2];
+    CHECK(fake_dsf(path, rate, 2, b, bytes, true, NULL)); out[0] = dsd_all(path, narrow, &n[0], &s);
+    int *turned = malloc(sizeof(int) * (size_t)step);
+    for (int k = 0; k < step; ++k) {
+        int at = (gap * (k + 1)) * step + k; turned[k] = b[0][at / 8] >> (7 - at % 8) & 1 ? -1 : 1; b[0][at / 8] ^= (uint8_t)(0x80 >> at % 8);
+    }
+    CHECK(fake_dsf(path, rate, 2, b, bytes, true, NULL)); out[1] = dsd_all(path, narrow, &n[1], &s);
+    CHECK(out[0] && out[1] && n[0] == n[1] && n[0] == (int)bytes * 8 / step, "%d Hz: %d %d", rate, n[0], n[1]);
+    if (out[0] && out[1] && n[0] == n[1]) {
+        int half = gap / 2, most = 0, other = 0; double *h = calloc((size_t)(gap * step), sizeof(double)); /* h[t]: what a bit adds to the frame t - half * step bits after it */
+        for (int k = 0; k < step; ++k)
+            for (int i = 0; i < gap; ++i) {
+                int frame = gap * (k + 1) - half + i, t = frame * step - (gap * (k + 1) * step + k) + half * step;
+                if (t >= 0 && t < gap * step) h[t] = ((double)out[1][frame * 2] - out[0][frame * 2]) * turned[k] / 2 / 2147483648.0;
+            }
+        for (int i = 0; i < n[0]; ++i) other += out[0][i * 2 + 1] != out[1][i * 2 + 1], most = abs(out[0][i * 2]) > most && i > 100 && i < n[0] - 100 ? abs(out[0][i * 2]) : most;
+        CHECK(!other && most < 3000, "%d Hz: kanan berubah %d, senyap %d", rate, other, most); /* silence stays below -117 dB */
+        for (int m = 0; m <= step / 2; m += m < 9 ? 1 : 5) {
+            static const double near_to[] = {0, 1000, 10000, 15000, 19500, 22000};
+            for (int k = 0; k < (narrow ? 10 : 12); ++k) {
+                double hz = (double)rate / step * m + near_to[k / 2] * (k % 2 ? -1 : 1), re = 0, im = 0;
+                if (hz < 0 || (k == 1)) continue;
+                double w = 2 * M_PI * hz / rate, c = cos(w * (-half * step - 0.5)), d = sin(w * (-half * step - 0.5)), cw = cos(w), sw = sin(w), next; /* a frame lies between two bits */
+                for (int t = 0; t < gap * step; ++t) { re += h[t] * c; im += h[t] * d; next = c * cw - d * sw; d = c * sw + d * cw; c = next; }
+                if (!m) CHECK(fabs(20 * log10(fabs(re))) < 0.02 && re > 0 && fabs(im) < 1e-5, "%d Hz: %g Hz lewat %.4f dB, geser %g", rate, hz, 20 * log10(fabs(re)), im);
+                else CHECK(hypot(re, im) < 2e-6, "%d Hz: %g Hz melipat dengan %.1f dB", rate, hz, 20 * log10(hypot(re, im)));
+            }
+        }
+        free(h);
+    }
+    for (int i = 0; i < 2; ++i) free(b[i]), free(out[i]);
+    free(turned);
+}
+
+/* How loud one tone is in the sound. */
+static double tone(const int32_t *s, int n, double hz, int rate)
+{
+    double re = 0, im = 0, all = 0;
+    for (int i = 0; i < n; ++i) { double w = 0.5 - 0.5 * cos(2 * M_PI * i / n), v = s[i * 2] / 2147483648.0 * w; re += v * cos(2 * M_PI * hz * i / rate); im += v * sin(2 * M_PI * hz * i / rate); all += w; }
+    return 2 * hypot(re, im) / all;
+}
+
+/* A file of the test itself: without waiting until it is really on the disk, unlike write_file. */
+static bool scribble(const char *path, const void *data, size_t n) { FILE *f = fopen(path, "wb"); bool ok = f && fwrite(data, 1, n, f) == n; return f && !fclose(f) && ok; }
+static void test_dsd(const char *root)
+{
+    char p[300], q[300];
+    snprintf(p, sizeof(p), "%s/satu.dsf", root); snprintf(q, sizeof(q), "%s/dua.dff", root);
+    static const int rates[] = {2822400, 5644800, 11289600, 3072000};
+    for (int i = 0; i < 4; ++i) dsd_filter(p, rates[i], false);
+    dsd_filter(p, 2822400, true); dsd_filter(p, 6144000, true);
+    /* The same sound in every kind of file gives the same frames, and left stays left. */
+    int k_; int32_t few_[20]; int rate = 2822400, n[4]; size_t bytes = 40001; dsd_sound s; track_info t;
+    uint8_t *b[6]; for (int i = 0; i < 6; ++i) b[i] = fake_bits(bytes, rate, 1000 * (i + 1), i == 1 ? 0.25 : 0.5);
+    int32_t *a[4];
+    CHECK(fake_dsf(p, rate, 2, b, bytes, true, "Bit Tunggal")); a[0] = dsd_all(p, false, &n[0], &s);
+    CHECK(a[0] && s.rate == 176400 && s.channels == 2 && s.duration_ms == 113 && n[0] == 20000, "%d Hz, %d kanal, %d ms, %d", s.rate, s.channels, s.duration_ms, n[0]);
+    if (a[0]) {
+        double loud[4] = {tone(a[0] + 2000, 17640, 1000, 176400), tone(a[0] + 2000, 17640, 2000, 176400), tone(a[0] + 2001, 17640, 1000, 176400), tone(a[0] + 2001, 17640, 2000, 176400)};
+        CHECK(fabs(loud[0] - 0.5) < 0.002 && fabs(loud[3] - 0.25) < 0.002 && loud[1] < 1e-4 && loud[2] < 1e-4, "%g %g %g %g", loud[0], loud[1], loud[2], loud[3]);
+        double hiss = 0; for (int hz = 3000; hz < 20000; hz += 500) hiss = fmax(hiss, tone(a[0] + 2000, 17640, hz, 176400)); CHECK(hiss < 3e-4, "desis %.1f dB", 20 * log10(hiss));
+    }
+    CHECK(tags_read(p, &t) && !strcmp(t.title, "Bit Tunggal") && !strcmp(t.artist, "Senja Utara") && !strcmp(t.codec, "DSD64") && t.rate == rate && t.bits == 1 && t.channels == 2 && t.kbit == 5645 && t.lossless && t.duration_ms == 113, "%s %s %d %d %d", t.title, t.codec, t.rate, t.kbit, t.duration_ms);
+    CHECK(fake_dsf(p, rate, 2, b, bytes, false, NULL)); a[1] = dsd_all(p, false, &n[1], &s);
+    CHECK(fake_dff(q, rate, 2, b, bytes, "DSD ", "Bit Lain")); a[2] = dsd_all(q, false, &n[2], &s);
+    CHECK(tags_read(q, &t) && !strcmp(t.title, "Bit Lain") && !strcmp(t.codec, "DSD64") && t.duration_ms == 113 && t.kbit == 5645, "%s %s", t.title, t.codec);
+    CHECK(fake_dff(q, rate, 6, b, bytes, "DSD ", NULL)); a[3] = dsd_all(q, false, &n[3], &s); CHECK(s.channels == 6);
+    for (int i = 1; i < 4; ++i) CHECK(a[i] && n[i] == n[0] && !memcmp(a[i], a[0], (size_t)n[0] * 8), "macam %d: %d frame", i, n[i]);
+    /* A jump lands on the frame, forwards and back, and beyond the end there is only the end. */
+    int narrow; int32_t *low = dsd_all(q, true, &narrow, &s); CHECK(low && narrow == 5000 && s.rate == 44100 && s.duration_ms == 113, "%d frame, %d Hz", narrow, s.rate);
+    if (low) { double loud[2] = {tone(low + 500, 4410, 1000, 44100), tone(low + 501, 4410, 2000, 44100)}; CHECK(fabs(loud[0] - 0.5) < 0.002 && fabs(loud[1] - 0.25) < 0.002, "%g %g", loud[0], loud[1]); }
+    static const int to[] = {50, 0, 110, 1, 37, 20};
+    for (int k = 0; k < 2; ++k) {
+        const int32_t *all = k ? low : a[0];
+        CHECK(dsd_open(q, k, &s) && dsd_is_open());
+        for (int i = 0; i < 6 && all; ++i) { int32_t got[200]; int at = to[i] * (k ? 441 : 1764) / 10; dsd_seek(to[i]); int m = dsd_read(got, 100); CHECK(m == 100 && !memcmp(got, all + at * 2, 800), "%d: %d ms", k, to[i]); }
+    }
+    free(low);
+    int32_t few[20]; dsd_seek(5000); CHECK(dsd_read(few, 10) == -1); dsd_seek(-5); CHECK(dsd_read(few, 10) == 10); dsd_close(); CHECK(!dsd_is_open() && dsd_read(few, 10) == -1); dsd_close();
+    /* A record cut into songs in the middle of the music: joined again there is nothing to be heard of the cut, not one number differs. */
+    for (int kind = 0; kind < 8; ++kind) {
+        int hz = kind & 1 ? 11289600 : 2822400, step = hz / 2822400, one_n, two_n, all_n; bool thin = kind & 2; size_t total = 40000u * (size_t)step, cut = 18520u * (size_t)step;
+        uint8_t *whole[2] = {fake_bits(total, hz, 100, 0.5), fake_bits(total, hz, 150, 0.5)}, *rest[2] = {whole[0] + cut, whole[1] + cut};
+        bool (*make)(const char *, int, int, uint8_t *const *, size_t, const char *, const char *) = fake_dff;
+        CHECK(make(q, hz, 2, whole, total, "DSD ", NULL)); int32_t *full = dsd_all(q, thin, &all_n, &s);
+        CHECK(kind & 4 ? fake_dsf(p, hz, 2, whole, cut, true, NULL) : make(p, hz, 2, whole, cut, "DSD ", NULL)); CHECK(make(q, hz, 2, rest, total - cut, "DSD ", NULL));
+        CHECK(dsd_open(p, thin, &s)); dsd_follow(q); int32_t *join = calloc((size_t)all_n + 5000, 8); for (one_n = 0; (k_ = dsd_read(join + one_n * 2, 1000)) > 0;) one_n += k_;
+        CHECK(dsd_open(q, thin, &s)); for (two_n = one_n; (k_ = dsd_read(join + two_n * 2, 1000)) > 0;) two_n += k_;
+        int wrong = 0; for (int i = 0; i < all_n * 2; ++i) wrong += join[i] != full[i]; CHECK(two_n == all_n && !wrong, "macam %d: %d dan %d dari %d frame, %d beda", kind, one_n, two_n, all_n, wrong);
+        /* Only the song that was told, only once, and only after the very end. */
+        CHECK(dsd_open(q, thin, &s) && dsd_read(few_, 10) == 10); int32_t alone = few_[0]; CHECK(alone != join[one_n * 2]);
+        CHECK(dsd_open(p, thin, &s)); dsd_follow(q); dsd_read(few_, 10); CHECK(dsd_open(q, thin, &s) && dsd_read(few_, 10) == 10 && few_[0] == alone);
+        dsd_follow(NULL); dsd_follow("/tidak/ada"); dsd_follow(root); dsd_close(); dsd_follow(p); free(full); free(join); free(whole[0]); free(whole[1]);
+    }
+    /* One channel is heard on both sides. */
+    CHECK(fake_dsf(p, rate, 1, b, bytes, true, NULL)); int k; int32_t *one = dsd_all(p, false, &k, &s); int apart = 0; for (int i = 0; one && a[0] && i < k; ++i) apart += one[i * 2] != one[i * 2 + 1] || one[i * 2] != a[0][i * 2]; CHECK(one && k == n[0] && !apart, "%d", apart); free(one);
+    /* DST is known but can't be played; other rates neither. */
+    CHECK(fake_dff(q, rate, 2, b, bytes, "DST ", "Rapat")); CHECK(!dsd_open(q, false, &s) && tags_read(q, &t) && !strcmp(t.title, "Rapat") && !strcmp(t.codec, "DST"), "%s", t.codec);
+    static const int odd[] = {0, 1, 44100, 1411200, 2822401, 45158400, -2822400};
+    for (size_t i = 0; i < ARRAY_LEN(odd); ++i) { CHECK(fake_dsf(p, odd[i], 2, b, bytes, true, NULL)); CHECK(!dsd_open(p, i & 1, &s), "%d", odd[i]); }
+    CHECK(!dsd_open("/tidak/ada.dsf", false, &s) && !dsd_open(root, false, &s) && !dsd_is_open());
+    /* Broken off in the middle: what is there is played. Damaged anywhere: never a crash, and never without an end. */
+    CHECK(fake_dsf(p, rate, 2, b, bytes, true, "Rusak")); size_t size; char *good = read_file(p, 1 << 20, &size);
+    CHECK(good && scribble(p, good, 92 + 8192 * 2 + 100)); int32_t *part = dsd_all(p, false, &k, &s); CHECK(part && k == 4096 && s.duration_ms == 23, "%d frame, %d ms", k, s.duration_ms); free(part);
+    for (size_t cut = 0; cut < 100; ++cut) { scribble(p, good, cut); CHECK(!dsd_open(p, false, &s), "%d", (int)cut); tags_read(p, &t); }
+    /* The card is pulled while it plays: over, not minutes of silence. Back in, a jump plays on. */
+    CHECK(scribble(p, good, size) && dsd_open(p, false, &s) && dsd_read(few, 10) == 10); CHECK(truncate(p, 92 + 8192) == 0); int heard = 0; for (int i = 0; i < 9999 && (k = dsd_read(few, 10)) > 0; ++i) heard += k;
+    CHECK(heard < 2100 && k == -1 && dsd_read(few, 10) == -1, "%d", heard); dsd_seek(2); CHECK(dsd_read(few, 10) == 10 && a[0] && !memcmp(few, a[0] + 352 * 2, 80));
+    CHECK(fake_dff(q, rate, 2, b, 3000, "DSD ", "Rusak")); size_t size2; char *good2 = read_file(q, 1 << 20, &size2);
+    srand(7);
+    for (int i = 0; i < 1500; ++i) {
+        size_t all = i & 1 ? size2 : 92 + 8192, head = i & 1 ? 150 : 92; char *bad = malloc(all); memcpy(bad, i & 1 ? good2 : good, all);
+        for (int c = 1 + rand() % 3; c--;) bad[rand() % (int)head] = (char)(rand() % 4 ? rand() : rand() % 2 ? 0xFF : 0);
+        scribble(i & 1 ? q : p, bad, all); free(bad); tags_read(i & 1 ? q : p, &t);
+        int times = i & 2 ? 1 : 4; part = dsd_all(i & 1 ? q : p, i & 2, &k, &s);
+        CHECK(k <= 40000 && (!part || ((s.rate == times * 44100 || s.rate == times * 48000) && s.channels > 0 && s.duration_ms >= 0)), "%d: %d frame", i, k); free(part);
+    }
+    dsd_close(); free(good); free(good2); for (int i = 0; i < 6; ++i) free(b[i]); for (int i = 0; i < 4; ++i) free(a[i]);
 }
 
 static bool holds(const char *path, const char *what)
@@ -442,17 +669,18 @@ static void test_store(const char *root)
     snprintf(dir, sizeof(dir), "%s/simpan", root);
     store_init(dir);
     saved_state s = store_load();
-    CHECK(!s.path[0] && s.volume == 40 && s.far_volume == 50 && s.usb_volume == 25 && s.ears == 3 && s.color == 0 && s.eq == -1 && !s.playing);
+    CHECK(!s.path[0] && s.volume == 40 && s.far_volume == 50 && s.usb_volume == 25 && s.ears == 3 && s.color == 0 && s.eq == -1 && s.cross == 0 && !s.playing);
     strcpy(s.path, "/m/a = b.flac");
-    s.position_ms = 61000, s.playing = true, s.on_lyrics = true, s.volume = 0, s.far_volume = 35, s.usb_volume = 100, s.ears = 1, s.color = 5, s.eq = 7;
-    strcpy(s.lang, "zh-Hans"), strcpy(s.bluetooth, "AA:BB:CC:DD:EE:FF"), strcpy(s.source_name, "Nama = aneh"), s.shuffle = true, s.repeat = 2, s.source = 3;
+    s.position_ms = 61000, s.playing = true, s.on_lyrics = true, s.volume = 0, s.far_volume = 35, s.usb_volume = 100, s.ears = 1, s.color = 5, s.eq = 7, s.cross = 3;
+    strcpy(s.lang, "zh-Hans"), strcpy(s.bluetooth, "AA:BB:CC:DD:EE:FF"), strcpy(s.source_name, "Nama = aneh"), s.shuffle = true, s.repeat = 2, s.source = 3, s.order_seed = 4000000000u, s.order_first = 7, s.order_count = 40;
     store_save(&s);
     store_set_shift("/m/a = b.flac", -1500);
     store_set_shift("/m/c", 99999);
     store_set_shift("/m/d", 0);
     store_init(dir);
     saved_state t = store_load();
-    CHECK(!strcmp(t.path, s.path) && t.position_ms == 61000 && t.playing && t.on_lyrics && t.volume == 0 && t.far_volume == 35 && t.usb_volume == 100 && t.ears == 1 && t.color == 5 && t.eq == 7 && !strcmp(t.lang, "zh-Hans") && !strcmp(t.bluetooth, s.bluetooth) && !strcmp(t.source_name, s.source_name) && t.shuffle && t.repeat == 2 && t.source == 3);
+    CHECK(!strcmp(t.path, s.path) && t.position_ms == 61000 && t.playing && t.on_lyrics && t.volume == 0 && t.far_volume == 35 && t.usb_volume == 100 && t.ears == 1 && t.color == 5 && t.eq == 7 && t.cross == 3 && !strcmp(t.lang, "zh-Hans") && !strcmp(t.bluetooth, s.bluetooth) && !strcmp(t.source_name, s.source_name) && t.shuffle && t.repeat == 2 && t.source == 3);
+    CHECK(t.order_seed == 4000000000u && t.order_first == 7 && t.order_count == 40);
     CHECK(store_shift("/m/a = b.flac") == -1500 && store_shift("/m/c") == 10000 && store_shift("/m/d") == 0);
     store_set_shift("/m/c", 0);
     store_init(dir);
@@ -477,6 +705,22 @@ static void test_store(const char *root)
     store_save(&s);
     store_set_shift("x", 500);
     CHECK(store_shift("x") == 500 && store_load().volume == 40);
+}
+
+/* Where long songs were left. */
+static void test_places(const char *root)
+{
+    char dir[300], file[400], name[40]; snprintf(dir, sizeof(dir), "%s/tempat-lagu", root); snprintf(file, sizeof(file), "%s/tempat", dir); store_init(dir);
+    CHECK(store_place("/m/konser.flac") == 0 && !file_exists(file)); store_set_place("/m/konser.flac", 0); CHECK(!file_exists(file)); /* nothing to say, nothing written */
+    store_set_place("/m/konser.flac", 2592000); store_set_place("/m/siniar.mp3", 61000); store_set_shift("/m/konser.flac", -1500); CHECK(store_place("/m/konser.flac") == 2592000 && store_place("/m/siniar.mp3") == 61000 && store_shift("/m/konser.flac") == -1500);
+    store_init(dir); CHECK(store_place("/m/konser.flac") == 2592000 && store_place("/m/siniar.mp3") == 61000 && store_shift("/m/konser.flac") == -1500 && store_shift("/m/siniar.mp3") == 0);
+    char *t = read_file(file, 10000, NULL); CHECK(t && !strstr(t, "konser")); free(t); /* no names of songs in it */
+    store_set_place("/m/konser.flac", 3000000); store_set_place("/m/siniar.mp3", 0); store_init(dir); CHECK(store_place("/m/konser.flac") == 3000000 && store_place("/m/siniar.mp3") == 0);
+    /* The ones that were left last are kept. */
+    for (int i = 0; i < 99; ++i) { snprintf(name, sizeof(name), "/n/%d", i); store_set_place(name, 1000 + i); } store_set_place("/m/konser.flac", 3100000); for (int i = 99; i < 198; ++i) { snprintf(name, sizeof(name), "/n/%d", i); store_set_place(name, 1000 + i); }
+    CHECK(store_place("/m/konser.flac") == 3100000 && store_place("/n/197") == 1197 && store_place("/n/99") == 1099 && store_place("/n/5") == 0, "%d %d %d %d", store_place("/m/konser.flac"), store_place("/n/197"), store_place("/n/99"), store_place("/n/5")); store_init(dir); CHECK(store_place("/m/konser.flac") == 3100000 && store_place("/n/197") == 1197 && store_place("/n/5") == 0);
+    static const char *const bad[] = {"", "\n\n", "zz 5\n", "00000000000000aa\n", "00000000000000aa -5\n", "00000000000000aa 99999999999999\n", "00000000000000aa 0\n"}; for (size_t i = 0; i < ARRAY_LEN(bad); ++i) { put(dir, "tempat", bad[i]); store_init(dir); CHECK(store_place("/m/konser.flac") == 0, "%zu", i); store_set_place("/m/konser.flac", 70000 + (int)i); store_init(dir); CHECK(store_place("/m/konser.flac") == 70000 + (int)i, "%zu", i); }
+    store_init("/proc/tidak/bisa"); store_set_place("/m/konser.flac", 90000); CHECK(store_place("/m/konser.flac") == 90000); /* a place that can't be written: it is still known until the app is closed */
 }
 
 static void test_library(const char *root)
@@ -625,6 +869,48 @@ static const char *plays_of(const library *l, int most)
 }
 
 /* How often each song was heard: the most often first, and of two alike the one that was heard last. */
+/* A shuffled queue is the same one when the app is opened again. */
+static const char *queue_text(void) { static char s[2][400]; static int k; k = !k; size_t n = 0; s[k][0] = 0; for (int i = 0; i < queue_count(); ++i) n += (size_t)snprintf(s[k] + n, 400 - n, "%d ", queue_track(i)); return s[k]; }
+static void test_order(void)
+{
+    int t[40]; for (int i = 0; i < 40; ++i) t[i] = 100 + i; queue_clear(); queue_set_shuffle(false); CHECK(queue_set(t, 40, 7) && queue_mixed().count == 0);
+    queue_set_shuffle(true); queue_order o = queue_mixed(); char was[400]; snprintf(was, sizeof(was), "%s", queue_text()); CHECK(o.count == 40 && o.first == 7 && queue_current() == 107 && queue_at() == 0);
+    queue_step(1, false); queue_step(1, false); int now = queue_current(); CHECK(queue_mixed().seed == o.seed && queue_mixed().first == 7); queue_clear(); CHECK(queue_mixed().count == 0); CHECK(queue_set_again(t, 40, now - 100, o) && !strcmp(queue_text(), was), "%s lalu %s", was, queue_text()); CHECK(queue_at() == 2 && queue_current() == now); CHECK(!memcmp(&(queue_order){queue_mixed().seed, queue_mixed().first, queue_mixed().count}, &o, sizeof(o)));
+    /* Every song once, and without shuffle the old order comes back. */
+    bool seen[40] = {0}; for (int i = 0; i < 40; ++i) { int k = queue_track(i) - 100; CHECK(k >= 0 && k < 40 && !seen[k]); if (k >= 0 && k < 40) seen[k] = true; } queue_set_shuffle(false); CHECK(queue_current() == now && queue_at() == now - 100 && queue_track(0) == 100 && queue_track(39) == 139 && queue_mixed().count == 0);
+    /* Chosen while shuffle is on; and never the same order twice in a row. */
+    queue_set_shuffle(true); queue_set(t, 40, 20); o = queue_mixed(); snprintf(was, sizeof(was), "%s", queue_text()); CHECK(o.first == 20 && queue_current() == 120); queue_set(t, 40, 20); CHECK(strcmp(was, queue_text())); CHECK(queue_set_again(t, 40, 20, o) && !strcmp(was, queue_text()) && queue_at() == 0);
+    /* Other songs by now, or nonsense: shuffled afresh, from the one that plays. */
+    CHECK(queue_set_again(t, 39, 5, o) && queue_count() == 39 && queue_current() == 105 && queue_at() == 0); static const queue_order bad[] = {{1, -1, 40}, {1, 40, 40}, {0, 0, 40}, {5, 3, 0}, {7, 0, -40}}; for (size_t i = 0; i < ARRAY_LEN(bad); ++i) { CHECK(queue_set_again(t, 40, 5, bad[i]) && queue_count() == 40 && queue_current() == 105, "%zu", i); }
+    queue_set_shuffle(false); CHECK(queue_set_again(t, 40, 5, o) && queue_at() == 5 && queue_track(0) == 100 && !queue_set_again(t, 0, 0, o)); queue_set_shuffle(true); for (int n = 1; n < 4; ++n) { queue_set(t, n, n - 1); o = queue_mixed(); snprintf(was, sizeof(was), "%s", queue_text()); CHECK(queue_set_again(t, n, n - 1, o) && !strcmp(was, queue_text()), "%d", n); }
+    /* What was put in by hand isn't known the next time, so the count tells that it is another queue. */
+    queue_set(t, 40, 0); queue_insert(300); queue_set_shuffle(false); queue_set_shuffle(true); CHECK(queue_mixed().count == 41); queue_set_shuffle(false); queue_clear();
+}
+
+/* What is in a folder, as "[name songs]" for the folders and then the files. */
+static const char *inside(const library *l, const char *path)
+{
+    static char s[4000]; size_t n = 0; s[0] = 0; folders f = folders_in(l, path); for (int i = 0; i < f.count; ++i) n += (size_t)snprintf(s + n, sizeof(s) - n, "[%s %d] ", f.list[i].name, f.list[i].songs); folders_free(&f); CHECK(!f.count && !f.list);
+    int count, *t = folders_tracks(l, path, &count); for (int i = 0; i < count; ++i) n += (size_t)snprintf(s + n, sizeof(s) - n, "%s|", path_name(l->tracks[t[i]].path)); free(t); return s;
+}
+static const char *top_of(const library *l) { static char s[1024]; folders_top(l, "/m", s, sizeof(s)); return s; }
+static void test_folders(const char *root)
+{
+    static const char *const songs[] = {"Z/10 a", "Z/2 b", "Z/01 c", "Z/CD 10/1 y", "Z/CD 2/1 x", "Z/cd 1/2 w", "Z/cd 1/1 v", "Zebra/1 z", "A/Satu/Dua/1 q", "雨/1 r", "A/Satu/2 p"}; library *l = library_of(root, songs, NULL, 11);
+    CHECK(!strcmp(inside(l, "/m"), "[A 2] [Z 7] [Zebra 1] [雨 1] "), "%s", inside(l, "/m")); CHECK(!strcmp(inside(l, "/m/Z"), "[cd 1 2] [CD 2 1] [CD 10 1] 01 c.flac|2 b.flac|10 a.flac|"), "%s", inside(l, "/m/Z")); CHECK(!strcmp(inside(l, "/m/A"), "[Satu 2] "), "%s", inside(l, "/m/A")); CHECK(!strcmp(inside(l, "/m/A/Satu"), "[Dua 1] 2 p.flac|"), "%s", inside(l, "/m/A/Satu"));
+    CHECK(!strcmp(inside(l, "/m/Z/CD 2"), "1 x.flac|") && !strcmp(inside(l, "/m/雨"), "1 r.flac|") && !strcmp(inside(l, "/m/Tidak ada"), "") && !strcmp(inside(l, "/m/Z/CD"), "") && !strcmp(inside(l, "/m/Z/10 a.flac"), "") && !strcmp(inside(l, ""), "[m 11] "));
+    int count, *t = folders_tracks(l, "/m/Z/", &count); static const char *const all[] = {"1 v", "2 w", "1 x", "1 y", "01 c", "2 b", "10 a"}; CHECK(count == 7); for (int i = 0; i < count && i < 7; ++i) CHECK(!strncmp(path_name(l->tracks[t[i]].path), all[i], strlen(all[i])), "%d: %s", i, l->tracks[t[i]].path); free(t);
+    t = folders_tracks(l, "/m/", &count); CHECK(count == 11); free(t); t = folders_tracks(l, "/m/Tidak ada/", &count); CHECK(count == 0); free(t);
+    CHECK(!strcmp(top_of(l), "/m")); library_free(l);
+    /* Everything in one folder: nobody wants to open that one first each time. But a folder that also has a song is a page of its own. */
+    static const char *const deep[] = {"Musik/FLAC/A/1a", "Musik/FLAC/B/1b"}, *const one[] = {"Musik/1a", "Musik/2b"}, *const mixed[] = {"Musik/FLAC/A/1a", "Musik/1b"}; l = library_of(root, deep, NULL, 2); CHECK(!strcmp(top_of(l), "/m/Musik/FLAC"), "%s", top_of(l)); library_free(l);
+    l = library_of(root, one, NULL, 2); CHECK(!strcmp(top_of(l), "/m/Musik") && !strcmp(inside(l, "/m/Musik"), "1a.flac|2b.flac|"), "%s", top_of(l)); library_free(l); l = library_of(root, mixed, NULL, 2); CHECK(!strcmp(top_of(l), "/m/Musik"), "%s", top_of(l)); library_free(l);
+    CHECK(!strcmp(top_of(NULL), "/m") && !strcmp(inside(NULL, "/m"), ""));
+    /* Names that count in their own ways. */
+    static const char *const odd[] = {"X/1a", "X/01a", "X/1", "X/a", "X/", "X/007", "X/7", "X/99999999999999999999999 b", "X/100000000000000000000000 a", "X/A1b", "X/a1B", "X/_x"}; l = library_of(root, odd, NULL, 12); char first[4000]; snprintf(first, sizeof(first), "%s", inside(l, "/m/X")); CHECK(strstr(first, "99999999999999999999999 b") && strstr(first, "99999999999999999999999 b") < strstr(first, "100000000000000000000000 a"), "%s", first); library_free(l);
+    static const char *back[12]; for (int i = 0; i < 12; ++i) back[i] = odd[11 - i]; l = library_of(root, back, NULL, 12); CHECK(!strcmp(inside(l, "/m/X"), first), "%s lalu %s", first, inside(l, "/m/X")); library_free(l); /* the same order however they are found */
+}
+
 static void test_plays(const char *root)
 {
     static const char *const songs[] = {"A/1a", "A/2b", "A/3c", "A/4d", "A/5e"}; library *l = library_of(root, songs, NULL, 5); char p[400]; snprintf(p, sizeof(p), "%s/putaran", root);
@@ -749,11 +1035,16 @@ int main(int argc, char **argv)
     test_language();
     test_tags(root, argc > 1 ? argv[1] : NULL);
     test_store(root);
+    test_places(root);
     test_library(root);
     test_newest(root);
     test_plays(root);
+    test_folders(root);
+    test_order();
     test_clock(root);
     test_equalizer();
+    test_cross();
+    test_dsd(root);
     test_cell();
     test_age();
     if (!*part)

@@ -4,7 +4,7 @@ Rimakata adalah pemutar musik dengan lirik berjalan. Aplikasinya disimpan di kar
 
 ![Beranda, layar putar, dan lirik](gambar/layar.png)
 
-> **Versi 1.6.1.** Jangan memakai 1.1.0, karena Disc bisa memulai ulang. Memutar lagu, lirik lewat Wi-Fi, headphone Bluetooth, USB Audio, pengisian baterai, pencarian, lagu tanpa jeda, kunci layar, dan pembukaan yang cepat sudah berjalan di Disc sungguhan. Jam di layar kunci, playlist yang terisi sendiri, ukuran lirik, memperbarui langsung dari Disc, Disc yang mati sendiri setelah timer tidur atau setelah lama tidak dipakai, volume per satu angka, pilihan lama layar, latar lirik, lirik tanpa waktu, sumber lirik cadangan, headphone yang menyambung ulang sendiri, tanda petir baterai, kembalinya DAC setelah **Isi baterai**, lanjut otomatis, dan timer tidur baru lulus di simulator, belum dipastikan di Disc. Cadangkan isi kartu TF dulu, dan mulai mendengarkan dengan volume rendah. Aplikasi pihak ketiga di Disc berjalan dengan akses penuh ke sistem, jadi pasang hanya dari sumber yang kamu percaya.
+> **Versi 1.7.0.** Jangan memakai 1.1.0, karena Disc bisa memulai ulang. Memutar lagu, lirik lewat Wi-Fi, headphone Bluetooth, USB Audio, pengisian baterai, pencarian, lagu tanpa jeda, kunci layar, dan pembukaan yang cepat sudah berjalan di Disc sungguhan. Lagu panjang, folder, crossfeed, DSD, jam di layar kunci, playlist yang terisi sendiri, ukuran lirik, memperbarui langsung dari Disc, Disc yang mati sendiri setelah timer tidur atau setelah lama tidak dipakai, volume per satu angka, pilihan lama layar, latar lirik, lirik tanpa waktu, sumber lirik cadangan, headphone yang menyambung ulang sendiri, tanda petir baterai, kembalinya DAC setelah **Isi baterai**, lanjut otomatis, dan timer tidur baru lulus di simulator, belum dipastikan di Disc. Cadangkan isi kartu TF dulu, dan mulai mendengarkan dengan volume rendah. Aplikasi pihak ketiga di Disc berjalan dengan akses penuh ke sistem, jadi pasang hanya dari sumber yang kamu percaya.
 
 ## Siapkan
 - Snowsky Disc dengan firmware terbaru. Pastikan ada menu **Settings → App management**. Kalau belum ada, [perbarui firmware](https://www.fiio.com/newsinfo/1111807.html) dulu. Aplikasi sejenis, Disc Albums, meminta V2.73 ke atas.
@@ -142,6 +142,9 @@ Pertanyaan volume dan pengingat bisa dimatikan di **Pengaturan → Jaga telinga*
 | Huruf lirik lebih besar | `•••` → **Ukuran lirik** di layar lirik, atau **Pengaturan → Layar** |
 | Melihat jam di layar kunci | Pakai Wi-Fi sekali setelah Disc dinyalakan: buka lirik lagu yang belum punya lirik di kartu, atau ketuk **Cek pembaruan**. Jam Disc sendiri bisa kembali ke tahun 2020 begitu dinyalakan, jadi Rimakata membaca jam dari jawaban server |
 | Mencari lagu yang baru disalin, atau yang sering didengar | **Playlist → Baru ditambahkan** dan **Playlist → Sering diputar**. Keduanya terisi sendiri |
+| Mencari lagu menurut folder di kartu | **Lagu**, lalu ikon folder di samping tombol putar. Tombol putar di sana memutar semua isinya, juga folder di dalamnya |
+| Meneruskan konser atau podcast | Pilih lagi lagunya. Yang lebih dari 20 menit berlanjut dari tempat terakhir, dan di layar putar ada tombol mundur dan maju 15 detik. Untuk memulainya dari awal, geser garis waktunya ke ujung kiri |
+| Suara di headphone terasa terlalu terpisah kiri dan kanan | **Pengaturan → Crossfeed**, lalu coba **Ringan** dulu. Untuk speaker, biarkan mati |
 | Musik berhenti dan Disc mati setelah kamu tertidur | `•••` → **Timer tidur** di layar putar. Setelah waktunya habis musik berhenti, dan semenit kemudian Disc mati. Tombol atau sentuhan memberi semenit lagi |
 | Mengetahui kesehatan baterai | **Pengaturan → Baterai**. Kapasitasnya baru muncul setelah baterai terisi atau terpakai 20% selagi Rimakata terbuka, dan hasilnya perkiraan |
 
@@ -198,8 +201,8 @@ Lirik, playlist, dan pengaturanmu tetap ada. Setelah pembaruan, koleksi bisa dib
 | Rimakata tidak mau terbuka | Pastikan kartu TF terpasang. Salin ulang foldernya, lalu pasang lagi. |
 | Disc memulai ulang saat Rimakata dibuka | Pastikan versinya 1.1.1 atau lebih baru. Buka sekali lagi: Rimakata akan memakai **mode aman**. Lalu kirim `jejak.txt` dan `jejak-restart.txt` dari `apps/rimakata` seperti di bawah. Kalau tetap terjadi, hapus Rimakata dari Disc. |
 | Tertulis "Dibuka dengan mode aman" | Pembukaan sebelumnya terputus. Setelah semenit berjalan baik atau ditutup seperti biasa, pembukaan berikutnya normal lagi. |
-| "Belum ada lagu" | Simpan lagu di luar folder `apps`. Format yang didukung: FLAC, MP3, WAV, M4A, AAC, OGG, Opus, APE, WMA, AIFF. |
-| "Lagu ini tidak bisa diputar" | Kalau terjadi pada banyak lagu, pastikan versinya 1.0.1 atau lebih baru (**Pengaturan → Cek perangkat**). Kalau masih terjadi, kirim laporannya seperti di bawah. |
+| "Belum ada lagu" | Simpan lagu di luar folder `apps`. Format yang didukung: FLAC, MP3, WAV, M4A, AAC, OGG, Opus, APE, WMA, AIFF, dan DSD (`.dsf`, `.dff`). |
+| "Lagu ini tidak bisa diputar" | File `.dff` yang dimampatkan dengan DST memang belum bisa; ubah dulu di komputer menjadi `.dsf`. DSD lainnya butuh versi 1.7.0. Kalau terjadi pada banyak lagu, pastikan versinya 1.0.1 atau lebih baru (**Pengaturan → Cek perangkat**). Kalau masih terjadi, kirim laporannya seperti di bawah. |
 | Ikon di layar utama terpotong atau masih yang lama | Perbarui ke versi terbaru, lalu ketuk lagi `app.json` dan setujui. |
 | "Wi-Fi gagal tersambung" | Dekati router, lalu ketuk **Coba lagi**. Kalau sandinya salah, ketuk **Pilih Wi-Fi** dan ketik lagi. Jaringan khusus WPA3 dan Wi-Fi kantor yang meminta nama pengguna belum didukung. |
 | "Lirik tidak ditemukan" | Periksa judul, artis, dan album di tag lagu, lalu ketuk **Cari lagi**. Tanpa itu, Rimakata baru mencari lagi setelah 14 hari, atau setelah lagunya diputar 10 kali bila jam Disc kembali ke tahun 2020. Kalau memang belum ada di LRCLIB, nyalakan **Pengaturan → Lirik & internet → Sumber cadangan**, atau pakai file `.lrc`. |
@@ -223,6 +226,8 @@ Lirik, playlist, dan pengaturanmu tetap ada. Setelah pembaruan, koleksi bisa dib
 | **Cek pembaruan**: "Kartu TF tidak bisa ditulis" | Kartunya penuh atau terkunci. Sisakan sedikitnya 5 MB. |
 | Rimakata tidak terbuka lagi setelah diperbarui | Perbarui sekali lagi lewat kartu. Pengaturan dan playlist tetap ada. |
 | Lagu berikutnya baru berbunyi setelah beberapa detik | Di 1.5.0 dan sebelumnya ini terjadi kalau kamu pindah lagu selagi lirik dicari. Pasang 1.5.1 atau lebih baru. |
+| Lagu DSD lebih pelan daripada lagu lain | DSD memang direkam dengan ruang lebih. Naikkan volumenya, lalu turunkan lagi sebelum memutar lagu biasa. |
+| Tombol lagu sebelumnya dan berikutnya tidak ada | Lagunya lebih dari 20 menit, jadi tombolnya menjadi mundur dan maju 15 detik. Geser layar ke kiri atau kanan untuk pindah lagu. |
 | Musik terus berjalan setelah albumnya habis | Itu **Lanjut otomatis**. Matikan di **Pengaturan → Lanjut otomatis**. |
 | Layar menyala tetapi tombolnya tidak bisa diketuk, dan ada gambar gembok | Itu kunci layar. Geser ke atas untuk membukanya. Matikan di **Pengaturan → Layar → Kunci layar** kalau tidak perlu. |
 | Disc mati sendiri selagi Rimakata terbuka | Timer tidurnya habis, atau Disc lama tidak dipakai dan **Auto Power-off** di Settings milik Disc aktif. Nyalakan seperti biasa, lalu buka lagi Rimakata: lagu dan posisinya tersimpan. |

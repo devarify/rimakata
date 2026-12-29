@@ -38,6 +38,8 @@ void ao_tune(const ao_tuning *t);
  * Safe from any thread. */
 void ao_route(const char *address);
 bool ao_wireless(void);
+typedef enum { AO_SOCKETS, AO_CABLE, AO_WIRELESS } ao_kind;
+ao_kind ao_way(void); /* where it goes; ao_wireless is short for the last of them */
 /* How many bits a sample has on its way to the USB DAC, 0 when none is open. */
 int ao_usb_bits(void);
 extern const char *ao_alsa_library;
