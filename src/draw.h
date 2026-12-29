@@ -6,7 +6,7 @@
 #include "cover.h"
 #include "icons.h"
 
-typedef enum { F16, F18, F18B, F21X, F22X, F25X, F30X, F40X, I16, I20, I26, I34, I44, F_COUNT } font_id;
+typedef enum { F16, F18, F18B, F21X, F22X, F25X, F30X, F40X, I16, I20, I26, I34, I44, F72X, F_COUNT } font_id; /* the last one only has to know digits */
 
 /* The app's own letters and signs. They come with the program, so this is quick. */
 void draw_init(void);

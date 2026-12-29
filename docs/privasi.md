@@ -14,11 +14,11 @@ Halaman ini menjelaskan apa saja yang dibaca, disimpan, dan dikirim Rimakata, se
 | Judul, artis, album, dan durasi lagu yang diputar serta sampai 5 lagu berikutnya di antrean | Saat layar lirik atau kartu lirik dibuka dan lirik sinkron lagu itu belum ada di kartu |
 | Judul, artis, album, dan durasi tiap lagu dari album, playlist, atau koleksi yang kamu pilih, kecuali yang liriknya sudah ada | Setelah kamu mengetuk **Unduh lirik**, lalu **Mulai** (sejak 1.8.0) |
 | Permintaan daftar rilis dan file aplikasinya, tanpa data apa pun tentangmu atau lagumu | Saat kamu mengetuk **Cek pembaruan** atau **Perbarui** (sejak 1.6.0) |
-| Nama dan versi aplikasi (`Rimakata/1.8.0`) | Bersama semua permintaan di atas |
+| Nama dan versi aplikasi (`Rimakata/1.9.0`) | Bersama semua permintaan di atas |
 
 Seperti semua server, yang dihubungi juga melihat alamat internetmu. Permintaannya lewat HTTPS dan sertifikat servernya diperiksa. Kalau server lirik meminta waktu istirahat, Rimakata menurutinya. Tidak ada laporan atau statistik yang dikirim; `laporan.txt` dan `jejak.txt` hanya ada di kartumu sampai kamu sendiri membagikannya.
 
-**Jam di layar kunci** (sejak 1.6.1) tidak menambah apa pun yang dikirim. Setiap jawaban server menyebutkan jamnya, dan Rimakata membacanya dari jawaban untuk permintaan di tabel di atas. Tidak ada yang dihubungi hanya untuk mengetahui jam, dan jam Disc tidak diubah.
+**Jam dan tanggal di layar kunci** tidak menambah apa pun yang dikirim. Setiap jawaban server menyebutkan jamnya, dan Rimakata membacanya dari jawaban untuk permintaan di tabel di atas. Tidak ada yang dihubungi hanya untuk mengetahui jam, dan jam Disc tidak diubah.
 
 **Menolak pencarian lirik:** ketuk **Pengaturan → Lirik & internet → Lirik online** sampai tertulis **Tidak**. Pencarian dan unduhan lirik yang sedang berjalan langsung berhenti. Setelah itu, Rimakata hanya memakai lirik di kartu dan di dalam file lagu. Wi-Fi baru menyala kalau kamu sendiri membuka **Pengaturan → Wi-Fi** atau mengetuk **Cek pembaruan**.
 
@@ -46,7 +46,8 @@ Mengetuknya sekali lagi langsung mematikannya. Pencarian yang sedang berjalan ik
 | `/usr/data/fiio/db/sysconfig.db` | Bahasa, mode, equalizer, balance, batas volume, fungsi tombol, mati otomatis |
 | `/usr/data/fiio/db/song.db` | Favorit, playlist, dan kurva equalizer |
 | `/usr/data/fiio/db/theme.db` | Susunan layar kunci bawaan, tanpa gambarnya. Hanya untuk `laporan.txt` |
-| Zona waktu Disc | Jam di layar kunci |
+| Zona waktu Disc | Jam dan tanggal di layar kunci |
+| Ukuran dan sisa ruang kartu TF dan memori Disc | Halaman **Penyimpanan** (sejak 1.9.0). Isi kartunya tidak dibaca untuk ini |
 | Lagu, sampul, lirik, dan playlist di kartu TF | Memutar dan menampilkannya |
 
 File Wi-Fi itu memang berisi sandi, jadi begini perlakuannya:
@@ -57,7 +58,7 @@ File Wi-Fi itu memang berisi sandi, jadi begini perlakuannya:
 ## Yang disimpan
 | Tempat | Isi |
 |---|---|
-| `/usr/data/rimakata` di memori Disc | Lagu dan posisi terakhir, pilihan di Pengaturan, kapasitas baterai yang terukur, alamat headphone Bluetooth terakhir, daftar koleksi, berapa kali tiap lagu kamu dengarkan, tempat terakhir di lagu yang lebih dari 20 menit, jam yang terakhir disebut server, antrean yang kamu ubah sendiri, geseran waktu lirik, lirik unduhan tanpa waktu, jaringan Wi-Fi yang ditambahkan di Rimakata, versi yang terakhir dibuka, dan dua tanda: kunjungan yang belum ditutup, dan chip Bluetooth yang perlu dinyalakan dengan cara lama |
+| `/usr/data/rimakata` di memori Disc | Lagu dan posisi terakhir, pilihan di Pengaturan, kapasitas baterai yang terukur, alamat headphone Bluetooth terakhir, daftar koleksi, berapa kali tiap lagu kamu dengarkan, 20 daftar yang terakhir kamu putar, equalizer dan crossfeed untuk tiap headphone dan DAC, tempat terakhir di lagu yang lebih dari 20 menit, jam yang terakhir disebut server, antrean yang kamu ubah sendiri, geseran waktu lirik, lirik unduhan tanpa waktu, jaringan Wi-Fi yang ditambahkan di Rimakata, versi yang terakhir dibuka, dan dua tanda: kunjungan yang belum ditutup, dan chip Bluetooth yang perlu dinyalakan dengan cara lama |
 | `apps/rimakata` di kartu TF | Playlist, sampul yang diperkecil, `laporan.txt`, dan `jejak.txt` |
 | Di samping lagu | Lirik unduhan yang sinkron (`.lrc`) |
 
@@ -65,8 +66,10 @@ File Wi-Fi itu memang berisi sandi, jadi begini perlakuannya:
 - Hitungan untuk **Sering diputar** ditulis tanpa judul dan tanpa nama file: sebuah nomor untuk tiap lagu, berapa kali terdengar, dan urutannya. Nomor itu dihitung dari letak filenya, jadi hanya yang memegang Disc beserta kartunya yang bisa mencocokkannya. Hitungan itu tidak pernah dikirim dan tidak ikut ditulis di `laporan.txt`.
 - Antrean yang kamu susun sendiri disimpan dengan nomor yang sama (`antrean`), tanpa judul dan tanpa nama file. File itu dihapus begitu kamu memutar daftar lain.
 - Tempat terakhir di lagu panjang disimpan dengan nomor yang sama, paling banyak untuk 100 lagu.
+- **Terakhir diputar** (`riwayat`, sejak 1.9.0) disimpan dengan namanya, karena tanpa nama halamannya tidak bisa dibuka lagi: nama album, artis, genre, playlist, atau folder, dan kata yang kamu cari. Paling banyak 20, dan yang lebih lama dihapus. File itu hanya ada di memori Disc, tidak di kartu. Isinya tidak pernah dikirim, dan tidak ikut ditulis di `laporan.txt` maupun `jejak.txt`.
+- Pilihan suara untuk tiap headphone dan DAC (`suara`, sejak 1.9.0) disimpan dengan nomor yang dihitung dari alamat headphone atau nama DAC-nya, tanpa alamat dan nama itu sendiri. Paling banyak untuk 50 alat.
 - `wifi.txt` dihapus dari kartu setiap kali Rimakata dibuka, baik isinya bisa dipakai maupun tidak.
-- `jejak.txt` memuat langkah aplikasi beserta waktunya, sisa memori, dan nama DAC USB. Sejak 1.5.0 juga berapa lama Wi-Fi menyambung dan lirik dicari, dan berapa banyak jaringan yang terlihat. Nama lagu, nama Wi-Fi, dan alamat perangkat tidak ditulis. `jejak-restart.txt` dan `jejak-menyala.txt` adalah jejak yang disimpan setelah Disc memulai ulang atau tidak mau mati; isinya sama.
+- `jejak.txt` memuat langkah aplikasi beserta waktunya, sisa memori, dan nama DAC USB. Sejak 1.5.0 juga berapa lama Wi-Fi menyambung dan lirik dicari, dan berapa banyak jaringan yang terlihat. Sejak 1.9.0 juga di tahap mana Wi-Fi gagal menyambung, serta ukuran dan sisa ruang kartu dan memori Disc. Nama lagu, nama Wi-Fi, dan alamat perangkat tidak ditulis. `jejak-restart.txt` dan `jejak-menyala.txt` adalah jejak yang disimpan setelah Disc memulai ulang atau tidak mau mati; isinya sama.
 - `laporan.txt` memuat nama file lagu yang terakhir diputar, setelan Disc berupa angka, dan daftar program yang berjalan. Nama Wi-Fi dan sandi tidak ditulis, dan alamat perangkat Bluetooth disamarkan. Laporan dari versi 1.1.3 dan sebelumnya masih memuat alamat headphone, jadi jangan dibagikan.
 
 ## Yang diubah di Disc
@@ -86,6 +89,8 @@ Kodenya ada di repositori ini. Tempat yang paling berguna untuk dibaca:
 | Isi laporan | [`src/report.c`](../src/report.c) |
 | Pembacaan basis data Disc | [`src/stock.c`](../src/stock.c) |
 | Jam dari server, dan hitungan lagu | [`src/clock.c`](../src/clock.c), [`src/plays.c`](../src/plays.c) |
+| Terakhir diputar, dan suara untuk tiap headphone | [`src/store.c`](../src/store.c) |
+| Ukuran kartu dan memori | [`src/storage.c`](../src/storage.c) |
 
 **File yang diunduh tidak berubah di jalan?** Bandingkan sidik jarinya dengan [`dist/SHA256SUMS`](../dist/SHA256SUMS):
 

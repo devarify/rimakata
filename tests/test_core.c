@@ -2,12 +2,16 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
+#include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
+#include "bt.h"
 #include "cell.h"
 #include "check.h"
 #include "clock.h"
@@ -545,6 +549,10 @@ static void test_arranged(void)
     queue_set(t, 6, 0); queue_move(5, 1); queue_jump(2); queue_item kept[6]; for (int i = 0; i < 6; ++i) kept[i] = queue_get(i); int home = queue_home(); queue_clear(); CHECK(!queue_arranged());
     CHECK(queue_restore(kept, 6, home) && !strcmp(in_a_row(), " 10  15 [11] 12  13  14 ") && queue_arranged(), "%s", in_a_row()); CHECK(!queue_restore(kept, 0, 0) && !queue_restore(kept, 6, 77) && queue_count() == 6);
     queue_set(t, 6, 0); CHECK(!queue_arranged() && queue_insert(5) && queue_arranged()); queue_set(t, 1, 0); CHECK(!queue_move(0, 1) && !queue_remove(0, &gone)); queue_clear(); CHECK(!queue_move(0, 0) && !queue_remove(0, &gone) && queue_get(0).track == -1);
+    /* A whole album after this song: in its own order, before what was next, with shuffle as well as without. */
+    { int more[3] = {50, 51, 52}; queue_set(t, 6, 2); CHECK(queue_insert_all(more, 3) && queue_arranged() && !strcmp(in_a_row(), " 10  11 [12] 50  51  52  13  14  15 "), "%s", in_a_row()); CHECK(!queue_insert_all(more, 0) && queue_count() == 9); CHECK(queue_insert_all(t, 1) && queue_peek(1) == 10 && queue_peek(2) == 50);
+      queue_set(t, 6, 2); queue_set_shuffle(true); int now = queue_current(); CHECK(queue_insert_all(more, 3) && queue_current() == now && queue_peek(1) == 50 && queue_peek(2) == 51 && queue_peek(3) == 52); bool twice[20] = {0}; for (int i = 0; i < queue_count(); ++i) { int h = queue_get(i).home; CHECK(h >= 0 && h < 9 && !twice[h], "%d", h); twice[h] = true; }
+      queue_set_shuffle(false); CHECK(!strcmp(in_a_row(), " 10  11 [12] 50  51  52  13  14  15 "), "%s", in_a_row()); queue_clear(); CHECK(queue_insert_all(more, 3) && queue_current() == 50 && queue_next() == 51); }
     /* Any number of these in any order: none is lost, none comes twice, and the song that is heard stays the same. */
     srand(18); for (int round = 0; round < 300; ++round) {
         int n = 2 + rand() % 29, all[30]; for (int i = 0; i < n; ++i) all[i] = i; queue_set(all, n, rand() % n); int now = queue_current();
@@ -655,11 +663,37 @@ static void test_lists(const char *root)
       CHECK(lists_remove(q, l, 0) && lists_size(q) == 3 && lists_put(q, l, 0, three) && lists_size(q) == 4); ORDER(2, 0, 1, 0); CHECK(lists_remove(q, l, 3) && lists_put(q, l, 3, one)); ORDER(2, 0, 1, 0); CHECK(!lists_put(q, l, 9, one) && !lists_put(q, l, -1, one) && !lists_put(99, l, 0, one));
       hw.card_fails = 1; CHECK(!lists_move(q, l, 0, 2)); hw.card_fails = 0; fake_card_settled(); k = lists_tracks(q, l, &n); CHECK(n == 4 && k[0] + k[1] + k[2] + k[3] == 3, "%d", n); free(k); /* the old order or the new one, but whole */
       char file[700]; snprintf(file, sizeof(file), "%s/Urut.m3u8", f); char *s = read_file(file, 9999, NULL); CHECK(s && strstr(s, "/tidak/ada.flac")); free(s); CHECK(lists_delete(q)); a = lists_find("Playlist 1"); }
+    /* Many at once: the card is written once, and what is in the list already doesn't come twice. */
+    { int q = lists_create("Banyak"), all[] = {2, 0, 1, 0}, some[] = {1, 2}; CHECK(q >= 0 && lists_add(q, l->tracks[0].path)); fake_card_settled(); before = hw.put_in_place; CHECK(lists_add_all(q, l, all, 4) == 2 && hw.put_in_place == before + 1 && fake_card_settled() && lists_size(q) == 3);
+      k = lists_tracks(q, l, &n); CHECK(n == 3 && k[0] == 0 && k[1] == 2 && k[2] == 1, "%d", n); free(k); before = hw.put_in_place; CHECK(lists_add_all(q, l, some, 2) == 0 && lists_add_all(q, l, all, 0) == 0 && hw.put_in_place == before);
+      theirs = lists_find("Jalan"); CHECK(theirs >= 0 && lists_add_all(theirs, l, all, 4) == -1 && lists_add_all(-1, l, all, 4) == -1); CHECK(lists_remove(q, l, 2)); hw.card_fails = 1; CHECK(lists_add_all(q, l, some, 2) == -1); hw.card_fails = 0; fake_card_settled(); CHECK(lists_size(q) == 2 && lists_delete(q)); }
     { char c[600]; snprintf(c, sizeof(c), "ls '%s' | grep -qE 'baru|tmp'", f); CHECK(system(c) != 0, "ada sisa di folder playlist"); }
     lists_free(); lists_init(f, m, disc, seen); lists_refresh(l); a = lists_find("Playlist 1"); CHECK(lists_size(a) == 2 && lists_delete(a) && lists_find("Playlist 1") < 0 && lists_count() == 6);
     CHECK(!lists_tracks(-1, l, &n) && !lists_tracks(99, l, &n) && !lists_delete(99) && lists_create("x") >= 0);
     lists_free();
     lists_init("/proc/tidak", m, "/tidak/ada", "/proc/tidak/sudah"); lists_refresh(l); CHECK(lists_create("y") < 0 && !likes_toggle(one) && !likes_has(one)); lists_free();
+    /* A list that is there but can't be read, and one that can't be read in full: nothing is written over them, whatever is asked for. Two names that lead to
+     * each other stand for the card that gives an error: that can't be read, but another file could take its place. */
+    { char big[700], loop[700], like[700], c[2100]; snprintf(big, sizeof(big), "%s/Raksasa.m3u8", f); snprintf(loop, sizeof(loop), "%s/Rusak.m3u8", f); snprintf(like, sizeof(like), "%s/Disukai.m3u8", f); int all[] = {0, 1, 2};
+      snprintf(c, sizeof(c), "(echo '%s'; echo '%s'; seq -f '/tidak/ada/%%06.0f.flac' 20500) > '%s' && ln -s Rusak.m3u8 '%s' && cp '%s' '%s.simpan'", one, two, big, loop, big, big); CHECK(system(c) == 0);
+      for (int round = 0; round < 2; ++round) { /* too many songs, and too large to be looked into at all */
+          lists_init(f, m, disc, seen); lists_refresh(l); int x = lists_find("Raksasa"), y = lists_find("Rusak"); CHECK(x >= 0 && y >= 0); before = hw.put_in_place;
+          for (int q = x, i = 0; i < 2; ++i, q = y) CHECK(!lists_add(q, one) && lists_add_all(q, l, all, 3) == -1 && !lists_remove(q, l, 0) && !lists_move(q, l, 0, 1) && !lists_put(q, l, 0, one), "%d", i);
+          CHECK(hw.put_in_place == before); k = lists_tracks(y, l, &n); CHECK(!k && n == 0); free(k); k = lists_tracks(x, l, &n); CHECK(round ? !k && n == 0 : k && n == 2); free(k); k = lists_tracks(lists_find("x"), l, &n); CHECK(k && n == 0); free(k); lists_free();
+          snprintf(c, sizeof(c), "cmp '%s' '%s.simpan' && head -c 4300000 /dev/zero | tr '\\0' '#' > '%s' && cp '%s' '%s.simpan'", big, big, big, big, big); CHECK(system(c) == 0); }
+      struct stat st; CHECK(lstat(loop, &st) == 0 && S_ISLNK(st.st_mode)); snprintf(c, sizeof(c), "rm '%s' '%s' '%s.simpan'", big, loop, big); CHECK(system(c) == 0);
+      /* The liked ones, of all lists. They are read once more before one is changed, so what was only a moment's trouble is over then. */
+      snprintf(c, sizeof(c), "mv '%s' '%s.simpan' && ln -s Disukai.m3u8 '%s'", like, like, like); CHECK(system(c) == 0); put(disc, "Disukai.m3u8", "/lagu/baru.flac\n"); lists_init(f, m, disc, seen); before = hw.put_in_place; lists_refresh(l);
+      CHECK(!likes_has(one) && !likes_toggle(one) && !likes_toggle(two) && !likes_has(two) && hw.put_in_place == before && lstat(like, &st) == 0 && S_ISLNK(st.st_mode)); k = likes_tracks(l, &n); CHECK(!k && n == 0); free(k);
+      char *s = read_file(seen, 99999, NULL); CHECK(!s || !strstr(s, "baru.flac")); free(s); snprintf(c, sizeof(c), "rm '%s' && mv '%s.simpan' '%s'", like, like, like); CHECK(system(c) == 0);
+      CHECK(likes_toggle(two) && fake_card_settled() && likes_has(one) && likes_has(two)); CHECK(!likes_toggle(two) && fake_card_settled() && likes_has(one)); lists_refresh(l); CHECK(fake_card_settled() && likes_has(one) && !likes_has(two) && likes_has("/lagu/baru.flac"));
+      /* The card was away for a moment just when they were read. It is back, and one more is liked: the others are still there. */
+      snprintf(c, sizeof(c), "mv '%s' '%s.simpan'", like, like); CHECK(system(c) == 0); lists_refresh(l); CHECK(!likes_has(one)); snprintf(c, sizeof(c), "mv '%s.simpan' '%s'", like, like); CHECK(system(c) == 0);
+      CHECK(likes_toggle(one) && likes_has("/lagu/baru.flac")); CHECK(likes_toggle(two) && fake_card_settled()); s = read_file(like, 99999, NULL); CHECK(s && strstr(s, "1.flac") && strstr(s, "2.flac") && strstr(s, "/lagu/baru.flac")); free(s); CHECK(!likes_toggle(two) && fake_card_settled()); lists_free();
+      /* So long that it couldn't be read again: it isn't written that way. */
+      { char *t = malloc(4400000), row[260]; size_t w = 0; for (int i = 0; w < 4190000; ++i) w += (size_t)snprintf(t + w, 4400000 - w, "/%0230d.flac\n", i); snprintf(row, sizeof(row), "/%0230d.flac", 7); FILE *o = fopen(big, "w"); CHECK(o && fwrite(t, 1, w, o) == w && fclose(o) == 0); free(t); lists_init(f, m, disc, seen); lists_refresh(l); int x = lists_find("Raksasa"), i = 0; before = hw.put_in_place;
+        while (i < 60 && lists_add(x, row)) { ++i; fake_card_settled(); } CHECK(i > 0 && i < 60 && hw.put_in_place == before + i, "%d", i); k = lists_tracks(x, l, &n); CHECK(k && n == 0); free(k); CHECK(lists_delete(x)); lists_free(); }
+    }
     srand(9); /* damaged lists */
     for (int i = 0; i < 60; ++i) { char junk[300]; for (int q = 0; q < 300; ++q) junk[q] = (char)(rand() % 4 ? rand() : '\n'); snprintf(p, sizeof(p), "%s/acak.m3u8", f); write_file(p, junk, 300); lists_init(f, m, disc, seen); lists_refresh(l); lists_free(); }
     /* The library changes under the queue. */
@@ -776,6 +810,68 @@ static void test_places(const char *root)
     CHECK(store_place("/m/konser.flac") == 3100000 && store_place("/n/197") == 1197 && store_place("/n/99") == 1099 && store_place("/n/5") == 0, "%d %d %d %d", store_place("/m/konser.flac"), store_place("/n/197"), store_place("/n/99"), store_place("/n/5")); store_init(dir); CHECK(store_place("/m/konser.flac") == 3100000 && store_place("/n/197") == 1197 && store_place("/n/5") == 0);
     static const char *const bad[] = {"", "\n\n", "zz 5\n", "00000000000000aa\n", "00000000000000aa -5\n", "00000000000000aa 99999999999999\n", "00000000000000aa 0\n"}; for (size_t i = 0; i < ARRAY_LEN(bad); ++i) { put(dir, "tempat", bad[i]); store_init(dir); CHECK(store_place("/m/konser.flac") == 0, "%zu", i); store_set_place("/m/konser.flac", 70000 + (int)i); store_init(dir); CHECK(store_place("/m/konser.flac") == 70000 + (int)i, "%zu", i); }
     store_init("/proc/tidak/bisa"); store_set_place("/m/konser.flac", 90000); CHECK(store_place("/m/konser.flac") == 90000); /* a place that can't be written: it is still known until the app is closed */
+}
+
+/* No script can be started: what it would have said is empty then, not whatever was there before. */
+static void test_script(void)
+{
+    char out[40] = "masih yang tadi"; struct rlimit was, none; CHECK(getrlimit(RLIMIT_NOFILE, &was) == 0); none = was; none.rlim_cur = 3; CHECK(setrlimit(RLIMIT_NOFILE, &none) == 0);
+    int code = run_script("/dev/null", "x", "", out, sizeof(out), 1000, NULL); setrlimit(RLIMIT_NOFILE, &was); CHECK(code == -1 && !out[0], "%d %s", code, out);
+}
+
+/* That there is one connection more, and that they are connected, is seen at the same moment. Whoever looks in between would leave the sound where it is. */
+static atomic_bool looking; static atomic_uint asked_for; static atomic_int too_early;
+static void nothing_to_tell(void) {}
+static int no_links(char (*list)[18], int max) { (void)list; (void)max; return -1; }
+static void *look_all_the_time(void *unused) { while (looking) { bt_status s; bt_get(&s); if (s.joins && s.joins == asked_for && s.state != BT_CONNECTED) ++too_early; } return unused; }
+static bool joined(unsigned int n) { bt_status s; for (int i = 0; i < 20000; ++i) { bt_get(&s); if (s.state == BT_CONNECTED && s.joins == n) return true; usleep(200); } return false; }
+static void test_joins(const char *root)
+{
+    char script[400]; bt_status s; pthread_t eyes[3]; snprintf(script, sizeof(script), "%s/bt.sh", root); put(root, "bt.sh", "[ $1 = list ] && printf 'AA:BB:CC:DD:EE:01\\tpaired\\tSatu\\n'\nexit 0\n");
+    bt_links = no_links; CHECK(bt_start(script, "/tidak/ada", nothing_to_tell)); bt_turn(true); for (int i = 0; i < 5000; ++i) { bt_get(&s); if (s.state == BT_READY) break; usleep(1000); } CHECK(s.state == BT_READY && s.count == 1);
+    looking = true; for (size_t i = 0; i < ARRAY_LEN(eyes); ++i) CHECK(pthread_create(&eyes[i], NULL, look_all_the_time, NULL) == 0);
+    for (unsigned int n = 1; n <= 150; ++n) { asked_for = n; bt_connect("AA:BB:CC:DD:EE:01"); if (!joined(n)) { CHECK(false, "%u", n); break; } }
+    looking = false; for (size_t i = 0; i < ARRAY_LEN(eyes); ++i) pthread_join(eyes[i], NULL); CHECK(!too_early, "%d", too_early); bt_stop();
+}
+
+/* What was chosen for the sound of each pair of headphones, and where music came from lately. */
+static void test_sizes(void)
+{
+    static const struct { uint64_t bytes; const char *id, *en; } is[] = {
+        {0, "0 MB", "0 MB"}, {1, "0 MB", "0 MB"}, {49999, "0 MB", "0 MB"}, {50000, "0,1 MB", "0.1 MB"}, {2218604, "2,2 MB", "2.2 MB"}, {3000000, "3 MB", "3 MB"}, {99949999, "99,9 MB", "99.9 MB"}, {99950000, "100 MB", "100 MB"},
+        {450400000, "450 MB", "450 MB"}, {999499999, "999 MB", "999 MB"}, {999500000, "1 GB", "1 GB"}, {999949999, "1 GB", "1 GB"}, {999960000, "1 GB", "1 GB"}, {1049960000, "1 GB", "1 GB"}, {38100000000, "38,1 GB", "38.1 GB"}, {127865454592, "128 GB", "128 GB"},
+        {999400000000, "999 GB", "999 GB"}, {999500000000, "1 TB", "1 TB"}, {1023990000000, "1 TB", "1 TB"}, {2000398934016, "2 TB", "2 TB"}, {1960000000000, "2 TB", "2 TB"}, {1510000000000, "1,5 TB", "1.5 TB"}, {UINT64_MAX, "18446744 TB", "18446744 TB"}};
+    char s[30]; for (size_t i = 0; i < ARRAY_LEN(is); ++i) { text_set(LANG_ID); text_bytes(s, sizeof(s), is[i].bytes); CHECK(!strcmp(s, is[i].id), "%s %s", s, is[i].id); for (int l = LANG_EN; l < LANG_COUNT; ++l) { text_set((language)l); text_bytes(s, sizeof(s), is[i].bytes); CHECK(!strcmp(s, is[i].en), "%s %s", s, is[i].en); } }
+    /* Between two units nothing is left out, and nothing looks smaller than what is smaller. */
+    text_set(LANG_EN); double before = 0; for (uint64_t b = 900000000; b < 1100000000; b += 777777) { char unit; double n; text_bytes(s, sizeof(s), b); CHECK(sscanf(s, "%lf %c", &n, &unit) == 2 && strlen(s) < 9, "%s", s); n *= unit == 'G' ? 1000 : 1; CHECK(n >= before, "%s after %f", s, before); before = n; } text_set(LANG_ID);
+}
+
+static void test_dates(void)
+{
+    static const char *const week[2][7] = {{"Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"}, {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}}, *const han[7] = {"日", "一", "二", "三", "四", "五", "六"},
+        *const months[2][12] = {{"Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"}, {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}};
+    for (int l = 0; l < LANG_COUNT; ++l) for (int w = 0; w < 7; ++w) for (int m = 0; m < 12; ++m) {
+        struct tm t = {.tm_wday = w, .tm_mon = m, .tm_mday = 1 + (w * 12 + m) % 31}; char s[80], want[80]; text_set((language)l); text_date(s, sizeof(s), &t);
+        if (l < 2) snprintf(want, sizeof(want), "%s, %d %s", week[l][w], t.tm_mday, months[l][m]); else snprintf(want, sizeof(want), "%d月%d日 星期%s", m + 1, t.tm_mday, han[w]);
+        CHECK(!strcmp(s, want), "%s bukan %s", s, want); }
+    text_set(LANG_ID);
+}
+
+static void test_sounds(const char *root)
+{
+    char dir[300], file[400], name[40]; snprintf(dir, sizeof(dir), "%s/suara-alat", root); snprintf(file, sizeof(file), "%s/suara", dir); store_init(dir); int eq = 3, cross = 1;
+    CHECK(!store_sound("usb:PD6", &eq, &cross) && eq == 3 && cross == 1 && !file_exists(file));
+    for (int e = -1; e <= 20; ++e) for (int c = 0; c < 4; ++c) { store_set_sound("usb:PD6", e, c); CHECK(store_sound("usb:PD6", &eq, &cross) && eq == e && cross == c, "%d %d: %d %d", e, c, eq, cross); }
+    store_set_sound("bluetooth:AA", -1, 0); store_init(dir); CHECK(store_sound("bluetooth:AA", &eq, &cross) && eq == -1 && cross == 0 && store_sound("usb:PD6", &eq, &cross) && eq == 20 && cross == 3 && !store_sound("usb:PD7", &eq, &cross));
+    char *t = read_file(file, 10000, NULL); CHECK(t && !strstr(t, "PD6")); free(t);
+    static const char *const bad[] = {"", "zz 5\n", "00000000000000aa -5\n", "00000000000000aa 99999\n"}; for (size_t i = 0; i < ARRAY_LEN(bad); ++i) { put(dir, "suara", bad[i]); store_init(dir); CHECK(!store_sound("usb:PD6", &eq, &cross), "%zu", i); }
+    for (int i = 0; i < 60; ++i) { snprintf(name, sizeof(name), "usb:%d", i); store_set_sound(name, 5, 1); } CHECK(store_sound("usb:59", &eq, &cross) && store_sound("usb:20", &eq, &cross) && !store_sound("usb:2", &eq, &cross));
+    /* Names with anything in them but the end of a row. */
+    static recent_source r[STORE_RECENT + 1], back[STORE_RECENT + 1]; memset(r, 0, sizeof(r)); CHECK(store_recent(back, STORE_RECENT) == 0);
+    r[0].kind = 4, strcpy(r[0].name, "Malam = 2 %s"); r[1].kind = 0; r[2].kind = 1; memset(r[2].name, 'x', 1023); r[3].kind = 3, strcpy(r[3].name, "  spasi "); store_set_recent(r, 4); CHECK(store_recent(back, STORE_RECENT) == 4 && !memcmp(r, back, sizeof(r)));
+    CHECK(store_recent(back, 2) == 2); strcpy(r[0].name, "dua\nbaris"); store_set_recent(r, 2); CHECK(store_recent(back, STORE_RECENT) == 1 && back[0].kind == 0);
+    static const char *const odd[] = {"", "\n\n", "x y\n", "-1 a\n", "100 a\n", "4\n"}; for (size_t i = 0; i < ARRAY_LEN(odd); ++i) { put(dir, "riwayat", odd[i]); CHECK(store_recent(back, STORE_RECENT) == 0, "%zu", i); }
+    store_init("/proc/tidak/bisa"); store_set_sound("usb:PD6", 4, 2); CHECK(store_sound("usb:PD6", &eq, &cross) && eq == 4 && cross == 2); store_set_recent(r, 1); CHECK(store_recent(back, STORE_RECENT) == 0);
 }
 
 static void test_library(const char *root)
@@ -988,6 +1084,8 @@ static void test_plays(const char *root)
 
 /* The Disc doesn't know what time it is; those who answer on the internet do. */
 extern atomic_bool test_clock_lost;
+static int clock_of_day(void) { struct tm t; return clock_local(&t) ? t.tm_hour * 60 + t.tm_min : -1; }
+static bool today_is(const char *s) { struct tm t; char is[80]; if (!clock_local(&t)) return false; text_date(is, sizeof(is), &t); return !strcmp(is, s); }
 static void test_clock(const char *root)
 {
 #define SAID "HTTP/1.1 200 OK\r\nServer: x\r\nDate: Wed, 28 Dec 2033 14:45:57 GMT\r\nContent-Length: 2\r\n"
@@ -997,10 +1095,10 @@ static void test_clock(const char *root)
         "HTTP/1.1 200 OK\r\nDate: Wed, 28 Dec 2033 14:60:57 GMT\r\n", "HTTP/1.1 200 OK\r\nDate: Wed, 00 Dec 2033 14:45:57 GMT\r\n", "HTTP/1.1 200 OK\r\nDate: Wed, 32 Dec 2033 14:45:57 GMT\r\n", "HTTP/1.1 200 OK\r\nDate: Wed, -8 Dec 2033 14:45:57 GMT\r\n", "HTTP/1.1 200 OK\r\nDate: Sunday, 06-Nov-94 08:49:37 GMT\r\n",
         "HTTP/1.1 200 OK\r\nDate: Sun, 01 Mar 2020 12:10:00 GMT\r\n", "HTTP/1.1 200 OK\r\nDate: Tue, 19 Jan 2038 03:14:08 GMT\r\n", "HTTP/1.1 200 OK\r\nDate: Fri, 31 Dec 9999 23:59:59 GMT\r\n", "HTTP/1.1 200 OK\r\nDate: Wed, 28 Dec 2033 14:45:57 GMTX\r\n", "HTTP/1.1 200 OK\r\nDate: Wed, 28 JanFebDec 2033 14:45:57 GMT\r\n"};
     for (size_t i = 0; i < ARRAY_LEN(no); ++i) { clock_hear(no[i], clock_awake()); CHECK(clock_now() == 0, "%zu: %lld", i, (long long)clock_now()); } CHECK(!file_exists(p));
-    clock_hear(SAID, clock_awake() - 3000); long long now = clock_now(); CHECK(now >= then + 3 && now <= then + 4, "%lld", now - then); CHECK(clock_of_day() == 21 * 60 + 46, "%d", clock_of_day()); /* it took three seconds until it was read, and here it is seven hours later */
+    clock_hear(SAID, clock_awake() - 3000); long long now = clock_now(); CHECK(now >= then + 3 && now <= then + 4, "%lld", now - then); CHECK(clock_of_day() == 21 * 60 + 46 && today_is("Rabu, 28 Desember"), "%d", clock_of_day()); /* it took three seconds until it was read, and here it is seven hours later */
     clock_hear(no[3], clock_awake()); clock_hear(no[16], clock_awake()); CHECK(clock_now() >= then + 3); /* and that stays */
     /* The next one puts it right. Small letters are the same, and there may be more blanks. */
-    clock_hear("HTTP/1.1 404 Not Found\r\ndate:   Thu, 29 Dec 2033 17:00:00 GMT \r\n", clock_awake()); CHECK(clock_of_day() == 0, "%d", clock_of_day()); setenv("TZ", "UTC+3:30", 1); tzset(); CHECK(clock_of_day() == 13 * 60 + 30, "%d", clock_of_day()); setenv("TZ", "WIB-7", 1); tzset();
+    clock_hear("HTTP/1.1 404 Not Found\r\ndate:   Thu, 29 Dec 2033 17:00:00 GMT \r\n", clock_awake()); CHECK(clock_of_day() == 0 && today_is("Jumat, 30 Desember"), "%d", clock_of_day()); setenv("TZ", "UTC+3:30", 1); tzset(); CHECK(clock_of_day() == 13 * 60 + 30 && today_is("Kamis, 29 Desember"), "%d", clock_of_day()); setenv("TZ", "WIB-7", 1); tzset();
     /* The app is opened again: it is still known. The Disc was switched off in between: it isn't. */
     clock_start(p); now = clock_now(); CHECK(now >= 2019488400 && now <= 2019488402, "%lld", now); char *t = read_file(p, 1000, NULL); CHECK(t && strlen(t) > 38); if (!t) return; char *k = strchr(t, ' '); CHECK(k != NULL); if (!k) return;
     t[3] = t[3] == 'a' ? 'b' : 'a'; write_file(p, t, strlen(t)); clock_start(p); CHECK(clock_now() == 0); t[3] = 'x'; k[1] = '\0'; write_file(p, t, strlen(t)); clock_start(p); CHECK(clock_now() == 0); free(t);
@@ -1091,6 +1189,11 @@ int main(int argc, char **argv)
     test_tags(root, argc > 1 ? argv[1] : NULL);
     test_store(root);
     test_places(root);
+    test_sounds(root);
+    test_sizes();
+    test_script();
+    test_joins(root);
+    test_dates();
     test_library(root);
     test_newest(root);
     test_plays(root);

@@ -16,7 +16,7 @@ tool wpa_cli 'while [ "${1#-}" != "$1" ]; do shift 2; done
 case $1 in ping) [ -f "$R/radio" ] && echo PONG;; scan) echo OK;; reconnect) echo -n u >> "$R/ups"; echo OK;; reconfigure) echo OK;;
 status) [ -f "$R/salah" ] && echo wpa_state=SCANNING || echo wpa_state=COMPLETED;;
 scan_results) printf "bssid / frequency / signal level / flags / ssid\n00:11:22:33:44:01\t2412\t-70\t[WPA2-PSK-CCMP][ESS]\tRumah\n00:11:22:33:44:02\t2412\t-40\t[WPA2-PSK-CCMP][ESS]\tRumah\n00:11:22:33:44:03\t2412\t-50\t[ESS]\tCaf\\\\xc3\\\\xa9\n00:11:22:33:44:04\t2412\t-60\t[WPA2-PSK-CCMP][ESS]\t\\\\x00\\\\x00\n00:11:22:33:44:05\t5180\t-65\t[WPA2-PSK+SAE-CCMP][ESS]\tA\\\\\\\\B\n00:11:22:33:44:06\t5180\t-80\t[WPA2-EAP-CCMP][ESS]\tKantor\nrusak\n\n";; esac'
-tool udhcpc 'touch "$R/ip"'
+tool udhcpc '[ ! -f "$R/tanpa-alamat" ] && touch "$R/ip"'
 tool ifconfig 'if [ $# = 1 ]; then [ -f "$R/ip" ] && [ -f "$R/radio" ] && echo "          inet addr:10.0.0.7  Bcast:10.0.0.255"; elif [ "$2" = down ]; then rm -f "$R/ip"; fi; exit 0'
 # Quick sleeps: the script waits whole seconds for real hardware.
 tool sleep '/bin/sleep 0.05'

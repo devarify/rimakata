@@ -111,12 +111,9 @@ int64_t clock_now(void)
     return by ? (clock_awake() + by) / 1000 : clock_lost() ? 0 : (int64_t)time(NULL);
 }
 
-int clock_of_day(void)
+bool clock_local(struct tm *here)
 {
     time_t t = (time_t)clock_now();
-    struct tm here;
     /* Without a zone it would be the time in London, and that is wrong nearly everywhere. */
-    if (!t || (!getenv("TZ") && access("/etc/localtime", R_OK)) || !localtime_r(&t, &here))
-        return -1;
-    return here.tm_hour * 60 + here.tm_min;
+    return t && (getenv("TZ") || access("/etc/localtime", R_OK) == 0) && localtime_r(&t, here);
 }

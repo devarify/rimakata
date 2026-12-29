@@ -112,6 +112,10 @@ static const char *const table[T_COUNT][LANG_COUNT] = {
     [T_LOADING] = {"Mengunduh versi %s", "Downloading %s", "正在下载 %s", "正在下載 %s"},
     [T_OPENING] = {"Membuka versi baru…", "Opening the new version…", "正在打开新版本…", "正在開啟新版本…"},
     [T_FOLDERS] = {"Folder", "Folders", "文件夹", "資料夾"},
+    [T_ONE_ARTIST] = {"Artis", "Artist", "艺术家", "藝人"}, /* what one row is */
+    [T_ONE_GENRE] = {"Genre", "Genre", "流派", "曲風"},
+    [T_ONE_LIST] = {"Playlist", "Playlist", "歌单", "歌單"},
+    [T_ONE_FOLDER] = {"Folder", "Folder", "文件夹", "資料夾"},
     [T_GO_FOLDER] = {"Buka folder", "Go to folder", "查看文件夹", "查看資料夾"},
     [T_GOES_ON_FROM] = {"Dilanjutkan dari %s", "Continues from %s", "从 %s 继续播放", "從 %s 繼續播放"},
     [T_FROM_START] = {"Dari awal, tadi di %s", "Restarted, was at %s", "从头播放，刚才在 %s", "從頭播放，剛才在 %s"},
@@ -212,6 +216,18 @@ static const char *const table[T_COUNT][LANG_COUNT] = {
     [T_ON] = {"Nyala", "On", "开启", "開啟"},
     [T_STARTING] = {"Menyalakan…", "Starting…", "正在开启…", "正在開啟…"},
     [T_FIND_DEVICES] = {"Cari perangkat", "Find devices", "搜索设备", "搜尋裝置"},
+    [T_STORAGE] = {"Penyimpanan", "Storage", "存储空间", "儲存空間"},
+    [T_TF_CARD] = {"Kartu TF", "TF card", "TF 卡", "TF 卡"},
+    [T_LEFT] = {"tersisa", "free", "可用", "可用"},
+    [T_LEFT_IS] = {"sisa %s", "%s free", "剩余 %s", "剩餘 %s"},
+    [T_LEFT_OF] = {"sisa %s dari %s", "%s free of %s", "剩余 %s，共 %s", "剩餘 %s，共 %s"},
+    [T_USED_OF] = {"%s terpakai dari %s", "%s of %s used", "已用 %s，共 %s", "已使用 %s，共 %s"},
+    [T_MUSIC] = {"Musik", "Music", "音乐", "音樂"},
+    [T_NOT_MUSIC] = {"Lainnya", "Other", "其他", "其他"},
+    [T_DISC_MEMORY] = {"Memori Disc", "Disc memory", "机身存储", "內部儲存空間"},
+    [T_COUNTING] = {"Menghitung…", "Counting…", "正在计算…", "正在計算…"},
+    [T_CARD_UNREAD] = {"Kartu TF tidak terbaca", "The TF card can't be read", "无法读取 TF 卡", "無法讀取 TF 卡"},
+    [T_LIST_UNREAD] = {"Playlist tidak terbaca", "This playlist can't be read", "无法读取该歌单", "無法讀取該歌單"},
     [T_FINDING] = {"Mencari…", "Searching…", "正在搜索…", "正在搜尋…"},
     [T_CONNECTING] = {"Menyambungkan…", "Connecting…", "正在连接…", "正在連線…"},
     [T_CONNECTED] = {"Tersambung", "Connected", "已连接", "已連線"},
@@ -261,6 +277,22 @@ static const char *const table[T_COUNT][LANG_COUNT] = {
     [T_KEY_SONG] = {"Ganti lagu", "Change song", "切换歌曲", "切換歌曲"},
     [T_KEY_VOLUME] = {"Volume", "Volume", "音量", "音量"},
     [T_UNKNOWN_CURVE] = {"Tidak terbaca", "Can't be read", "无法读取", "無法讀取"},
+    [T_RECENT] = {"Terakhir diputar", "Recently played", "最近播放", "最近播放"},
+    [T_FOR_THIS] = {"Untuk %s", "For %s", "用于 %s", "用於 %s"},
+    [T_FOR_CABLE] = {"Untuk headphone kabel", "For wired headphones", "用于有线耳机", "用於有線耳機"},
+    [T_ADDED_MANY] = {"%d lagu ditambahkan", "%d songs added", "已添加 %d 首歌", "已加入 %d 首歌"},
+    [T_ALL_IN] = {"Sudah ada di %s", "Already in %s", "已在 %s 中", "已在 %s 中"},
+    [T_NEXT_MANY] = {"%d lagu diputar setelah ini", "%d songs play next", "接下来播放 %d 首歌", "接下來播放 %d 首歌"},
+    [T_GUIDE] = {"Cara pakai", "How to use", "使用方法", "使用方法"},
+    [T_SKIP] = {"Lewati", "Skip", "跳过", "略過"},
+    [T_FURTHER] = {"Lanjut", "Next", "下一步", "下一步"},
+    [T_FINISH] = {"Selesai", "Done", "完成", "完成"},
+    [T_GUIDE_SONG] = {"Ganti lagu", "Change songs", "切换歌曲", "切換歌曲"},
+    [T_GUIDE_SONG_HOW] = {"Geser ke samping di layar putar. Geser ke atas untuk melihat lirik.", "Swipe sideways on the player. Swipe up to see the lyrics.", "在播放页面左右滑动。向上滑动可查看歌词。", "在播放頁面左右滑動。向上滑動可查看歌詞。"},
+    [T_GUIDE_BACK] = {"Kembali", "Go back", "返回", "返回"},
+    [T_GUIDE_BACK_HOW] = {"Geser dari tepi kiri ke kanan, di halaman mana pun.", "Swipe from the left edge to the right, on any page.", "在任意页面从左边缘向右滑动。", "在任意頁面從左邊緣向右滑動。"},
+    [T_GUIDE_OPEN] = {"Buka kunci", "Unlock", "解锁", "解鎖"},
+    [T_GUIDE_OPEN_HOW] = {"Tombol daya menyalakan layar. Setelah itu, geser ke atas.", "The power key wakes the screen. Then swipe up.", "按电源键点亮屏幕，然后向上滑动。", "按電源鍵點亮螢幕，然後向上滑動。"},
     [T_PURE_MODE] = {"Keluar, lalu di Disc pilih Settings, Working Mode, Pure Music. Setelah itu buka lagi Rimakata.", "Leave, then choose Settings, Working Mode, Pure Music on the Disc and open Rimakata again.", "请退出，在 Disc 的设置中把工作模式设为本地播放，然后重新打开 Rimakata。", "請離開，在 Disc 的設定中把工作模式設為本機播放，然後重新開啟 Rimakata。"},
     [T_SECOND] = {"%s dtk", "%s s", "%s 秒", "%s 秒"},
 #define MESSAGE(id, a, b, c, d) [id] = a, [id + 1] = b, [id + 2] = c, [id + 3] = d
@@ -326,6 +358,8 @@ static const char *const table[T_COUNT][LANG_COUNT] = {
             L("Kembali", "Back", "返回", "返回"), NONE),
     MESSAGE(M_NO_LIKES, L("Belum ada yang disukai", "Nothing liked yet", "还没有喜欢的歌曲", "還沒有喜歡的歌曲"),
             L("Ketuk hati di layar putar untuk menyimpan lagu di sini.", "Tap the heart on the player to keep a song here.", "在播放页面点按爱心即可收藏。", "在播放畫面點一下愛心即可收藏。"), NONE, NONE),
+    MESSAGE(M_NO_RECENT, L("Belum ada yang diputar", "Nothing played yet", "还没有播放记录", "還沒有播放記錄"),
+            L("Album atau playlist yang kamu putar akan muncul di sini.", "Albums and playlists you play will show up here.", "播放过的专辑和歌单会出现在这里。", "播放過的專輯和歌單會出現在這裡。"), NONE, NONE),
     MESSAGE(M_NO_OFTEN, L("Belum ada lagu di sini", "Nothing here yet", "这里还没有歌曲", "這裡還沒有歌曲"),
             L("Lagu yang kamu dengarkan minimal setengahnya akan muncul di sini.", "Songs you hear at least half of will show up here.", "听完一半以上的歌曲会出现在这里。", "聽完一半以上的歌曲會出現在這裡。"), NONE, NONE),
     MESSAGE(M_EMPTY_LIST, L("Playlist masih kosong", "This playlist is empty", "歌单是空的", "歌單是空的"),
@@ -364,6 +398,39 @@ static const char *const table[T_COUNT][LANG_COUNT] = {
 void text_set(language lang)
 {
     current = lang;
+}
+
+void text_bytes(char *out, size_t size, uint64_t bytes)
+{
+    static const char *const units[] = {"MB", "GB", "TB"};
+    uint64_t tenth = 100000;
+    int unit = 0;
+    while (unit < 2 && bytes >= tenth * 9995) { /* what would be rounded to 1000 is one of the next */
+        tenth *= 1000;
+        ++unit;
+    }
+    uint64_t whole = bytes / tenth, half = bytes % tenth * 2 >= tenth;
+    whole += half;
+    if (whole >= 1000) /* from a hundred on nobody needs the tenths */
+        snprintf(out, size, "%llu %s", (unsigned long long)(bytes / (tenth * 10) + (bytes % (tenth * 10) >= tenth * 5)), units[unit]);
+    else if (whole % 10)
+        snprintf(out, size, "%d%c%d %s", (int)whole / 10, current == LANG_ID ? ',' : '.', (int)whole % 10, units[unit]);
+    else
+        snprintf(out, size, "%d %s", (int)whole / 10, units[unit]);
+}
+
+void text_date(char *out, size_t size, const struct tm *day)
+{
+    static const char *const week[][7] = {{"Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"},
+                                          {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"},
+                                          {"日", "一", "二", "三", "四", "五", "六"}};
+    static const char *const months[][12] = {
+        {"Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"},
+        {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}};
+    if (current == LANG_ID || current == LANG_EN)
+        snprintf(out, size, "%s, %d %s", week[current][day->tm_wday], day->tm_mday, months[current][day->tm_mon]);
+    else
+        snprintf(out, size, "%d月%d日 星期%s", day->tm_mon + 1, day->tm_mday, week[2][day->tm_wday]);
 }
 
 language text_lang(void)

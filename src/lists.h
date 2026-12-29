@@ -19,13 +19,16 @@ const char *lists_name(int i);
 bool lists_ours(int i); /* made here, so it may be changed */
 bool lists_from_disc(int i);
 int lists_find(const char *name);
-/* The songs of a list that exist in the library; caller frees. */
+/* The songs of a list that exist in the library; caller frees. NULL: it can't be read. Then it can't be changed either, and
+ * neither can one that couldn't be read in full, or what is missing here would be gone from the card as well. */
 int *lists_tracks(int i, const library *lib, int *count);
 int lists_size(int i); /* songs found last time */
 
 /* -1 when it can't be made. An empty name gets "Playlist 1", "Playlist 2" and so on. */
 int lists_create(const char *name);
 bool lists_add(int i, const char *song);
+/* The ones of these songs that aren't in it yet. How many that were, or -1 when it can't be changed. */
+int lists_add_all(int i, const library *lib, const int *tracks, int count);
 /* The song at this place of lists_tracks. */
 bool lists_remove(int i, const library *lib, int place);
 /* The song at one of these places to another one of them, and a song in between them, or after the last. */
@@ -36,7 +39,7 @@ bool lists_delete(int i);
 bool likes_has(const char *song);
 /* Returns the new state, or the old one when the card can't be written. */
 bool likes_toggle(const char *song);
-int *likes_tracks(const library *lib, int *count); /* newest first */
+int *likes_tracks(const library *lib, int *count); /* newest first; NULL: they can't be read */
 int likes_count(void);
 
 #endif

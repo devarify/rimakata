@@ -55,5 +55,17 @@ void store_set_shift(const char *song, int ms);
 /* Where a song was left, in ms from its beginning, for the last ones it was set for; 0: nothing is known, or no longer. */
 int store_place(const char *song);
 void store_set_place(const char *song, int ms);
+/* The equalizer and the crossfeed, as in saved_state, that were chosen for one pair of headphones or one DAC. false: none yet. */
+bool store_sound(const char *device, int *eq, int *cross);
+void store_set_sound(const char *device, int eq, int cross);
+
+/* Where music came from lately, the last one first. Unlike the numbers above these are names, or nobody could go back to them. */
+#define STORE_RECENT 20
+typedef struct {
+    int kind;
+    char name[1024];
+} recent_source;
+int store_recent(recent_source *list, int max);
+void store_set_recent(const recent_source *list, int count);
 
 #endif

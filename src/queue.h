@@ -39,6 +39,8 @@ int queue_peek(int ahead);
 int queue_next(void);
 /* Right after the current song. */
 bool queue_insert(int track);
+/* The same with several, in this order. */
+bool queue_insert_all(const int *tracks, int n);
 /* By hand: one song to another place, and out of the queue. What is heard now goes on, so that one can only be moved.
  * The one that was taken out can be put back. */
 bool queue_move(int from, int to);

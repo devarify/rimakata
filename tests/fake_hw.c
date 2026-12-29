@@ -12,6 +12,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/vfs.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -115,6 +116,16 @@ int syncfs(int fd)
     if (plan.now) { bool the_new_name_was_written_first = plan.there; RULE(THE_OLD_FILE_IS_HELD); RULE(the_new_name_was_written_first); plan.now = 0; if (hw.card_fails == 2) { errno = EIO; return -1; } }
     return (int)syscall(SYS_syncfs, fd);
 }
+/* The first time, a FAT is counted from its beginning to its end. */
+int statfs(const char *path, struct statfs *s)
+{
+    int inner = strstr(path, "/data") != NULL; long long all = hw.space[inner][0]; static atomic_int waiting; hw.space_asked++; if (++waiting > hw.space_at_once) hw.space_at_once = waiting; usleep((useconds_t)hw.space_ms * 1000); --waiting;
+    if (all == -1) { errno = EIO; return -1; }
+    memset(s, 0, sizeof(*s)); s->f_type = all == -2 ? 0x01021994 : 0x4d44; s->f_bsize = s->f_frsize = all == -2 ? 4096 : 32768;
+    if (all == -2) { s->f_blocks = 10000; s->f_bfree = s->f_bavail = 9000; return 0; }
+    s->f_blocks = (fsblkcnt_t)(all / 32768); s->f_bfree = s->f_bavail = (fsblkcnt_t)(hw.space[inner][1] / 32768); return 0;
+}
+
 bool fake_card_settled(void) { bool all = !plan.now; plan.now = 0; return all; }
 
 static int key_pipe[2] = {-1, -1};

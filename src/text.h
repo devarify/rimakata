@@ -1,6 +1,10 @@
 #ifndef RK_TEXT_H
 #define RK_TEXT_H
 
+#include <stddef.h>
+#include <stdint.h>
+#include <time.h>
+
 typedef enum { LANG_ID, LANG_EN, LANG_HANS, LANG_HANT, LANG_COUNT } language;
 
 typedef enum {
@@ -18,6 +22,8 @@ typedef enum {
     T_VOLTS, T_FLOWS_IN, T_FLOWS_OUT, T_CYCLES, T_LIMIT, T_LIMIT_WHERE, T_LATEST, T_OFTEN, T_OFTEN_FILLS, T_FOLDERS, T_GO_FOLDER, T_GOES_ON_FROM, T_FROM_START, T_LYRICS_SIZE, T_LYRICS_LOOK, T_SIZES, T_SIZES_END = T_SIZES + 2,
     T_ABOUT, T_VERSION, T_LICENCE, T_LOOK_NEWER, T_LOOKING, T_NEWEST, T_NEWER, T_UPDATE, T_LOADING, T_OPENING, T_INSTALLED, T_NO_WIFI_KNOWN, T_GITHUB_SILENT, T_NOT_GENUINE, T_CARD_CLOSED,
     T_FETCH, T_FETCH_ALL, T_FETCH_NOTE, T_FETCH_CHECKS, T_FETCH_COUNT, T_FETCH_RESULT, T_FETCH_NEW, T_FETCH_NONE, T_FETCH_WIFI, T_FETCH_LATER, T_FETCH_STOPPED, T_ARRANGE, T_ARRANGE_HINT, T_REMOVE_QUEUE, T_UNDO,
+    T_RECENT, T_ONE_ARTIST, T_ONE_GENRE, T_ONE_LIST, T_ONE_FOLDER, T_FOR_THIS, T_FOR_CABLE, T_ADDED_MANY, T_ALL_IN, T_NEXT_MANY, T_GUIDE, T_SKIP, T_FURTHER, T_FINISH, T_GUIDE_SONG, T_GUIDE_SONG_HOW, T_GUIDE_BACK, T_GUIDE_BACK_HOW, T_GUIDE_OPEN, T_GUIDE_OPEN_HOW,
+    T_STORAGE, T_TF_CARD, T_LEFT, T_LEFT_IS, T_LEFT_OF, T_USED_OF, T_MUSIC, T_NOT_MUSIC, T_DISC_MEMORY, T_COUNTING, T_CARD_UNREAD, T_LIST_UNREAD,
     /* Messages: title, text, first button, second button. */
     M_SEARCHING, M_CONNECTING = M_SEARCHING + 4, M_OFFLINE = M_CONNECTING + 4, M_NOT_FOUND = M_OFFLINE + 4,
     M_SERVER = M_NOT_FOUND + 4, M_WIFI_FAILED = M_SERVER + 4, M_BAD_LRC = M_WIFI_FAILED + 4, M_BAD_SONG = M_BAD_LRC + 4,
@@ -26,7 +32,7 @@ typedef enum {
     M_NO_LIKES = M_NO_FILES + 4, M_EMPTY_LIST = M_NO_LIKES + 4, M_DELETE = M_EMPTY_LIST + 4, M_USB_OFF = M_DELETE + 4, M_USB_AGAIN = M_USB_OFF + 4,
     M_USB_NONE = M_USB_AGAIN + 4, M_USB_ON = M_USB_NONE + 4, M_USB_CHARGE = M_USB_ON + 4, M_USB_CHARGING = M_USB_CHARGE + 4,
     M_CHARGE_ASK = M_USB_CHARGING + 4, M_LOUD = M_CHARGE_ASK + 4, M_ONLINE_OFF = M_LOUD + 4, M_INSTRUMENTAL = M_ONLINE_OFF + 4,
-    M_SPARE = M_INSTRUMENTAL + 4, M_NO_OFTEN = M_SPARE + 4, M_FETCH = M_NO_OFTEN + 4, M_FETCHING = M_FETCH + 4, M_FETCHED = M_FETCHING + 4, M_FETCH_CARD = M_FETCHED + 4, T_COUNT = M_FETCH_CARD + 4
+    M_SPARE = M_INSTRUMENTAL + 4, M_NO_OFTEN = M_SPARE + 4, M_FETCH = M_NO_OFTEN + 4, M_FETCHING = M_FETCH + 4, M_FETCHED = M_FETCHING + 4, M_FETCH_CARD = M_FETCHED + 4, M_NO_RECENT = M_FETCH_CARD + 4, T_COUNT = M_NO_RECENT + 4
 } text_id;
 
 extern const char *const lang_tags[LANG_COUNT];
@@ -34,6 +40,10 @@ extern const char *const lang_names[LANG_COUNT];
 void text_set(language lang);
 language text_lang(void);
 const char *text(int id);
+/* "38,1 GB". As it is printed on cards: a GB is 1,000,000,000 bytes. */
+void text_bytes(char *out, size_t size, uint64_t bytes);
+/* "Selasa, 29 Desember" */
+void text_date(char *out, size_t size, const struct tm *day);
 /* "id", "zh_TW", "zh-Hans" and the like. -1 when it means nothing. */
 int text_match(const char *tag);
 /* The language for the Disc's own LANGUAGE setting. -1 when it isn't chosen yet or can't be told. */

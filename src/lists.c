@@ -1,6 +1,7 @@
 #include "lists.h"
 
 #include <dirent.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,6 +17,7 @@
 typedef struct {
     char **rows;
     int count;
+    bool cut; /* there is more in the file, or nobody knows what: it stays as it is */
 } rows;
 
 static struct {
@@ -77,7 +79,9 @@ static void tidy(char *out, size_t size, const char *dir, const char *name)
 static rows load(const char *file)
 {
     rows r = {0};
+    errno = 0;
     char *data = read_file(file, MAX_FILE, NULL), *next = NULL, dir[1024];
+    r.cut = !data && errno != ENOENT;
     path_dir(dir, sizeof(dir), file);
     char *text = data && !strncmp(data, "\xEF\xBB\xBF", 3) ? data + 3 : data;
     for (char *row = text ? strtok_r(text, "\r\n", &next) : NULL; row; row = strtok_r(NULL, "\r\n", &next)) {
@@ -93,8 +97,10 @@ static rows load(const char *file)
             tidy(path, sizeof(path), root, row + 2 + (row[2] == '/'));
         else
             tidy(path, sizeof(path), dir, row);
-        if (*path)
-            rows_add(&r, path);
+        if (*path && !rows_add(&r, path)) {
+            r.cut = true;
+            break;
+        }
     }
     free(data);
     return r;
@@ -103,6 +109,8 @@ static rows load(const char *file)
 /* Written relative to the file, so it also works in a computer's card reader. */
 static bool save(const char *file, const rows *r)
 {
+    if (r->cut)
+        return false;
     char *data = NULL, up[100] = "", dir[1024];
     size_t length = 0, base = strlen(root);
     path_dir(dir, sizeof(dir), file);
@@ -118,7 +126,8 @@ static bool save(const char *file, const rows *r)
         bool near = inside && !strncmp(r->rows[i], root, base) && r->rows[i][base] == '/';
         fprintf(f, "%s%s\n", near ? up : "", near ? r->rows[i] + base + 1 : r->rows[i]);
     }
-    bool ok = fclose(f) == 0 && make_dirs(dir) && write_on_card(file, data, length);
+    /* What is too long to be read again isn't written either. */
+    bool ok = fclose(f) == 0 && length <= MAX_FILE && make_dirs(dir) && write_on_card(file, data, length);
     free(data);
     return ok;
 }
@@ -208,8 +217,8 @@ static void take_over_likes(void)
     char path[1024];
     snprintf(path, sizeof(path), "%s/" LIKES, stock);
     rows theirs = load(path), seen = load(memory);
-    bool fresh = false, more = false;
-    for (int i = 0; i < theirs.count; ++i) {
+    bool fresh = false, more = false, now = !seen.cut && !likes.cut; /* or the next time */
+    for (int i = 0; now && i < theirs.count; ++i) {
         bool known = false;
         for (int k = 0; k < seen.count && !known; ++k)
             known = !strcasecmp(seen.rows[k], theirs.rows[i]);
@@ -293,7 +302,7 @@ int *lists_tracks(int i, const library *lib, int *count)
     if (i < 0 || i >= list_count)
         return NULL;
     rows r = load(lists[i].path);
-    int *out = match(&r, lib, count, NULL);
+    int *out = r.cut && !r.count ? NULL : match(&r, lib, count, NULL);
     rows_free(&r);
     lists[i].size = *count;
     return out;
@@ -339,6 +348,29 @@ bool lists_add(int i, const char *song)
     lists[i].size += ok;
     rows_free(&r);
     return ok;
+}
+
+int lists_add_all(int i, const library *lib, const int *tracks, int count)
+{
+    if (!lists_ours(i))
+        return -1;
+    rows r = load(lists[i].path);
+    int known, *there = match(&r, lib, &known, NULL), added = 0;
+    bool *has = calloc((size_t)lib->track_count + 1, sizeof(bool)), ok = there && has;
+    for (int k = 0; ok && k < known; ++k)
+        has[there[k]] = true;
+    for (int k = 0; ok && k < count; ++k)
+        if (!has[tracks[k]]) {
+            ok = rows_add(&r, lib->tracks[tracks[k]].path);
+            has[tracks[k]] = true;
+            added += ok;
+        }
+    ok = ok && (!added || save(lists[i].path, &r));
+    lists[i].size += ok ? added : 0;
+    free(there);
+    free(has);
+    rows_free(&r);
+    return ok ? added : -1;
 }
 
 bool lists_remove(int i, const library *lib, int place)
@@ -433,8 +465,15 @@ bool likes_has(const char *song)
 bool likes_toggle(const char *song)
 {
     char path[1024];
+    bool want = !likes_has(song);
     snprintf(path, sizeof(path), "%s/" LIKES, folder);
+    if (likes.cut || !likes.count) { /* the card may have been away for a moment when they were read */
+        rows_free(&likes);
+        likes = load(path);
+    }
     int k = like_place(song);
+    if (k >= 0 && want)
+        return true;
     if (k < 0) {
         if (!rows_add(&likes, song))
             return false;
@@ -456,7 +495,8 @@ bool likes_toggle(const char *song)
 
 int *likes_tracks(const library *lib, int *count)
 {
-    int *out = match(&likes, lib, count, NULL);
+    *count = 0;
+    int *out = likes.cut && !likes.count ? NULL : match(&likes, lib, count, NULL);
     for (int i = 0; out && i < *count / 2; ++i) {
         int t = out[i];
         out[i] = out[*count - 1 - i];

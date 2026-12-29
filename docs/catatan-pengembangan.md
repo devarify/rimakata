@@ -6,8 +6,8 @@ Dokumen lain: [rancangan](rancangan.md) (aturan perilaku dan susunan kode), [pan
 
 **Keadaan saat ditulis (29 Desember 2026):**
 - **1.1.0** membuat Disc memulai ulang pada pembukaan pertama. Versi ini tidak boleh dipakai.
-- **Sudah terbukti di Disc:** memasang dan membuka, memutar lagu, Wi-Fi dan lirik (1.0.1), headphone Bluetooth (1.1.3), USB Audio ke AkLIAM PD6 (sejak 1.1.4), halaman volume (1.1.7), pengisian baterai, **Isi baterai**, dan pencarian (1.2.0), lagu tanpa jeda (1.2.1), Bluetooth yang cepat, kunci layar, pengisian di Pure Music (1.3.0), pindah lagu lewat Bluetooth tanpa senyap (1.4.0), serta pembukaan dan penyalaan Bluetooth yang lebih cepat, 192 kHz dan volume yang seketika lewat USB, dan kapasitas baterai (1.5.0).
-- **1.4.0** mengubah volume menjadi per satu angka, menambah pilihan layar, latar lirik, kesehatan baterai, lirik tanpa waktu, dan sumber lirik cadangan, serta mengganti layar kunci. **1.4.1** memperbaiki pencarian lirik. **1.5.0** menambah logo saat dibuka, mempercepat pembukaan dan penyalaan Bluetooth, dan membuat tombol daya hanya menampilkan layar kunci. **1.5.1** mematikan Disc setelah timer tidur dan setelah lama tidak dipakai, dan menghapus tunggu belasan detik saat pindah lagu selagi lirik dicari. **1.6.0** menambah halaman Tentang dan pembaruan langsung dari Disc. **1.6.1** menambah jam di layar kunci, dua playlist yang terisi sendiri, dan ukuran huruf lirik, serta mengamankan penyimpanan playlist. **1.7.0** menambah lompatan 15 detik dan ingatan tempat untuk lagu panjang, folder, urutan acak yang diingat, crossfeed, dan DSD. **1.8.0** menambah unduhan lirik untuk banyak lagu dan pengaturan urutan antrean serta playlist. 1.5.0 berjalan 81 menit di Disc; yang baru di 1.5.1, 1.6.0, 1.6.1, dan 1.7.0 **belum dipastikan** di sana. Yang baru diuji dengan tiruan tercantum di [bagian 6](#6-yang-belum-diketahui-dan-langkah-berikutnya).
+- **Sudah terbukti di Disc:** memasang dan membuka, memutar lagu, Wi-Fi dan lirik (1.0.1), headphone Bluetooth (1.1.3), USB Audio ke AkLIAM PD6 (sejak 1.1.4), halaman volume (1.1.7), pengisian baterai, **Isi baterai**, dan pencarian (1.2.0), lagu tanpa jeda (1.2.1), Bluetooth yang cepat, kunci layar, pengisian di Pure Music (1.3.0), pindah lagu lewat Bluetooth tanpa senyap (1.4.0), pembukaan dan penyalaan Bluetooth yang lebih cepat, 192 kHz dan volume yang seketika lewat USB, dan kapasitas baterai (1.5.0), serta pembaruan langsung dari Disc, unduhan lirik untuk 653 lagu, dan headphone yang menyambung ulang sendiri (1.8.0).
+- **1.4.0** mengubah volume menjadi per satu angka, menambah pilihan layar, latar lirik, kesehatan baterai, lirik tanpa waktu, dan sumber lirik cadangan, serta mengganti layar kunci. **1.4.1** memperbaiki pencarian lirik. **1.5.0** menambah logo saat dibuka, mempercepat pembukaan dan penyalaan Bluetooth, dan membuat tombol daya hanya menampilkan layar kunci. **1.5.1** mematikan Disc setelah timer tidur dan setelah lama tidak dipakai, dan menghapus tunggu belasan detik saat pindah lagu selagi lirik dicari. **1.6.0** menambah halaman Tentang dan pembaruan langsung dari Disc. **1.6.1** menambah jam di layar kunci, dua playlist yang terisi sendiri, dan ukuran huruf lirik, serta mengamankan penyimpanan playlist. **1.7.0** menambah lompatan 15 detik dan ingatan tempat untuk lagu panjang, folder, urutan acak yang diingat, crossfeed, dan DSD. **1.8.0** menambah unduhan lirik untuk banyak lagu dan pengaturan urutan antrean serta playlist. **1.9.0** membuat jam di layar kunci besar dan bertanggal, mengingat suara untuk tiap headphone, meneruskan musik setelah Bluetooth sempat putus, dan menambah Terakhir diputar, Penyimpanan, Cara pakai, serta perintah untuk seluruh isi album. Selain yang disebut di atas, yang baru sejak 1.5.1 **belum dipastikan** di Disc. Yang baru diuji dengan tiruan tercantum di [bagian 6](#6-yang-belum-diketahui-dan-langkah-berikutnya).
 
 ## 1. Tujuan, batas, dan keputusan
 
@@ -525,6 +525,58 @@ Pengguna ingin mencoba pembaruan dari Disc, jadi perlu versi yang lebih baru dar
 | "Lyrics background" terpotong di menu lirik berbahasa Inggris. Sudah ada di 1.6.0 | Di menu itu cukup "Background" |
 | Tidak ada pengujian yang tahu kalau isi playlist diberi nama sebelum benar-benar ada di kartu | Kartu tiruannya sekarang menolak file seperti itu |
 
+### 1.9.0
+Empat ide yang dipilih pengguna dari delapan usulan: suara untuk tiap headphone, perintah untuk seluruh isi album, Terakhir diputar, dan perkenalan singkat. Di tengah jalan pengguna meminta dua lagi: informasi ruang kartu, dan jam di layar kunci yang mudah dibaca orang awam. Menu untuk mengirim laporan ke GitHub sempat dibahas, lalu dibatalkan pengguna.
+
+**Dari `jejak.txt` 1.8.0 di Disc:**
+
+| Yang terlihat | Akibatnya |
+|---|---|
+| Pembaruan dari 1.6.1 ke 1.8.0 langsung dari Disc: 2,2 MB dalam 7,4 detik, logo 67 ms setelah versi barunya dijalankan, halaman pertama setelah 223 ms | Terbukti di Disc, termasuk bahwa firmware menganggap aplikasinya tetap berjalan setelah `execv` |
+| Unduh lirik untuk 653 lagu selagi musik berjalan lewat Bluetooth: 186 sudah punya, 389 ditanyakan, 237 ditemukan. Sekali dihentikan, lalu diteruskan; Wi-Fi-nya menyala 12 menit | Terbukti di Disc |
+| Headphone putus di tengah unduhan itu (`No such device`), dan tersambung lagi sendiri setelah 8 detik. Lagunya tetap dijeda 106 detik, sampai tombol putar ditekan | Lagunya sekarang lanjut sendiri. Apakah Wi-Fi yang membuatnya putus belum diketahui: 44 menit kemudian headphone putus lagi, dan saat itu Wi-Fi mati |
+| Dua kali Wi-Fi gagal menyambung setelah 20 detik, tanpa petunjuk sebabnya | Jejaknya sekarang menyebut sampai mana sambungannya |
+
+| Keputusan | Alasan |
+|---|---|
+| Jam 72 piksel sebagai "21:45", dengan hari dan tanggal, lalu lagunya sebagai kartu kecil | Jam di kiri dan menit di kanan sampul, seperti sejak 1.6.1, tidak terbaca sebagai jam. Dipilih dari tiga tiruan gambar: sampul di tengah di bawah jam, jam besar dengan kartu lagu, dan jam kecil di atas sampul besar |
+| Susunan lama tetap dipakai selama jamnya belum diketahui | Tempat jam yang kosong akan terlihat rusak |
+| Tanggal hanya hari, tanggal, dan bulan | Tahunnya tidak perlu diingatkan, dan barisnya tetap muat di layar bulat dalam empat bahasa |
+| 1 GB berarti satu miliar byte | Sama dengan yang tercetak di kartu, jadi kartu 128 GB tertulis 128 GB. Windows menunjukkan angka yang lebih kecil; itu dijelaskan di panduan |
+| Musik dihitung dari ukuran file di koleksi, bukan dengan membaca kartu | Sudah diketahui, jadi seketika |
+| Ruang kartu ditanyakan di utas tersendiri, hanya saat Pengaturan dibuka | Di kartu FAT32, pertanyaan yang pertama membuat kernel membaca seluruh tabelnya, dan itu bisa beberapa detik |
+| Equalizer dan crossfeed per alat, dengan pilihan colokan sebagai dasarnya | Yang tidak pernah mengubahnya tidak melihat bedanya, dan arti simpanan 1.8.0 tetap sama |
+| Colokan punya satu pilihan | Disc tidak tahu headphone mana yang dicolokkan |
+| Musik lanjut sendiri hanya dalam dua menit, di headphone yang sama, dan kalau tidak ada yang disentuh sesudahnya | Musik yang tiba-tiba berbunyi setengah jam kemudian, atau di headphone lain, mengagetkan |
+| Terakhir diputar mencatat album dan daftar, bukan lagu | Yang dicari biasanya "yang tadi", dan antrean sudah memuat lagunya |
+| Ikon ketiga di beranda, bukan petak ketujuh | Enam petaknya tetap besar |
+| Cara pakai tampil sendiri hanya di pembukaan yang pertama | Yang sudah memakainya tidak perlu diajari lagi setelah pembaruan |
+| Jejak Wi-Fi hanya berisi jumlah jaringan dan satu kata keadaan dari `wpa_supplicant` | Nama jaringan tidak boleh sampai ke file yang mungkin dibagikan |
+
+**Ditemukan sambil mengerjakannya:**
+
+| Temuan | Perbaikan |
+|---|---|
+| Kalau jamnya menjadi diketahui tepat saat layar kunci dibuat, jam besarnya bisa tergambar di atas latar untuk susunan tanpa jam | Halaman dan latarnya memakai satu jawaban |
+
+**Ditemukan oleh dua peninjau.** Yang satu memeriksa suara dan data, yang lain layarnya. Tiap perbaikan dimulai dari pengujian yang gagal:
+
+| Temuan | Perbaikan |
+|---|---|
+| Kalau Bluetooth tersambung tetapi suaranya gagal, musiknya mencoba menyala sendiri tanpa henti: 17 kali menyambung dalam 6,5 menit, dan Disc tidak pernah mati sendiri | Hanya sekali. Sesudah itu baru boleh lagi setelah lima detik musik terdengar, atau setelah tombol putar ditekan |
+| Headphone yang dilepas lewat menu, lalu kembali dalam dua menit, membuat musik berbunyi sendiri | Melepasnya atau mematikan Bluetooth mengakhiri penantian itu |
+| Playlist yang ada di kartu tetapi gagal terbaca, atau lebih dari 4 MB, dianggap kosong. Lagu berikutnya yang ditambahkan menggantikan seluruh isinya. Begitu juga daftar suka | Yang tidak terbaca utuh tidak pernah ditulis ulang, dan halamannya menyebut **Playlist tidak terbaca** alih-alih menawarkan untuk menghapusnya. Daftar suka dibaca sekali lagi sebelum diubah |
+| Jumlah sambungan Bluetooth dan keadaan "tersambung" ditulis dalam dua langkah. Layar yang melihat tepat di antaranya tidak akan pernah memindahkan suaranya ke headphone | Satu langkah. Pengujiannya melihat terus-menerus selama 150 sambungan, dan menangkap celah itu ratusan kali di kode lama |
+| Kalau skrip Wi-Fi tidak bisa dijalankan, isi memori yang belum diisi bisa ikut tertulis di jejak | Jawabannya dikosongkan dulu |
+| Halaman Equalizer dan Crossfeed masih menyebut alat yang lama setelah headphone tersambung, padahal ketukan di sana sudah berlaku untuk yang baru | Halamannya digambar ulang |
+| Yang mencoba geseran di halaman kedua **Cara pakai** malah menutup panduannya | Gerakan yang sedang diajarkan membawa ke halaman berikutnya |
+| Ketukan ganda di ikon **Terakhir diputar** membuka halamannya lalu langsung menutupnya, karena panah kembalinya ada di tempat yang sama | Ketukan di panah itu diabaikan selama 0,4 detik pertama |
+| **Terakhir diputar** menyebut folder teratas menurut nama foldernya di sistem, `sdcard`, dan bahasa Inggrisnya memakai bentuk jamak | Namanya sama dengan di halamannya sendiri, dan jenisnya tunggal |
+| Kartu yang dicabut selagi halaman **Penyimpanan** terbuka tetap terlihat ada | Ditanyakan lagi tiap lima detik selama halamannya terlihat |
+| 999,5 GB ditulis "1000 GB" | 1 TB |
+
+Yang diketahui dan dibiarkan: sebuah album hilang dari **Terakhir diputar** kalau lagu yang mewakilinya dihapus dari kartu.
+
 ### 1.8.0
 Dua ide yang dipilih pengguna dari delapan usulan: mengunduh lirik banyak lagu sekaligus, dan mengatur urutan antrean serta playlist. Lembar CUE dilewati, karena pengguna tidak punya filenya.
 
@@ -661,6 +713,7 @@ Driver sendiri yang membedakan ketiga gerakan. Karena itu `ui_key` hanya memakai
 | Tahan tombol daya sekitar 3 detik kembali ke tampilan bawaan. Butuh `long_press_exit: "y"`. | SDK | Pasti |
 | Kartu TF ada di `/tmp/sdcard`; data aplikasi di `/usr/data/rimakata`. | `src/main.c` | Pasti |
 | Di kartu FAT32, `rename` baru mengubah ingatan kernel. `fsync` pada folder hanya menulis bahwa nama lamanya hilang; nama barunya ditulis lewat `fsync` pada filenya. Kalau kernel kebetulan sudah mulai menulisnya sendiri, `fsync` itu tidak menunggunya; `syncfs` menunggu semuanya. Ruang file yang digantikan dibebaskan begitu tidak ada yang membukanya. | [Kode FAT kernel 4.4](https://raw.githubusercontent.com/torvalds/linux/v4.4/fs/fat/namei_vfat.c) (`vfat_rename`, `fat_file_fsync`, `fat_evict_inode`) dan [`__generic_file_fsync`](https://raw.githubusercontent.com/torvalds/linux/v4.4/fs/libfs.c) | Pasti |
+| Di kartu FAT32, `statfs` yang pertama setelah kartunya dipasang menghitung sisa ruang dari seluruh tabelnya, kecuali kartunya dipasang dengan `usefree`. Untuk 128 GB itu sekitar 16 MB bacaan. Sesudahnya jawabannya seketika. | [Kode FAT kernel 4.4](https://raw.githubusercontent.com/torvalds/linux/v4.4/fs/fat/inode.c) (`fat_statfs`) dan [`fat_count_free_clusters`](https://raw.githubusercontent.com/torvalds/linux/v4.4/fs/fat/fatent.c) | Pasti; lamanya di Disc belum diukur |
 | Aplikasi pihak ketiga yang berhenti mendadak membuat sebuah skrip me-reset dan memulai ulang Disc ke sistem bawaan. Jadi perangkat yang memulai ulang tidak selalu berarti memori habis atau watchdog. | [Panduan resmi FiiO](https://view.officeapps.live.com/op/view.aspx?src=https%3A%2F%2Ffiio-firmware.fiio.net%2FDISC%2FDISC%2520Third-Party%2520App%2520Development%2520and%2520Installation%2520Guide.docx) | Pasti |
 | Saat aplikasi pihak ketiga dibuka, yang tetap berjalan dari sistem bawaan hanya pengelola baterai. Itu dengan `power_manage: "y"`; Rimakata memakai `"n"`, lihat 1.1.4. | Panduan resmi FiiO | Pasti |
 | ADB dinyalakan di Settings → System settings → About device: geser ke kiri, lalu ketuk baris terakhir. | Panduan resmi FiiO | Pasti |
@@ -733,6 +786,8 @@ bash tests/mips.sh ~/rimakata-dev/sdk dist/apps/rimakata/rimakata \
 
 Basis data Disc dibuat oleh `tests/make_stock.py`; `tests/alat/sqlite3` menggantikan perintah `sqlite3` firmware.
 
+**Hasil 1.9.0:** 19.664 pemeriksaan di PC dalam 113 bagian (jumlahnya sedikit berubah karena ketukan acak), dan 14.435 sebagai kode MIPS: inti, pemutar termasuk Bluetooth dan DSD, sampul, jejak, dan 18 bagian layar. Semuanya lulus. ThreadSanitizer untuk bagian yang baru hanya menunjuk kode uji. Paketnya identik saat dibangun ulang dari salinan bersih. Program 1.8.0 dan 1.6.0 yang sudah dirilis juga mengambil versi ini dan membukanya sendiri di layar tiruan. Belum pernah dijalankan di Disc.
+
 **Hasil 1.8.0:** 17.638 pemeriksaan di PC dalam 102 bagian (jumlahnya sedikit berubah karena ketukan acak), dan 13.133 sebagai kode MIPS: inti, pemutar termasuk Bluetooth dan DSD, sampul, jejak, dan 23 bagian layar. Semuanya lulus. ThreadSanitizer untuk bagian yang baru hanya menunjuk kode uji. Paketnya identik saat dibangun ulang dari salinan bersih. Program 1.6.0 yang sudah dirilis juga mengambil versi ini dan membukanya sendiri di layar tiruan. Belum pernah dijalankan di Disc.
 
 **Hasil 1.7.0:** 15.256 pemeriksaan di PC dalam 92 bagian (jumlahnya sedikit berubah karena ketukan acak), dan 10.885 sebagai kode MIPS: inti, pemutar termasuk Bluetooth dan DSD, sampul, jejak, dan dua puluh bagian layar. Semuanya lulus. ThreadSanitizer, selain `on_crash` di bawah ini, hanya menunjuk kode uji. Paketnya identik saat dibangun ulang dari salinan bersih. Program 1.6.0 yang sudah dirilis juga mengambil versi ini dan membukanya sendiri di layar tiruan. Belum pernah dijalankan di Disc.
@@ -783,7 +838,15 @@ Setiap baris berisi detik sejak dibuka, memori yang masih tersedia, dan langkahn
 - **`started by the version before`**: versi ini dibuka oleh pembaruan. Baris di atasnya, sampai `closed`, milik versi sebelumnya, dan detiknya dihitung dari pembukaannya sendiri.
 - **`the new version was not opened: …`**, sesudah `closed`: pembaruannya sudah di kartu, tetapi sistem menolak menjalankannya dari dalam Rimakata. Player bawaan muncul, dan Rimakata bisa dibuka lagi seperti biasa.
 - **`loader … s, quick`**: firmware chip Bluetooth dikirim dengan kecepatan penuh. `the quick way failed`: dicoba, tidak jadi, dan seterusnya memakai cara lama. Tanpa keduanya: pemuatnya tidak punya pilihan itu.
-- **`wifi: … networks in … ms`**, **`wifi: on in … ms`**, dan **`lyrics: … after … ms`**: berapa lama tiap bagian pencarian lirik. `no connection after`: jaringannya tidak menjawab.
+- **`wifi: … networks in … ms`**, **`wifi: on in … ms`**, dan **`lyrics: … after … ms`**: berapa lama tiap bagian pencarian lirik. `no connection after`: jaringannya tidak menjawab. Sejak 1.9.0 ada sebabnya:
+  - `8 networks near, SCANNING`: jaringan yang tersimpan tidak ada di sekitar, atau terlalu jauh. `0 networks near`: radionya tidak menangkap apa pun.
+  - `ASSOCIATING`, `ASSOCIATED`, atau `4WAY_HANDSHAKE`: jaringannya ada, tetapi menolak; sandinya mungkin salah.
+  - `joined but no address`: tersambung, tetapi router tidak memberi alamat.
+  - `another program has it`: Wi-Fi sedang dipegang program lain.
+  - `looking called off`: pencarian jaringannya dibatalkan, bukan gagal.
+- **`storage: card … of … MB left, … ms; inside …`**: ruang kartu dan memori Disc, dan berapa lama kartunya butuh untuk menjawab.
+- **`sound: equalizer …, crossfeed …`**: pilihan suara berganti karena alatnya berganti.
+- **`bluetooth: back soon, the music goes on`**: headphone kembali dalam dua menit, jadi lagunya diteruskan.
 - **`the Disc was not switched off: …`**, baris terakhir `jejak-menyala.txt`: Rimakata sudah menutup semuanya dan meminta Disc mati, tetapi Disc tetap menyala. `poweroff ended with …`: sistem menolak. `it is still on`: perintahnya diterima, tetapi tidak terjadi apa-apa dalam 30 detik.
 - **`crash: signal 11 at …`**: kesalahan kode. Alamatnya bisa dicari dengan `mips-linux-gnu-addr2line`.
 - **Berhenti di tempat lain dengan memori lega**: bandingkan jarak waktunya dengan 10 detik watchdog.
@@ -821,13 +884,13 @@ File ini ada di `apps/rimakata/` pada kartu TF. Rimakata menulisnya sendiri saat
 - **USB Audio**: penjaga volumenya, dan DAC selain PD6. Suaranya sudah terbukti di 1.1.4, dan 192 kHz di 1.5.0.
 - **Lanjut otomatis dan timer tidur.** Lagu tanpa jeda sudah terbukti: 12 kali di `jejak.txt` 1.2.1 lewat AkLIAM PD6 (29 sampai 45 ms), dan sekali di 1.3.0 lewat Bluetooth (43 ms).
 - **Mematikan Disc** setelah timer tidur dan setelah lama tidak dipakai (1.5.1), termasuk apakah layarnya tetap gelap sampai mati.
+- **Yang baru di 1.9.0:** jam besar dan tanggalnya, Penyimpanan, suara untuk tiap headphone, lanjut sendiri setelah Bluetooth putus, Terakhir diputar, dan perintah untuk seluruh isi album. Yang paling belum pasti: berapa lama kartu besar menjawab saat ditanya sisa ruangnya, apakah menyimpan ke kartu harus menunggu selama itu, dan apakah lanjut sendiri terasa membantu atau mengagetkan.
 - **Pengisian baterai**: ikon 1.2.1, penundaan karena suhu, dan apakah DAC kembali terbaca setelah **Isi baterai**.
-- **Yang baru di 1.8.0:** unduh banyak lirik dan atur urutan. Yang paling belum pasti: berapa lama Wi-Fi bertahan tersambung untuk ratusan lagu, berapa baterai yang dipakainya, dan apakah gagang di kanan cukup lebar untuk jari.
+- **Yang baru di 1.8.0:** atur urutan. Yang paling belum pasti: apakah gagang di kanan cukup lebar untuk jari. Unduh banyak lirik sudah terbukti; berapa baterai yang dipakainya belum diukur.
 - **Yang baru di 1.7.0:** lagu panjang, folder, urutan acak, crossfeed, dan DSD. Yang paling belum pasti: apakah prosesor Disc sanggup memutar DSD256 dan DSD512 selagi layarnya bergerak, seberapa hangat Disc karenanya, dan bagaimana DSD terdengar di sebelah lagu PCM.
-- **Yang baru di 1.6.1:** jam di layar kunci, Baru ditambahkan, Sering diputar, dan ukuran lirik. Yang paling belum pasti: waktu yang diberikan kartu exFAT untuk file baru, dan apakah zona waktunya masih terbaca.
-- **Memperbarui dari Disc** (1.6.0): tanda tangan dan penggantian file di kartu sungguhan, dan apakah firmware menganggap aplikasinya tetap berjalan setelah `execv`. Kode jaringannya sudah dicoba ke kedua alamat GitHub dengan file publik lain, termasuk satu yang 4,2 MB.
+- **Yang baru di 1.6.1:** jam dari jawaban server, Baru ditambahkan, Sering diputar, dan ukuran lirik. Yang paling belum pasti: waktu yang diberikan kartu exFAT untuk file baru, dan apakah zona waktunya masih terbaca.
 - **Pindah lagu selagi lirik dicari** (1.5.1): harus secepat biasanya.
-- **Bluetooth**: menyambung ulang setelah putus, dan senyap setelah jeda pendek. Ketepatan liriknya belum diukur.
+- **Bluetooth**: senyap setelah jeda pendek. Ketepatan liriknya belum diukur. Menyambung ulang setelah putus sudah terbukti sekali, setelah 8 detik; putus yang kedua tidak pulih dalam dua percobaan sebelum jejaknya berakhir. Belum diketahui juga apakah Wi-Fi yang menyala lama, seperti saat mengunduh banyak lirik, membuat headphone lebih mudah putus; Wi-Fi 2,4 GHz dan Bluetooth berbagi frekuensi.
 - **Yang baru di 1.4.0 dan 1.4.1**, selain aliran Bluetooth: kurva volume baru, pilihan layar, layar kunci, latar lirik, kesehatan baterai, lirik tanpa waktu, dan sumber cadangan.
 
 **Harus dibuktikan di Disc:**
@@ -838,18 +901,19 @@ File ini ada di `apps/rimakata/` pada kartu TF. Rimakata menulisnya sendiri saat
 - Perilaku di mode selain Pure Music.
 - Pemakaian baterai dibanding player bawaan. Belum pernah diukur.
 
-**Langkah berikutnya:** dengan 1.6.0 di Disc, coba berurutan:
-1. **Putar sebuah lagu, lalu perbarui ke 1.6.1** lewat **Pengaturan → Tentang Rimakata → Cek pembaruan**. Di `jejak.txt` harus ada `update: … is there`, `update: … is on the card`, dan `update: opening the new version`; pembukaan berikutnya mencatat `started by the version before`. Lihat juga apakah player bawaan sempat tampil di antaranya.
-2. **Ketuk Cek pembaruan sekali lagi** sampai tertulis "Ini versi terbaru", lalu matikan dan nyalakan layar. Layar kunci harus menampilkan jam yang benar; sebelum itu tempatnya kosong, karena jawaban yang pertama masih diterima 1.6.0. Bandingkan dengan jam lain, juga setelah satu dua jam.
+**Langkah berikutnya:** dengan 1.8.0 di Disc, coba berurutan:
+1. **Putar sebuah lagu, lalu perbarui ke 1.9.0** lewat **Pengaturan → Tentang Rimakata → Cek pembaruan**. Matikan dan nyalakan layar: layar kunci harus menampilkan jam dan tanggal yang benar. Bandingkan dengan jam lain, juga setelah satu dua jam.
+2. **Buka Pengaturan → Penyimpanan.** Bandingkan dengan kartunya di komputer (ingat, 1 GB di sini satu miliar byte), dan lihat di `jejak.txt` berapa lama jawabannya.
 3. **Pasang timer tidur 15 menit, lalu biarkan.** Enam belas menit kemudian Disc harus mati: tekanan pendek pada tombol daya tidak menyalakan layar. Baris terakhir di `jejak.txt` sebelum `closed` harus `the sleep timer is over, and not used for 60 s: the Disc is switched off`. Kalau Disc tetap menyala, `jejak-menyala.txt` memuat alasannya.
 4. **Putar lagu yang liriknya belum ada, buka layar lirik, lalu langsung pindah lagu beberapa kali.** Suaranya harus menyusul seketika. `opened in … ms` di `jejak.txt` seharusnya di bawah 150, juga di antara `wifi: on` dan `wifi: off`.
 5. **Jeda sebentar lewat Bluetooth, lalu lanjutkan.** `sound: ran dry for 18.. ms` seharusnya tidak muncul lagi setelah mulai yang pertama, selama sample rate lagunya sama.
-6. **Matikan headphone 10 detik, lalu nyalakan lagi.** `the system shows the link` berarti kernel menunjukkan sambungannya; `the link is gone` lalu `connect by itself` berarti menyambung ulang bekerja.
+6. **Matikan headphone 10 detik selagi lagu berjalan, lalu nyalakan lagi.** Lagunya harus lanjut sendiri, dan `jejak.txt` memuat `back soon, the music goes on`. Ulangi, dan jeda lagunya sebelum headphone kembali: ia harus tetap dijeda.
 7. **Colok dan cabut pengisi daya di beranda** untuk melihat apakah petirnya muncul dan hilang seketika.
 8. **Salin sebuah album baru ke kartu,** lalu lihat apakah ia di puncak **Baru ditambahkan**, dalam urutannya sendiri.
 9. **Buka lirik lagu yang tidak ada di LRCLIB**, lalu nyalakan **Sumber cadangan** dan coba lagi. `lyrics from api.lrcmux.dev: … after … ms` di `laporan.txt` menunjukkan jawabannya.
 10. **Setelah 1.7.0 terpasang, putar sebuah file `.dsf`** lewat colokan, lalu lewat Bluetooth, selama beberapa menit dengan layar lirik terbuka. `jejak.txt` tidak boleh memuat `ran dry`, kecuali saat aliran Bluetooth baru dibuka. Mulai dengan volume rendah.
 11. **Setelah 1.8.0 terpasang, unduh lirik satu album selagi musik berjalan.** `jejak.txt` tidak boleh memuat `ran dry`, dan harus berakhir dengan `wifi: off`.
 12. **Ganti-ganti crossfeed selagi sebuah lagu berjalan**, dan dengarkan apakah ada bunyi tik.
+13. **Pilih equalizer yang berbeda di headphone Bluetooth dan di colokan**, lalu berpindah-pindah. Halaman Equalizer harus menyebut alat yang benar, dan pilihannya ikut berganti.
 
 Setelah itu coba setiap butir di atas, lalu simpan laporan dari **Pengaturan → Cek perangkat**. Laporan itu memuat susunan tabel, preset equalizer yang terbaca, dan program Bluetooth yang tersedia. Setiap perbedaan dengan tiruan dijadikan aturan baru di pengujian.

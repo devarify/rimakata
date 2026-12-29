@@ -8,13 +8,15 @@ PATH=$PATH:/sbin:/usr/sbin:/bin:/usr/bin
 
 cli() { wpa_cli -p "$dir/ctrl" -i "$dev" "$@" 2>/dev/null; }
 mine() { [ -s "$dir/pid" ] && kill -0 "$(cat "$dir/pid")" 2>/dev/null; }
+# What goes into the trace when it didn't work: a number and a word of wpa_supplicant's, no names.
+why() { echo $(cli scan_results | sed 1d | wc -l) $(cli status | sed -n 's/^wpa_state=//p'); }
 address() { ifconfig "$dev" 2>/dev/null | sed -n 's/.*inet \(addr:\)\{0,1\}\([0-9.]*\).*/\2/p'; }
 
 start() {
     mine && cli ping | grep -q PONG && return 0
     if pidof wpa_supplicant >/dev/null 2>&1; then
         [ -n "$(address)" ] && exit 0   # someone else already has us online
-        echo busy >&2
+        echo busy
         exit 3
     fi
     mkdir -p "$dir" && chmod 700 "$dir" || exit 1
@@ -60,11 +62,10 @@ up)
     cli reconnect >/dev/null
     n=0
     until cli status | grep -q '^wpa_state=COMPLETED'; do
-        n=$((n + 1)); [ $n -ge 20 ] && exit 2
+        n=$((n + 1)); [ $n -ge 20 ] && { why; exit 2; }
         sleep 1
     done
-    udhcpc -i "$dev" -f -n -q -t 4 -T 2 >&2 </dev/null || exit 2
-    [ -n "$(address)" ] || exit 2
+    udhcpc -i "$dev" -f -n -q -t 4 -T 2 >&2 </dev/null && [ -n "$(address)" ] || { echo address; exit 2; }
     ;;
 down) stop ;;
 *) exit 64 ;;

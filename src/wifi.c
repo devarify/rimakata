@@ -73,6 +73,7 @@ static bool make_config(char *path, size_t size)
 static int run(const char *command, char *out, size_t size, int limit_ms, atomic_bool *stop)
 {
     char config[600];
+    out[0] = '\0';
     if (!make_config(config, sizeof(config)))
         return -1;
     int code = run_script(script_path, command, config, out, size, limit_ms, stop);
@@ -250,7 +251,7 @@ int wifi_scan(wifi_net *list, int max, atomic_bool *stop)
     static char out[16384];
     uint64_t from = now_ms();
     if (run("scan", out, sizeof(out), 30000, stop) != 0) {
-        guard_soon("wifi: no list after %d ms", (int)(now_ms() - from));
+        guard_soon("wifi: %s %d ms", stop && *stop ? "looking called off after" : "no list after", (int)(now_ms() - from));
         return -1;
     }
     is_up = true;
@@ -311,15 +312,31 @@ int wifi_scan(wifi_net *list, int max, atomic_bool *stop)
     return count;
 }
 
+/* Why the script gave up, for the trace. Only what is known here goes there, so nothing that names a network ever can. */
+static void reason(char *out, size_t size, const char *said)
+{
+    int near;
+    char state[24];
+    *out = '\0';
+    if (!strncmp(said, "address", 7))
+        snprintf(out, size, ", joined but no address");
+    else if (!strncmp(said, "busy", 4))
+        snprintf(out, size, ", another program has it");
+    else if (sscanf(said, "%4d %23[A-Z0-9_]", &near, state) == 2)
+        snprintf(out, size, ", %d networks near, %s", near, state);
+}
+
 wifi_result wifi_up(atomic_bool *stop)
 {
     if (!wifi_has_saved())
         return WIFI_NO_NETWORK;
-    char out[256];
+    char out[256], why[80] = "";
     is_up = true;
     uint64_t from = now_ms();
-    bool there = run("up", out, sizeof(out), 45000, stop) == 0;
-    guard_soon("wifi: %s %d ms", there ? "on in" : stop && *stop ? "called off after" : "no connection after", (int)(now_ms() - from));
+    bool there = run("up", out, sizeof(out), 45000, stop) == 0, off = !there && stop && *stop;
+    if (!there && !off)
+        reason(why, sizeof(why), out);
+    guard_soon("wifi: %s %d ms%s", there ? "on in" : off ? "called off after" : "no connection after", (int)(now_ms() - from), why);
     return there ? WIFI_OK : WIFI_FAILED;
 }
 

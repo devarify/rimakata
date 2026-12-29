@@ -41,6 +41,7 @@ static const struct {
     [I16] = {"rk-i", rk_font_icons, rk_font_icons_end, 16},
     [I20] = {"rk-i", rk_font_icons, rk_font_icons_end, 20},   [I26] = {"rk-i", rk_font_icons, rk_font_icons_end, 26},
     [I34] = {"rk-i", rk_font_icons, rk_font_icons_end, 34},   [I44] = {"rk-i", rk_font_icons, rk_font_icons_end, 44},
+    [F72X] = {"rk-x", rk_font_black, rk_font_black_end, 72},
 };
 
 /* The built-in font comes last: it holds the icons. */

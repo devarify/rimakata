@@ -388,6 +388,9 @@ int main(int argc, char **argv)
     CHECK(found == 4 && seen[0].saved && seen[0].disc && !strcmp(seen[0].name, "Rumah"), "%d", found);
     for (int i = 0; i < found; ++i) CHECK(seen[i].disc == (strcmp(seen[i].name, "Kantor") != 0), "%s", seen[i].name);
     wifi_down(); CHECK(!flag("radio"));
+    /* Why it doesn't work: nothing let it in, or that gave it no address. A scan that nobody waits for any more is no failure. */
+    put("salah", "1"); CHECK(wifi_up(&stop) == WIFI_FAILED); unlink(at("salah")); wifi_down(); put("tanpa-alamat", "1"); CHECK(wifi_up(&stop) == WIFI_FAILED); unlink(at("tanpa-alamat")); wifi_down();
+    stop = true; CHECK(wifi_scan(seen, 8, &stop) < 0); stop = false; wifi_down();
     /* The Disc's networks can be left out. */
     wifi_use_disc(false); CHECK(wifi_from_disc() == 0 && wifi_has_saved()); unlink(at("dipakai.conf")); CHECK(wifi_up(&stop) == WIFI_OK); wifi_down();
     all = read_file(at("dipakai.conf"), 9999, NULL); CHECK(all && !strstr(all, "sandi } rumah") && strstr(all, "4b616e746f72")); free(all); wifi_use_disc(true); CHECK(wifi_from_disc() == 3);
@@ -396,7 +399,7 @@ int main(int argc, char **argv)
     free(ca);
     /* The trace tells how long it all took and what came of it, but no name of a network or a song. */
     guard_stop(); char *trace = read_file(at("app/jejak.txt"), 1 << 18, NULL); CHECK(trace != NULL); if (!trace) return 1;
-    static const char *const told[] = {"wifi: 4 networks in ", "wifi: on in ", "wifi: no connection after ", "wifi: off", "lyrics: found after ", "lyrics: not there, after ", "lyrics: no answer, after ", "lyrics: instrumental, after "}, *const never[] = {"Rumah", "Kantor", "Caf", "Band", "Baru", "Lanjut", "rahasia", "tepat", "localhost"};
+    static const char *const told[] = {"wifi: 4 networks in ", "wifi: on in ", "wifi: no connection after ", "ms, 8 networks near, SCANNING", "ms, joined but no address", "wifi: looking called off after ", "wifi: off", "lyrics: found after ", "lyrics: not there, after ", "lyrics: no answer, after ", "lyrics: instrumental, after "}, *const never[] = {"wifi: no list", "Rumah", "Kantor", "Caf", "Band", "Baru", "Lanjut", "rahasia", "tepat", "localhost"};
     for (size_t i = 0; i < ARRAY_LEN(told); ++i) CHECK(strstr(trace, told[i]), "tidak ada: %s", told[i]); for (size_t i = 0; i < ARRAY_LEN(never); ++i) CHECK(!strstr(trace, never[i]), "ada: %s", never[i]);
     free(trace); return CHECK_DONE("lirik dan jaringan");
 }

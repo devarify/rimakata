@@ -74,4 +74,7 @@
 #define IC_SWAP_VERT "\xEE\xA3\x95"
 #define IC_FILE_DOWNLOAD "\xEE\x8B\x84"
 #define IC_REMOVE_CIRCLE_OUTLINE "\xEE\x85\x9D"
+#define IC_HISTORY "\xEE\xA2\x89"
+#define IC_LIGHTBULB "\xEE\x83\xB0"
+#define IC_SD_CARD "\xEE\x98\xA3"
 #endif

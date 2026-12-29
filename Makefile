@@ -6,10 +6,10 @@ DEPS ?= $(HOME)/rimakata-dev
 SDK ?= $(DEPS)/sdk
 MBEDTLS ?= $(DEPS)/mbedtls
 BUILD ?= $(DEPS)/build/make
-VERSION := 1.8.0
+VERSION := 1.9.0
 # Waktu rilis, dipasang tetap supaya kode yang sama selalu menghasilkan program yang sama. Naikkan bersama VERSION:
 # date -u -d "2026-12-28 15:00" +%s
-BUILD_TIME := 1798521600
+BUILD_TIME := 1798552800
 # Kunci pribadi untuk menandatangani rilis. Tidak pernah masuk ke repositori; pasangannya assets/pembaruan.pub.
 KEY ?= $(DEPS)/kunci-pembaruan.pem
 
@@ -18,7 +18,7 @@ CROSS ?= $(SDK)/toolchain/bin/mips-linux-gnu-
 # libisl yang dibutuhkan kompiler SDK, bila sistem tidak punya
 export LD_LIBRARY_PATH := $(DEPS)/hostlibs/root/usr/lib/x86_64-linux-gnu:$(LD_LIBRARY_PATH)
 
-NAMES := util guard eq bt lrc tags dsd decoder library store plays folders clock player audio_out http roots wifi lyrics update jpeg cover text power draw logo splash about roll queue search lists stock port cell report ui
+NAMES := util guard eq bt lrc tags dsd decoder library store storage plays folders clock player audio_out http roots wifi lyrics update jpeg cover text power draw logo splash about roll queue search lists stock port cell report ui
 INCLUDES := -Isrc -Ithird_party -I$(MBEDTLS)/include -I$(SDK)/include -I$(T)/fiio_decoder/include \
     -I$(T)/tinyalsa/include/tinyalsa -I$(T)/lvgl/include -I$(T)/lvgl/include/lvgl/src -I$(T)/freetype/include/freetype2
 # 64 bit: tanpa ini, map di kartu tertentu terbaca kosong dan file di atas 2 GB terlewat.

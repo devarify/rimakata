@@ -1,5 +1,6 @@
 #include "store.h"
 
+#include <ctype.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,8 +23,10 @@ typedef struct {
     int low, high, most, count;
     entry *list;
 } table;
-static entry shift_list[2000], place_list[100];
-static table shifts = {"geser", -10000, 10000, ARRAY_LEN(shift_list), 0, shift_list}, places = {"tempat", 0, 86400000, ARRAY_LEN(place_list), 0, place_list};
+static entry shift_list[2000], place_list[100], sound_list[50];
+#define SOUNDS (22 * CROSS_COUNT) /* as on the Disc, off, and 20 presets, each with any crossfeed */
+static table shifts = {"geser", -10000, 10000, ARRAY_LEN(shift_list), 0, shift_list}, places = {"tempat", 0, 86400000, ARRAY_LEN(place_list), 0, place_list},
+             sounds = {"suara", 1, SOUNDS, ARRAY_LEN(sound_list), 0, sound_list};
 
 const char *store_path(const char *name, char *out, unsigned long size)
 {
@@ -95,6 +98,53 @@ void store_set_shift(const char *song, int ms) { table_set(&shifts, song, ms); }
 int store_place(const char *song) { return table_get(&places, song); }
 void store_set_place(const char *song, int ms) { table_set(&places, song, ms); }
 
+bool store_sound(const char *device, int *eq, int *cross)
+{
+    int n = table_get(&sounds, device) - 1;
+    if (n < 0)
+        return false;
+    *eq = n / CROSS_COUNT - 1;
+    *cross = n % CROSS_COUNT;
+    return true;
+}
+
+void store_set_sound(const char *device, int eq, int cross)
+{
+    table_set(&sounds, device, (eq + 1) * CROSS_COUNT + cross + 1);
+}
+
+int store_recent(recent_source *list, int max)
+{
+    char path[600], *data = read_file(store_path("riwayat", path, sizeof(path)), 65536, NULL), *next = NULL;
+    int count = 0;
+    for (char *row = data ? strtok_r(data, "\n", &next) : NULL; row && count < max; row = strtok_r(NULL, "\n", &next)) {
+        char *name = strchr(row, ' ');
+        long kind = strtol(row, NULL, 10);
+        if (!isdigit((unsigned char)*row) || !name || kind > 99 || strlen(name + 1) >= sizeof(list[0].name))
+            continue;
+        memset(&list[count], 0, sizeof(list[0]));
+        list[count].kind = (int)kind;
+        strcpy(list[count++].name, name + 1);
+    }
+    free(data);
+    return count;
+}
+
+void store_set_recent(const recent_source *list, int count)
+{
+    char *data = NULL, path[600];
+    size_t length = 0;
+    FILE *f = open_memstream(&data, &length);
+    if (!f)
+        return;
+    for (int i = 0; i < count; ++i)
+        if (!strchr(list[i].name, '\n')) /* a card can have even that in the name of a file */
+            fprintf(f, "%d %s\n", list[i].kind, list[i].name);
+    if (fclose(f) == 0)
+        write_file(store_path("riwayat", path, sizeof(path)), data, length);
+    free(data);
+}
+
 void store_init(const char *dir)
 {
     snprintf(folder, sizeof(folder), "%s", dir);
@@ -103,6 +153,7 @@ void store_init(const char *dir)
     have_last = false;
     table_load(&shifts);
     table_load(&places);
+    table_load(&sounds);
 }
 
 saved_state store_load(void)

@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <time.h>
 
 /* The time of day. The Disc may begin in 2020 when it is switched on, and its clock isn't this app's to set. But who answers on
  * the internet says what time it is, and that is kept next to it. Nothing is asked for this alone. */
@@ -17,7 +18,7 @@ int64_t clock_awake(void);
 void clock_hear(const char *head, int64_t came);
 /* Seconds since 1970, or 0 while nobody knows. */
 int64_t clock_now(void);
-/* Minutes since midnight where the listener is, or -1 while nobody knows. */
-int clock_of_day(void);
+/* The same where the listener is, as day and time. False while nobody knows. */
+bool clock_local(struct tm *here);
 
 #endif

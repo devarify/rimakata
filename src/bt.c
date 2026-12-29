@@ -93,6 +93,7 @@ static void turn_off(void)
 static void show(bt_state state, bt_problem problem, const char *linked)
 {
     pthread_mutex_lock(&lock);
+    now.joins += state == BT_CONNECTED && now.state == BT_CONNECTING; /* seen together, or the sound wouldn't go there */
     now.state = state;
     now.problem = problem;
     if (linked)
@@ -202,9 +203,6 @@ static void join(const char *address, bool by_itself)
         snprintf(my.keep, sizeof(my.keep), "%s", to);
         my.tries = 0;
         my.avoid[0] = '\0';
-        pthread_mutex_lock(&lock);
-        ++now.joins;
-        pthread_mutex_unlock(&lock);
         show(BT_CONNECTED, BT_FINE, to);
     } else if (!given_up) {
         note("Bluetooth connect: code %d, %.120s", code, out);

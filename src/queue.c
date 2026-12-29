@@ -224,7 +224,24 @@ bool queue_put_back(int place, item it)
 
 bool queue_insert(int track)
 {
-    return put(count ? at + 1 : 0, (item){track, count ? items[at].home + 1 : 0, false});
+    return queue_insert_all(&track, 1);
+}
+
+bool queue_insert_all(const int *tracks, int n)
+{
+    item *more = n > 0 ? realloc(items, sizeof(*items) * (size_t)(count + n)) : NULL;
+    if (!more)
+        return false;
+    items = more;
+    int place = count ? at + 1 : 0, home = count ? items[at].home + 1 : 0;
+    for (int i = 0; i < count; ++i) /* no two of them have the same home */
+        items[i].home += items[i].home >= home ? n : 0;
+    memmove(items + place + n, items + place, sizeof(*items) * (size_t)(count - place));
+    for (int i = 0; i < n; ++i)
+        items[place + i] = (item){tracks[i], home + i, false};
+    count += n;
+    touched();
+    return true;
 }
 
 bool queue_arranged(void) { return arranged; }

@@ -373,6 +373,8 @@ char *notes(void)
 int run_script(const char *script, const char *command, const char *argument, char *out, size_t size, int limit_ms, atomic_bool *stop)
 {
     int pipes[2], most = (int)sysconf(_SC_OPEN_MAX);
+    if (size)
+        out[0] = '\0';
     if (most < 0 || most > 1024)
         most = 1024;
     if (pipe2(pipes, O_CLOEXEC))
