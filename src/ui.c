@@ -2,6 +2,7 @@
 
 #include <ctype.h>
 #include <dirent.h>
+#include <errno.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -45,7 +46,7 @@
 #include "util.h"
 
 typedef enum { S_HOME, S_ALBUMS, S_ARTISTS, S_GENRES, S_LISTS, S_TRACKS, S_PLAYER, S_LYRICS, S_QUEUE, S_MENU, S_INFO, S_SHARE, S_ADD, S_FILES, S_BAD_LRC,
-               S_DELETE, S_SETTINGS, S_BLUETOOTH, S_USB, S_DISC, S_EQ, S_CROSS, S_LANGUAGE, S_COLOR, S_NAP, S_WIFI, S_KEYS, S_CHECK, S_EARS, S_LOUD, S_VOLUME, S_CHARGE, S_PRIVACY, S_SCREEN, S_PICK, S_BACK, S_BATTERY, S_SPARE, S_ABOUT, S_SIZE } screen_id;
+               S_DELETE, S_ACTIONS, S_ARRANGE, S_SETTINGS, S_BLUETOOTH, S_USB, S_DISC, S_EQ, S_CROSS, S_LANGUAGE, S_COLOR, S_NAP, S_WIFI, S_KEYS, S_CHECK, S_EARS, S_LOUD, S_VOLUME, S_CHARGE, S_PRIVACY, S_SCREEN, S_PICK, S_BACK, S_BATTERY, S_SPARE, S_ABOUT, S_SIZE, S_FETCH } screen_id;
 typedef enum { FINE, BAD_SONG, NO_CARD, NO_SOUND } trouble_id;
 typedef enum { FROM_ALL, FROM_ALBUM, FROM_ARTIST, FROM_GENRE, FROM_LIST, FROM_LIKES, FROM_SEARCH, FROM_NEW, FROM_OFTEN, FROM_FOLDER } source_kind; /* saved by number: new ones come last */
 
@@ -59,8 +60,9 @@ typedef struct {
 
 typedef struct {
     screen_id id;
-    source from; /* S_TRACKS, S_DELETE, and S_KEYS when it searches */
+    source from; /* S_TRACKS and the pages about all of its songs, and S_KEYS when it searches */
     int scroll;
+    bool seen; /* its list was moved to where one wants to begin */
 } place;
 
 #define SAVE_MS 60000
@@ -305,6 +307,7 @@ static struct {
     bool hint;  /* of no use once a card was turned */
     bool limit; /* it says that the volume goes no higher */
     bool soon;  /* it says that the Disc turns off, and goes when that isn't true any more */
+    bool undo;  /* a tap on it puts back what was taken out */
 } note_pill;
 
 static void go(screen_id s);
@@ -479,6 +482,8 @@ static const char *album_of(const char *s) { return *s ? s : text(T_NO_ALBUM); }
 
 /* ---- saving ---- */
 
+static unsigned int queue_kept; /* as it is in the file */
+
 static void save(void)
 {
     saved_state s = {.position_ms = position(), .playing = playing || bt_first, .on_lyrics = screen == S_LYRICS, .volume = volumes[0], .far_volume = volumes[1], .usb_volume = ear.remembered ? ear.wanted : volumes[2], .color = color_choice, .ears = ears, .eq = eq_choice, .cross = cross,
@@ -493,6 +498,15 @@ static void save(void)
         snprintf(s.lang, sizeof(s.lang), "%s", lang_tags[chosen_lang]);
     store_save(&s);
     saved_at = now_ms();
+    /* A queue that was arranged by hand can't be made anew from where its songs came from. */
+    if (queue_kept != queue_changes() && lib) {
+        char path[700];
+        store_path("antrean", path, sizeof(path));
+        if (queue_arranged() && queue_write(path, lib))
+            queue_kept = queue_changes();
+        else if ((!unlink(path) || errno == ENOENT) && !queue_arranged()) /* better none than one that isn't true any more */
+            queue_kept = queue_changes();
+    }
 }
 
 /* ---- collections of songs ---- */
@@ -765,6 +779,10 @@ static void play_chosen(void)
 #define CARRY_MOST 20
 #define CARRY_AHEAD_MS 20000 /* early enough to go on without a break */
 
+/* What was taken out of the queue by hand isn't wanted: it doesn't come back by itself. */
+static uint64_t unwanted[32];
+static int unwanted_count;
+
 static int carry_from(const int *tracks, int count, bool *used, int most)
 {
     int *left = malloc(sizeof(int) * (size_t)(count + 1)), n = 0, taken = 0;
@@ -795,6 +813,11 @@ static void carry_on(void)
         return;
     for (int i = 0; i < queue_count(); ++i)
         used[queue_track(i)] = true;
+    for (int i = 0; unwanted_count && i < lib->track_count; ++i) {
+        uint64_t name = hash_text(lib->tracks[i].path);
+        for (int k = 0; k < unwanted_count && k < (int)ARRAY_LEN(unwanted); ++k)
+            used[i] |= unwanted[k] == name;
+    }
     const group *artist = group_of(BY_ARTIST, current), *genre = group_of(BY_GENRE, current);
     int n = artist ? carry_from(artist->tracks, artist->count, used, CARRY_MOST / 2) : 0;
     n += genre ? carry_from(genre->tracks, genre->count, used, CARRY_MOST - n) : 0;
@@ -803,7 +826,7 @@ static void carry_on(void)
     free(used);
     if (n) {
         guard_soon("queue: %d songs like the last one follow", n);
-        dirty |= screen == S_QUEUE;
+        dirty |= screen == S_QUEUE || screen == S_ARRANGE;
     }
 }
 
@@ -906,6 +929,9 @@ static bool queue_from(const source *from, const int *tracks, int count, int sta
     if (ok) {
         playing_from = *from;
         playing_from.since = plays_now();
+        unwanted_count = 0;
+        if (note_pill.undo) /* it was another queue */
+            toast_hide();
     }
     return ok;
 }
@@ -1189,6 +1215,7 @@ static int watch_nap(int next)
     return next < 250 ? next : 250;
 }
 
+#define FETCH_LEAST 15 /* percent: with less in the battery, words on their way are no reason to stay on */
 #define NAP_WAIT_MS 600000 /* so long a timer waits for the end of a song that doesn't play */
 
 /* The Disc's own player switches the Disc off after its sleep timer, and when it wasn't used for as long as the Settings say.
@@ -1196,15 +1223,18 @@ static int watch_nap(int next)
 static int watch_use(int next)
 {
     static uint64_t looked;
+    static bool fetches; /* and the battery is good for it */
     uint64_t now = now_ms();
     if (now - looked >= 1000) {
         looked = now;
         charged = port_powered();
+        int left = lyrics_fetched().busy ? port_battery() : 0;
+        fetches = left < 0 || left > FETCH_LEAST;
     }
     bool heard = playing && !trouble;
     if (heard)
         nap.over = false;
-    if (heard || charged || (scanning && !scan_ready) || update_busy())
+    if (heard || charged || (scanning && !scan_ready) || update_busy() || (!nap.over && !nap.at_end && fetches && lyrics_fetched().busy))
         used = now;
     int64_t limit = nap.over ? NAP_LAST_MS : (int64_t)disc.off_after * 1000;
     if (nap.at_end && (!limit || limit > NAP_WAIT_MS))
@@ -1334,6 +1364,8 @@ static void leave(screen_id s)
         share_forget();
     if (s == S_ABOUT)
         update_forget();
+    if (s == S_ARRANGE)
+        save();
     if (s == S_LOUD && !ear.sure) { /* going back means no */
         ear.wanted = 0;
         ear.remembered = false;
@@ -1410,7 +1442,7 @@ static void message(int id, const char *body, action first, int first_arg, actio
     lv_obj_t *col = box(page, 54, top, 252, height);
     lv_obj_t *title = words(col, 0, 0, 252, 3, F25X, colors.ink, text(id));
     uint32_t quiet = screen == S_LYRICS || screen == S_SHARE ? 0xE6DFE2 : colors.dim; /* those lie on the colour of the cover */
-    lv_obj_t *note = words(col, 0, 0, 252, 5, F18, quiet, body ? body : text(id + 1));
+    lv_obj_t *note = words(col, 0, 0, 252, 6, F18, quiet, body ? body : text(id + 1));
     const char *a = text(id + 2), *b = text(id + 3);
     lv_obj_update_layout(col);
     int h1 = lv_obj_get_height(title), h2 = lv_obj_get_height(note);
@@ -1478,9 +1510,19 @@ static void describe_option(int i, roll_row *r)
     r->off = !options[i].run;
 }
 
+static screen_id built;
+static int built_depth;
+static bool rows_old; /* the list has changed under them */
+
+/* A tap that came while the app was busy is read before the next page is there: it was meant for what was seen then. */
+static bool page_old(void)
+{
+    return rows_old || built != screen || built_depth != depth;
+}
+
 static void tap_option(int i)
 {
-    if (options[i].run)
+    if (options[i].run && !page_old())
         options[i].run(options[i].arg);
 }
 
@@ -1569,7 +1611,8 @@ static int auto_count[ARRAY_LEN(auto_lists)];
 /* Row 0 makes a new list, on the page of lists as well as when a song looks for one. */
 static int writable[200], writable_count;
 static char menu_path[1024]; /* the song a menu is about */
-static int menu_place = -1;  /* its place in the list it was opened from */
+static int menu_place = -1;  /* its place in the list it was opened from, */
+static int menu_queued = -1; /* or in the queue */
 static enum { FOR_WIFI, FOR_LIST, FOR_LIST_AND_SONG, FOR_SEARCH } typing;
 static char typed[64];
 static int key_page;
@@ -1705,6 +1748,7 @@ static void more_song(int i)
 {
     snprintf(menu_path, sizeof(menu_path), "%s", lib->tracks[shown[i]].path);
     menu_place = screen == S_TRACKS && here.from.kind == FROM_LIST && lists_ours(lists_find(here.from.name)) ? i : -1;
+    menu_queued = -1;
     go(S_MENU);
 }
 
@@ -1775,13 +1819,40 @@ static void shuffle_shown(int unused)
         open_player(0);
 }
 
+/* From its menu the way back leads to the songs. */
+static void open_about_all(int s)
+{
+    source from = here.from;
+    toast_hide(); /* it would lie on a question */
+    bool menu = screen == S_ACTIONS;
+    int scroll = 0;
+    if (menu)
+        scroll = trail[--depth].scroll;
+    go((screen_id)s);
+    here.from = from;
+    if (menu) /* that of the songs, not of the menu */
+        trail[depth - 1].scroll = scroll;
+}
+
 static void ask_delete(int unused)
 {
     (void)unused;
-    source from = here.from;
-    toast_hide(); /* it would lie on the question */
-    go(S_DELETE);
-    here.from = from;
+    open_about_all(S_DELETE);
+}
+
+static char all_name[1100], all_count[60]; /* what the page with the songs is called, for the pages about all of them */
+
+static void open_fetch(int unused);
+
+static void show_actions(void)
+{
+    int k = here.from.kind == FROM_LIST ? lists_find(here.from.name) : -1;
+    option(IC_FILE_DOWNLOAD, text(T_FETCH), "", false, open_fetch, 0);
+    if (lists_ours(k) && lists_size(k) > 1)
+        option(IC_SWAP_VERT, text(T_ARRANGE), "", false, open_about_all, S_ARRANGE);
+    if (lists_ours(k))
+        option(IC_DELETE, text(T_DELETE_LIST), "", false, ask_delete, 0);
+    show_options(all_name, all_count);
 }
 
 static void delete_list(int unused)
@@ -1814,7 +1885,7 @@ static void show_tracks(void)
         return;
     }
     const track *t = shown_count ? &lib->tracks[shown[0]] : NULL;
-    bool all = from->kind == FROM_ALL || from->kind == FROM_SEARCH || folder, ours = from->kind == FROM_LIST && lists_ours(lists_find(from->name));
+    bool all = from->kind == FROM_ALL || from->kind == FROM_SEARCH || folder;
     const char *name = folder ? path_name(from->name) : from->kind == FROM_ALL ? text(T_ALL_SONGS) : from->kind == FROM_LIKES ? text(T_LIKED) : from->kind >= FROM_NEW ? text(auto_lists[from->kind - FROM_NEW].name) : from->kind == FROM_ALBUM ? album_of(t->album)
                      : from->kind == FROM_ARTIST ? artist_of(from->name) : from->kind == FROM_GENRE && !from->name[0] ? text(T_NO_GENRE) : from->name;
     int songs = shown_count;
@@ -1828,6 +1899,8 @@ static void show_tracks(void)
     }
     char sub[300], count[60];
     count_text(count, sizeof(count), songs);
+    snprintf(all_name, sizeof(all_name), "%s", name);
+    snprintf(all_count, sizeof(all_count), "%s", count);
     snprintf(sub, sizeof(sub), "%s", from->kind == FROM_ALBUM ? artist_of(*t->album_artist ? t->album_artist : t->artist) : count);
 
     roll_spec spec = {.count = shown_count, .head = all ? 176 : 220, .describe = describe_song, .tap = tap_song, .more = more_song, .name = from->kind == FROM_ALL ? song_name : NULL};
@@ -1854,13 +1927,13 @@ static void show_tracks(void)
         }
         y = 170;
     }
-    words(in, ours ? 74 : 50, y, ours ? 212 : 260, 1, F22X, 0xFFFFFF, name);
+    words(in, all ? 50 : 74, y, all ? 260 : 212, 1, F22X, 0xFFFFFF, name);
     words(in, 60, y + 28, 240, 1, F16, 0xCFC4C9, sub);
     y = all ? 104 : 74;
-    int left = all ? 118 : 58, right = all ? 180 : 254;
-    if (from->kind == FROM_ALL) { /* three in a row */
-        left = 94, right = 150;
-        solid(icon_button(in, 218, y + 6, 48, IC_FOLDER, I26, 0xFFFFFF, open_folders, 0), raised_color);
+    int left = all ? 94 : 58, right = all ? 150 : 254;
+    if (from->kind == FROM_ALL) {
+        left = 66, right = 122;
+        solid(icon_button(in, 190, y + 6, 48, IC_FOLDER, I26, 0xFFFFFF, open_folders, 0), raised_color);
     }
     bool this_one = plays_page();
     solid(icon_button(in, left, y + 6, 48, IC_SHUFFLE, I26, queue_shuffle() ? colors.accent : 0xFFFFFF, shuffle_shown, 0), raised_color);
@@ -1868,8 +1941,10 @@ static void show_tracks(void)
     lv_obj_t *play = lv_obj_get_child(in, -1);
     lv_obj_set_style_radius(play, 30, 0);
     lv_obj_set_style_bg_color(play, rgb(plain_colors.accent), 0);
-    if (ours)
-        icon_button(in, 288, 172, 48, IC_DELETE, I26, 0xCFC4C9, ask_delete, 0);
+    if (all)
+        solid(icon_button(in, right + 68 + (from->kind == FROM_ALL ? 56 : 0), y + 6, 48, IC_MORE_HORIZ, I26, 0xFFFFFF, open_about_all, S_ACTIONS), raised_color);
+    else
+        icon_button(in, 288, 172, 48, IC_MORE_HORIZ, I26, 0xCFC4C9, open_about_all, S_ACTIONS);
 }
 
 /* ---- queue and song menu ---- */
@@ -1898,7 +1973,138 @@ static void more_queued(int i)
 {
     snprintf(menu_path, sizeof(menu_path), "%s", lib->tracks[queue_track(i)].path);
     menu_place = -1;
+    menu_queued = i;
     go(S_MENU);
+}
+
+/* ---- another order ---- */
+
+static struct { /* what was taken out last */
+    char list[200], path[1024]; /* list empty: out of the queue */
+    int place;
+    queue_item item;
+} undo;
+
+static void put_back(int unused)
+{
+    (void)unused;
+    bool ok = undo.list[0] ? lists_put(lists_find(undo.list), lib, undo.place, undo.path) : queue_put_back(undo.place < queue_count() ? undo.place : queue_count(), undo.item);
+    note_pill.undo = false;
+    note_pill.until = now_ms();
+    if (!undo.list[0] && unwanted_count)
+        --unwanted_count;
+    if (!undo.list[0] && screen != S_ARRANGE)
+        save();
+    if (!ok)
+        toast(text(T_REPORT_FAILED));
+    dirty = rows_old = true;
+}
+
+/* A slip of the finger is made good with a tap. */
+static void toast_undo(void)
+{
+    const char *said = text(T_REMOVED), *back = text(T_UNDO);
+    toast_hide();
+    if (power_screen_off())
+        return;
+    lv_point_t a, b;
+    lv_txt_get_size(&a, said, font(F16), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_txt_get_size(&b, back, font(F18B), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    int w = a.x + b.x + 50 > 272 ? 272 : a.x + b.x + 50, x = 180 - w / 2;
+    note_pill.obj = filled(lv_layer_top(), x, 52, w, 50, 25, 0xFFFFFF);
+    lv_obj_t *left = words(note_pill.obj, 18, 0, w - b.x - 46, 1, F16, 0x555555, said), *right = words(note_pill.obj, w - b.x - 22, 0, b.x + 4, 1, F18B, 0x000000, back);
+    lv_obj_align(left, LV_ALIGN_LEFT_MID, 18, 0);
+    lv_obj_align(right, LV_ALIGN_RIGHT_MID, -16, 0);
+    button(note_pill.obj, 0, 0, w, 50, put_back, 0);
+    note_pill.undo = true;
+    note_pill.until = now_ms() + 5000;
+}
+
+static void take_out(const char *list, int place, const char *path)
+{
+    snprintf(undo.list, sizeof(undo.list), "%s", list);
+    snprintf(undo.path, sizeof(undo.path), "%s", path);
+    undo.place = place;
+    int t = *list ? -1 : queue_track(place);
+    bool ok = *list ? lists_remove(lists_find(list), lib, place) : queue_remove(place, &undo.item);
+    if (ok)
+        toast_undo();
+    else
+        toast(text(T_REPORT_FAILED));
+    if (ok && t >= 0)
+        unwanted[unwanted_count++ % (int)ARRAY_LEN(unwanted)] = hash_text(lib->tracks[t].path);
+    if (!*list && screen != S_ARRANGE)
+        save();
+    dirty = rows_old = true;
+}
+
+static bool arranges_queue(void)
+{
+    return depth && trail[depth - 1].id == S_QUEUE;
+}
+
+static void describe_arranged(int i, roll_row *r)
+{
+    bool queued = arranges_queue();
+    int t = queued ? queue_track(i) : shown && i < shown_count ? shown[i] : -1;
+    if (t < 0)
+        return;
+    snprintf(r->title, sizeof(r->title), "%s", title_of(lib->tracks[t].title));
+    snprintf(r->sub, sizeof(r->sub), "%s", artist_of(lib->tracks[t].artist));
+    r->on = queued && i == queue_at(); /* what is heard can't be taken out from under itself */
+    r->symbol = r->on ? IC_GRAPHIC_EQ : IC_REMOVE_CIRCLE_OUTLINE;
+    snprintf(r->right, sizeof(r->right), IC_DRAG_HANDLE);
+}
+
+static void put_there(int from, int to)
+{
+    if (page_old())
+        return;
+    if (note_pill.undo) /* its place isn't what it was */
+        toast_hide();
+    if (arranges_queue()) {
+        queue_move(from, to);
+        return;
+    }
+    if (!lists_move(lists_find(here.from.name), lib, from, to))
+        toast(text(T_REPORT_FAILED));
+    free(shown);
+    shown = collect(&here.from, &shown_count);
+    dirty = rows_old = true;
+}
+
+static void take_this(int i)
+{
+    if (page_old())
+        return;
+    if (!arranges_queue())
+        take_out(here.from.name, i, lib->tracks[shown[i]].path);
+    else if (i != queue_at())
+        take_out("", i, "");
+}
+
+static void show_arrange(void)
+{
+    bool queued = arranges_queue();
+    if (!queued)
+        shown = collect(&here.from, &shown_count);
+    int count = queued ? queue_count() : shown_count;
+    if (!count) {
+        go_back(0);
+        return;
+    }
+    roll_spec spec = {.count = count, .head = 106, .describe = describe_arranged, .move = put_there, .take = take_this};
+    page_title(roll_create(page, &spec, here.scroll), text(T_ARRANGE), text(T_ARRANGE_HINT));
+    if (queued && !here.seen)
+        roll_show(queue_at());
+    here.seen = true;
+}
+
+static void menu_out_of_queue(int unused)
+{
+    (void)unused;
+    go_back(0);
+    take_out("", menu_queued, "");
 }
 
 static void show_queue(void)
@@ -1906,6 +2112,8 @@ static void show_queue(void)
     bool more = carries && queue_repeat() == REPEAT_OFF;
     roll_spec spec = {.count = queue_count(), .head = more ? 106 : 92, .describe = describe_queued, .tap = tap_queued, .more = more_queued};
     page_title(roll_create(page, &spec, here.scroll), text(T_QUEUE), more ? text(T_THEN_ALIKE) : NULL);
+    if (queue_count() > 1) /* always in sight, for the list begins at the song that plays */
+        solid(icon_button(page, 154, 300, 52, IC_SWAP_VERT, I26, 0xFFFFFF, open_page, S_ARRANGE), raised_color);
     if (!here.scroll)
         roll_show(queue_at());
 }
@@ -1937,7 +2145,7 @@ static void menu_remove(int unused)
     (void)unused;
     go_back(0);
     if (screen == S_TRACKS)
-        toast(text(lists_remove(lists_find(here.from.name), lib, menu_place) ? T_REMOVED : T_REPORT_FAILED));
+        take_out(here.from.name, menu_place, menu_path);
 }
 
 static void menu_add(int unused)
@@ -2028,6 +2236,8 @@ static void show_menu(void)
     option(IC_PLAYLIST_ADD, text(T_ADD_LIST), "", false, menu_add, 0);
     if (menu_place >= 0)
         option(IC_PLAYLIST_REMOVE, text(T_REMOVE_LIST), "", false, menu_remove, 0);
+    if (menu_queued >= 0 && depth && trail[depth - 1].id == S_QUEUE && menu_queued != queue_at() && queue_track(menu_queued) == t)
+        option(IC_PLAYLIST_REMOVE, text(T_REMOVE_QUEUE), "", false, menu_out_of_queue, 0);
     if (!from_player && current >= 0)
         option(IC_QUEUE_PLAY_NEXT, text(T_PLAY_NEXT), "", false, menu_next, 0);
     option(IC_ALBUM, text(T_GO_ALBUM), "", false, menu_open, FROM_ALBUM);
@@ -3226,6 +3436,8 @@ static void joined(void)
         fetch_lyrics(wanted, wanted);
     if (screen == S_ABOUT)
         update_look();
+    else if (screen == S_FETCH)
+        lyrics_fetch_again();
     else if (!wanted)
         toast(text(T_WIFI_KEPT));
 }
@@ -3233,7 +3445,8 @@ static void joined(void)
 static void join_net(int i)
 {
     joining = nets[i];
-    if (joining.open ? lyrics_join(joining.hex, "") : joining.saved && lyric_state != LYR_WIFI_FAILED && lyrics_join(joining.hex, NULL)) {
+    bool refused = lyric_state == LYR_WIFI_FAILED || lyrics_fetched().state == FETCH_WIFI_FAILED || update_get().state == UPDATE_NO_WIFI; /* perhaps it was typed wrong */
+    if (joining.open ? lyrics_join(joining.hex, "") : joining.saved && !refused && lyrics_join(joining.hex, NULL)) {
         joined();
         return;
     }
@@ -3260,6 +3473,170 @@ static void show_wifi(void)
     }
     option(IC_REFRESH, text(T_RESCAN), "", false, pick_wifi, 0);
     show_options("Wi-Fi", NULL);
+}
+
+/* ---- the words of many songs ---- */
+
+static bool fetch_shows; /* how the last one goes or went; without it the page asks whether to begin */
+static fetch_state fetch_shown;
+static int *fetch_list;
+static char fetch_name[100]; /* which songs these are */
+
+/* At most so many letters of it, so what follows is still in sight. */
+static void brief(char *out, size_t size, const char *s, int most)
+{
+    size_t n = 0;
+    for (; s[n] && n + 8 < size; ++n)
+        if (((unsigned char)s[n] & 0xC0) != 0x80 && !most--)
+            break;
+    while (s[n] && n && ((unsigned char)s[n] & 0xC0) == 0x80)
+        --n;
+    snprintf(out, size, "%.*s%s", (int)n, s, s[n] ? "…" : "");
+}
+
+static void fetch_song(int i, lyrics_song *s)
+{
+    const track *t = &lib->tracks[fetch_list[i]];
+    snprintf(s->path, sizeof(s->path), "%s", t->path);
+    snprintf(s->title, sizeof(s->title), "%s", t->title);
+    snprintf(s->artist, sizeof(s->artist), "%s", t->artist);
+    snprintf(s->album, sizeof(s->album), "%s", t->album);
+    s->duration_ms = t->duration_ms;
+}
+
+static void begin_fetch(int unused)
+{
+    (void)unused;
+    source from = here.from;
+    size_t n = strlen(from.name);
+    int count;
+    if (from.kind == FROM_FOLDER && n + 1 < sizeof(from.name)) /* with the folders in it */
+        strcat(from.name, "/");
+    fetch_list = collect(&from, &count);
+    fetch_shows = lyrics_fetch(count, fetch_song);
+    brief(fetch_name, sizeof(fetch_name), all_name, 24);
+    free(fetch_list);
+    fetch_list = NULL;
+    dirty = true;
+}
+
+static void fetch_again(int unused)
+{
+    (void)unused;
+    if (!lyrics_fetch_again())
+        begin_fetch(0);
+    dirty = true;
+}
+
+static void allow_fetch(int unused)
+{
+    (void)unused;
+    online_on = true;
+    lyrics_use_spare(spare_on);
+    save();
+    dirty = true;
+}
+
+static void stop_fetch(int unused)
+{
+    (void)unused;
+    lyrics_fetch_stop();
+    go_back(0);
+}
+
+static void open_fetch(int unused)
+{
+    (void)unused;
+    fetch_shows = lyrics_fetched().busy;
+    open_about_all(S_FETCH);
+}
+
+static void fetch_all(int unused)
+{
+    (void)unused;
+    fetch_shows = lyrics_fetched().busy;
+    go(S_FETCH);
+    here.from.kind = FROM_ALL;
+    snprintf(all_name, sizeof(all_name), "%s", text(T_ALL_SONGS));
+    count_text(all_count, sizeof(all_count), lib->track_count);
+}
+
+static int fetch_text(char *out, size_t size)
+{
+    fetch_status s = lyrics_fetched();
+    bool checks = s.state == FETCH_CHECKING;
+    if (checks || s.state == FETCH_ASKING) {
+        int n = snprintf(out, size, "%s\n", fetch_name);
+        out += n;
+        size -= (size_t)n;
+    }
+    if (s.state == FETCH_CONNECTING)
+        snprintf(out, size, "%s", text(M_CONNECTING));
+    else if (checks)
+        snprintf(out, size, text(T_FETCH_CHECKS), s.checked, s.count);
+    else if (s.state == FETCH_ASKING)
+        snprintf(out, size, text(T_FETCH_COUNT), s.done, s.wanted, s.found);
+    else
+        snprintf(out, size, text(T_FETCH_RESULT), s.found, s.had, s.missing);
+    int all = checks ? s.count : s.wanted, done = checks ? s.checked : s.done;
+    return all ? (int)((int64_t)done * 360 / all) : 360;
+}
+
+static void show_fetch(void)
+{
+    char s[1400];
+    fetch_state now = lyrics_fetched().state;
+    fetch_shown = now;
+    if (!online_on) {
+        message(M_ONLINE_OFF, NULL, allow_fetch, 0, NULL, 0, 56, 250);
+        view.text = NULL;
+        return;
+    }
+    if (!fetch_shows || now == FETCH_OFF) {
+        char what[100];
+        brief(what, sizeof(what), all_name, 24);
+        int n = snprintf(s, sizeof(s), "%s\n%s\n", what, all_count);
+        snprintf(s + n, sizeof(s) - (size_t)n, text(T_FETCH_NOTE), spare_on ? "LRCLIB & LRCMux" : "LRCLIB");
+        message(M_FETCH, s, begin_fetch, 0, NULL, 0, 56, 250);
+        view.text = NULL;
+        return;
+    }
+    int angle = fetch_text(s, sizeof(s));
+    int found = lyrics_fetched().found;
+    const char *why = found ? s : NULL; /* what came already isn't lost */
+    if (now > FETCH_OVER && found)
+        snprintf(s, sizeof(s), text(T_FETCH_LATER), found);
+    switch (now) {
+    case FETCH_OVER: message(M_FETCHED, s, go_back, 0, NULL, 0, 56, 250); break;
+    case FETCH_OFFLINE: message(M_OFFLINE, text(T_FETCH_WIFI), pick_wifi, 0, NULL, 0, 56, 250); break;
+    case FETCH_WIFI_FAILED: message(M_WIFI_FAILED, why, fetch_again, 0, pick_wifi, 0, 56, 250); break;
+    case FETCH_SERVER: message(M_SERVER, why, fetch_again, 0, NULL, 0, 56, 250); break;
+    case FETCH_CARD: message(M_FETCH_CARD, NULL, fetch_again, 0, NULL, 0, 56, 250); break;
+    default:
+        message(M_FETCHING, s, stop_fetch, 0, NULL, 0, 56, 250);
+        view.angle = angle;
+        view.ring = thin_ring(3, 3, 354, 5, colors.accent, angle);
+    }
+}
+
+/* It goes on when the page is left, and says so when it is over. */
+static void watch_fetch(void)
+{
+    static bool busy;
+    static uint64_t last;
+    fetch_status s = lyrics_fetched();
+    bool seen = screen == S_FETCH && fetch_shows && !locked && !power_screen_off();
+    if (seen && s.state != fetch_shown)
+        dirty = true;
+    if (busy && !s.busy && s.state != FETCH_OFF && !seen) {
+        char say[100];
+        snprintf(say, sizeof(say), text(s.state != FETCH_OVER ? T_FETCH_STOPPED : s.found ? T_FETCH_NEW : T_FETCH_NONE), s.found);
+        toast_kept(say);
+    }
+    busy = s.busy;
+    if (s.last != last && s.last && current >= 0 && s.last == hash_text(song.path) && !timed())
+        fetch_lyrics(false, false); /* the song that plays got its words */
+    last = s.last;
 }
 
 /* ---- Bluetooth ---- */
@@ -3664,11 +4041,15 @@ static void turn_private(int which)
     if (which == PRIVATE_WIFI) {
         disc_wifi = !disc_wifi;
         wifi_use_disc(disc_wifi);
+        if (!disc_wifi)
+            lyrics_reconnect();
     } else if (which == PRIVATE_ONLINE)
         online_on = !online_on;
     else
         spare_on = false;
     lyrics_use_spare(online_on && spare_on);
+    if (!online_on)
+        lyrics_fetch_stop();
     /* A no holds at once: whatever is under way ends here, for the songs ahead too. The page of the lyrics looks again if it may. */
     if (!timed() && current >= 0)
         fetch_lyrics(false, false);
@@ -3699,6 +4080,16 @@ static void show_privacy(void)
     }
     option(IC_WIFI, text(T_DISC_WIFI), text(disc_wifi ? T_ALLOWED : T_REFUSED), disc_wifi, turn_private, PRIVATE_WIFI);
     option_sub(text(disc_wifi ? T_DISC_WIFI_NOTE : T_DISC_WIFI_OFF));
+    if (online_on && lib && lib->track_count) {
+        option(IC_FILE_DOWNLOAD, text(T_FETCH_ALL), "", false, fetch_all, 0);
+        fetch_status s = lyrics_fetched();
+        char how[80];
+        snprintf(how, sizeof(how), text(T_FETCH_CHECKS), s.checked, s.count);
+        if (s.state == FETCH_ASKING || s.state == FETCH_CONNECTING)
+            snprintf(how, sizeof(how), "%d / %d", s.done, s.wanted);
+        if (s.busy)
+            option_sub(how);
+    }
     show_options(text(T_PRIVACY), text(T_PRIVACY_SUB));
 }
 
@@ -4187,11 +4578,9 @@ static void show_lists(void)
 
 static void build(void)
 {
-    static int built_depth;
-    static screen_id built;
     if (roll_open() && built_depth == depth && built == screen)
         here.scroll = roll_scroll();
-    dirty = false;
+    dirty = rows_old = false;
     splash_end();
     clear_page();
     if (!(here.from.kind == FROM_SEARCH && (screen == S_KEYS || screen == S_TRACKS)))
@@ -4269,6 +4658,9 @@ static void build(void)
         view.text = NULL;
         break;
     }
+    case S_ACTIONS: show_actions(); break;
+    case S_ARRANGE: show_arrange(); break;
+    case S_FETCH: show_fetch(); break;
     case S_SETTINGS: show_settings(); break;
     case S_BLUETOOTH: show_bluetooth(); break;
     case S_USB: show_usb(); break;
@@ -4433,6 +4825,8 @@ static void take_scan(void)
     if (roll_open())
         here.scroll = roll_scroll();
     clear_page(); /* it still points into the old library */
+    if (note_pill.undo)
+        toast_hide();
     forget_groups();
     int *numbers = lib ? library_renumber(lib, fresh) : NULL;
     int kept = numbers ? queue_renumber(numbers, lib->track_count) : -1;
@@ -4539,6 +4933,13 @@ static int refresh(int next)
         next = follow_lines(next);
     if (screen == S_ABOUT && !dirty)
         dirty = !about_refresh(&next);
+    if (screen == S_FETCH && view.ring && !dirty) {
+        int angle = fetch_text(s, sizeof(s));
+        if (view.text)
+            set_words(view.text, s);
+        if (angle != view.angle)
+            lv_arc_set_angles(view.ring, 0, (uint16_t)(view.angle = angle));
+    }
     if (screen == S_CHECK && view.text) {
         report_facts f = facts();
         report_text(s, sizeof(s), &f);
@@ -4570,6 +4971,7 @@ int ui_step(void)
     watch_player();
     look_ahead();
     watch_lyrics();
+    watch_fetch();
     watch_bluetooth();
     watch_usb();
     watch_battery();
@@ -4591,6 +4993,8 @@ int ui_step(void)
         if (!power_screen_off())
             swipe(hand.dx, hand.dy);
     }
+    if (!hand.down) /* a long stroke along the letters was no swipe, but the next one may be */
+        roll_letters();
     int next = 5000;
     uint64_t now = now_ms();
     if (trouble == NO_CARD) {
@@ -4888,13 +5292,17 @@ void ui_start(void)
         playing_from.kind = s.source >= FROM_ALL && s.source <= FROM_FOLDER ? (source_kind)s.source : FROM_ALL;
         snprintf(playing_from.name, sizeof(playing_from.name), "%s", s.source_name);
         playing_from.since = (unsigned int)s.source_since;
-        int count, at = -1, *tracks = collect(&playing_from, &count);
+        bool arranged = queue_read(store_path("antrean", path, sizeof(path)), lib, s.list_at) && queue_current() == last;
+        if (!arranged)
+            queue_clear();
+        queue_kept = queue_changes();
+        int count = 0, at = -1, *tracks = arranged ? NULL : collect(&playing_from, &count);
         if (s.list_at >= 0 && s.list_at < count && tracks[s.list_at] == last) /* it may be in it twice */
             at = s.list_at;
         for (int i = 0; i < count && at < 0; ++i)
             if (tracks[i] == last)
                 at = i;
-        if (at < 0 || !queue_set_again(tracks, count, at, (queue_order){s.order_seed, s.order_first, s.order_count})) { /* the list changed meanwhile: go on with the album */
+        if (!arranged && (at < 0 || !queue_set_again(tracks, count, at, (queue_order){s.order_seed, s.order_first, s.order_count}))) { /* the list changed meanwhile: go on with the album */
             free(tracks);
             playing_from.kind = FROM_ALBUM;
             snprintf(playing_from.name, sizeof(playing_from.name), "%s", s.path);

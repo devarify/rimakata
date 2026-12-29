@@ -3,8 +3,15 @@
 
 #include <stdbool.h>
 
+#include "library.h"
+
 /* What plays after what. Holds track numbers of the current library. */
 typedef enum { REPEAT_OFF, REPEAT_ALL, REPEAT_ONE } repeat_mode;
+
+typedef struct {
+    int track, home; /* home: its place without shuffle */
+    bool added;      /* by itself, after the songs that were chosen */
+} queue_item;
 
 void queue_clear(void);
 /* These songs, starting with number `start` of them. Shuffled at once when shuffle is on. */
@@ -32,6 +39,20 @@ int queue_peek(int ahead);
 int queue_next(void);
 /* Right after the current song. */
 bool queue_insert(int track);
+/* By hand: one song to another place, and out of the queue. What is heard now goes on, so that one can only be moved.
+ * The one that was taken out can be put back. */
+bool queue_move(int from, int to);
+bool queue_remove(int place, queue_item *gone);
+bool queue_put_back(int place, queue_item it);
+/* Was it changed by hand? Then it can't be made anew from where the songs came from. */
+bool queue_arranged(void);
+unsigned int queue_changes(void); /* another number whenever it isn't the same any more */
+queue_item queue_get(int place); /* its track is -1 when there is none */
+/* These songs in this order, with the one from `home` as the current one. */
+bool queue_restore(const queue_item *list, int count, int home);
+/* The same in a file, without the names of the songs. home: a queue_home(). */
+bool queue_write(const char *path, const library *lib);
+bool queue_read(const char *path, const library *lib, int home);
 /* After all the others, without being asked for. */
 bool queue_append(int track);
 /* Is the current song one of those? */

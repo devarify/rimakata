@@ -1,12 +1,14 @@
 #include "lyrics.h"
 
 #include <cJSON.h>
+#include <errno.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -24,6 +26,10 @@
 #define REST_MS 300000 /* after a failed connection, wait before trying by itself again */
 #define BUSY_S 60      /* how long a server is left alone that is too busy and doesn't say for how long */
 #define PAUSE_MS 250   /* between two songs, as LRCLIB asks for */
+#define PATIENCE_MS 120000 /* so long many songs wait for a busy server */
+#define TRIES 3            /* in a row without an answer: then the others wouldn't get one either */
+#define NEWS_MS 300        /* how often it is told how far they are */
+#define ROOM (16 << 20)    /* of the Disc's own memory, that is left free */
 
 static pthread_t thread;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -56,6 +62,22 @@ static scan_state scanned;
 static wifi_net nets[32];
 static int net_count;
 static uint64_t retry_at;
+
+static unsigned int many_round; /* another one whenever others are asked for, or none */
+static bool many_asks;          /* the network thread is asking for one of them right now */
+enum { ASK_NOT, ASK, ASK_LATER }; /* it has words or had its turn; it has none yet; it got no answer */
+static struct {
+    bool wanted;      /* there is something left to do */
+    char *names;      /* path, title, artist and album of each song, one after the other */
+    size_t *start;    /* where those of a song begin */
+    int32_t *length;  /* in ms */
+    unsigned char *ask;
+    int at, tries;    /* tries: so many in a row got no answer */
+    bool second;      /* those that got none have another turn */
+    bool renewed;     /* the connection was made anew, and since then there was no answer */
+    fetch_status status;
+    uint64_t told;
+} many;
 
 /* ---- names ---- */
 
@@ -214,15 +236,23 @@ lrc *lyrics_choose(const char *song, const char *file)
     return l;
 }
 
-static void keep(const char *song, const char *text)
+static bool roomy(void);
+
+typedef enum { KEPT, KEPT_NOT, CARD_SHUT } kept_as;
+
+static kept_as keep(const char *song, const char *text)
 {
     char stem[1024], path[1100];
     path_stem(stem, sizeof(stem), song);
     snprintf(path, sizeof(path), "%s.lrc", stem);
-    if (!file_exists(path) && write_file(path, text, strlen(text)))
-        return;
+    bool free_place = !file_exists(path);
+    if (free_place && write_file(path, text, strlen(text)))
+        return KEPT;
+    /* Not hundreds of them into the Disc's own memory. That a name is too long or a folder is gone says nothing about the card. */
+    if (free_place && many_asks && errno != ENAMETOOLONG && errno != ENOENT)
+        return CARD_SHUT;
     note_path(path, sizeof(path), song, "lrc");
-    write_file(path, text, strlen(text));
+    return (!many_asks || roomy()) && write_file(path, text, strlen(text)) ? KEPT : KEPT_NOT;
 }
 
 /* A search without result isn't made again for a while. The note tells what it was: 1 when only the first source
@@ -272,6 +302,8 @@ typedef struct {
     bool silent;  /* it is said to have no words */
     bool shown;   /* the words are on the page already */
     bool trouble; /* the first source couldn't be asked */
+    bool kept;    /* those with times lie where they are found again */
+    bool closed;  /* the card wouldn't take it */
     bool all;     /* there is nobody left to ask */
 } finding;
 
@@ -451,6 +483,50 @@ static lyrics_state online(const lyrics_song *given, finding *f, bool only_spare
 
 /* ---- the network thread ---- */
 
+static bool roomy(void)
+{
+    char path[700];
+    struct statvfs disk;
+    return statvfs(store_path("", path, sizeof(path)), &disk) || (uint64_t)disk.f_bavail * disk.f_frsize >= ROOM;
+}
+
+/* Asks for one song, and keeps what comes of it. */
+static lyrics_state look_up(const lyrics_song *s, finding *f, bool only_spare, bool had_words, unsigned int show, bool insists)
+{
+    uint64_t from = now_ms();
+    lyrics_state result = online(s, f, only_spare, show);
+    if (interrupt)
+        return result;
+    if (!many_asks) /* there would be thousands of rows */
+        guard_soon("lyrics: %s after %d ms", result == LYR_READY ? "found" : result == LYR_INSTRUMENTAL ? "instrumental," : result == LYR_SERVER ? "no answer," : f->words ? "only words," : "not there,", (int)(now_ms() - from));
+    char note[700];
+    if (result == LYR_READY) {
+        kept_as how = keep(s->path, f->timed_text);
+        f->kept = how == KEPT;
+        f->closed = how == CARD_SHUT;
+        if (many_asks && !f->kept)
+            return result;
+        note_path(note, sizeof(note), s->path, "txt");
+        unlink(note);
+        note_path(note, sizeof(note), s->path, "pilih");
+        if (insists) /* words that were chosen by hand, but now these were asked for */
+            unlink(note);
+    } else if (had_words) {
+        lrc_free(f->words);
+        f->words = NULL;
+    } else if (f->words) {
+        note_path(note, sizeof(note), s->path, "txt");
+        if (many_asks && !roomy()) {
+            lrc_free(f->words);
+            f->words = NULL;
+        } else
+            write_file(note, f->words_text, strlen(f->words_text));
+    }
+    if (result != LYR_SERVER && (!only_spare || f->all))
+        mark(s->path, result == LYR_READY ? '\0' : result == LYR_INSTRUMENTAL ? 'i' : f->all ? '2' : '1');
+    return result;
+}
+
 static void search(const lyrics_song *songs, int count, unsigned int mine, bool allowed, bool again, bool *connected)
 {
     for (int i = 0; i < count; ++i) {
@@ -506,32 +582,13 @@ static void search(const lyrics_song *songs, int count, unsigned int mine, bool 
         if (i == 0)
             publish(mine, LYR_SEARCHING, l);
         finding f = {0};
-        uint64_t from = now_ms();
-        lyrics_state result = online(&songs[i], &f, only_spare, i || had_words ? 0 : mine);
+        lyrics_state result = look_up(&songs[i], &f, only_spare, had_words, i || had_words ? 0 : mine, again && !i);
         if (interrupt) {
             forget(&f);
             if (!i) /* perhaps nothing newer was asked for: then this is still to be done */
                 publish(mine, LYR_WAITING, NULL);
             return;
         }
-        guard_soon("lyrics: %s after %d ms", result == LYR_READY ? "found" : result == LYR_INSTRUMENTAL ? "instrumental," : result == LYR_SERVER ? "no answer," : f.words ? "only words," : "not there,", (int)(now_ms() - from));
-        char note[700];
-        if (result == LYR_READY) {
-            keep(songs[i].path, f.timed_text);
-            note_path(note, sizeof(note), songs[i].path, "txt");
-            unlink(note);
-            note_path(note, sizeof(note), songs[i].path, "pilih");
-            if (again && !i) /* words that were chosen by hand, but now these were asked for */
-                unlink(note);
-        } else if (had_words) {
-            lrc_free(f.words);
-            f.words = NULL;
-        } else if (f.words) {
-            note_path(note, sizeof(note), songs[i].path, "txt");
-            write_file(note, f.words_text, strlen(f.words_text));
-        }
-        if (result != LYR_SERVER && (!only_spare || f.all))
-            mark(songs[i].path, result == LYR_READY ? '\0' : result == LYR_INSTRUMENTAL ? 'i' : f.all ? '2' : '1');
         if (i == 0) {
             lrc **best = f.timed ? &f.timed : &f.words;
             publish(mine, result == LYR_NOT_FOUND && f.words ? LYR_READY : result, *best);
@@ -542,6 +599,185 @@ static void search(const lyrics_song *songs, int count, unsigned int mine, bool 
         if (trouble)
             return;
     }
+}
+
+static void doze(int ms);
+
+static void many_free(void)
+{
+    free(many.names);
+    free(many.start);
+    free(many.length);
+    free(many.ask);
+    memset(&many, 0, sizeof(many));
+}
+
+/* With the lock held, as all that follows. */
+static void many_ends(fetch_state how)
+{
+    many.wanted = false;
+    many.told = 0;
+    many.status.state = how;
+    ask.rest = true;
+    guard_soon("lyrics: %s, %d of %d songs asked for, %d found, %d had some", how == FETCH_OVER ? "all done" : how == FETCH_CARD ? "the card can't be written" : how == FETCH_SERVER ? "stopped, no answer" : "stopped, no connection", many.status.done, many.status.wanted, many.status.found, many.status.had);
+}
+
+static void many_song(int i, lyrics_song *s)
+{
+    const char *p = many.names + many.start[i];
+    snprintf(s->path, sizeof(s->path), "%s", p);
+    p += strlen(p) + 1;
+    snprintf(s->title, sizeof(s->title), "%s", p);
+    p += strlen(p) + 1;
+    snprintf(s->artist, sizeof(s->artist), "%s", p);
+    p += strlen(p) + 1;
+    snprintf(s->album, sizeof(s->album), "%s", p);
+    s->duration_ms = many.length[i];
+}
+
+/* The lock is let go for that. */
+static void many_tells(void)
+{
+    many.told = now_ms();
+    pthread_mutex_unlock(&lock);
+    if (notify)
+        notify();
+    pthread_mutex_lock(&lock);
+}
+
+/* All had their turn. Those without an answer get another one; what still has none then is left for the next time. */
+static void many_round_over(void)
+{
+    bool left = false;
+    for (int i = 0; i < many.status.count; ++i)
+        if (many.ask[i] == ASK_LATER) {
+            left = true;
+            if (!many.second)
+                many.ask[i] = ASK;
+        }
+    if (left && !many.second) {
+        many.second = true;
+        many.at = many.tries = 0;
+        return;
+    }
+    many_ends(left ? FETCH_SERVER : FETCH_OVER);
+    many_tells();
+}
+
+/* One step: it is looked whether a song has words, or the next one without is asked for. What is new comes first in between. */
+static void many_step(bool *connected)
+{
+    static lyrics_song s;
+    fetch_status *is = &many.status;
+    unsigned int round = many_round;
+    bool checking = is->state == FETCH_CHECKING;
+    while (!checking && many.at < is->count && many.ask[many.at] != ASK)
+        ++many.at;
+    if (many.at == is->count) {
+        if (checking) {
+            is->state = FETCH_ASKING;
+            many.at = many.tries = 0;
+        }
+        if (!checking || !is->wanted)
+            many_round_over();
+        return;
+    }
+    uint64_t now = now_ms();
+    if (!checking && resting(&first)) {
+        bool patient = first.rest_until - now <= PATIENCE_MS;
+        if (patient)
+            doze((int)(first.rest_until - now) + 1);
+        else if (!use_spare || !spare.server.host || resting(&spare)) {
+            many_ends(FETCH_SERVER);
+            many_tells();
+            return;
+        }
+        if (patient)
+            return;
+    }
+    many_song(many.at, &s);
+    pthread_mutex_unlock(&lock);
+
+    bool settled, only_spare = false;
+    lrc *l = on_card(s.path, &settled);
+    bool had_words = l != NULL;
+    lrc_free(l);
+    lyrics_state known = settled ? LYR_READY : known_missing(s.path, false, &only_spare);
+    fetch_state stop = FETCH_OFF;
+    bool asked = false, got = false, wait = false, trouble = false;
+    if (!checking && known == LYR_WAITING) {
+        if (!*connected) {
+            pthread_mutex_lock(&lock);
+            if (round == many_round)
+                is->state = FETCH_CONNECTING;
+            pthread_mutex_unlock(&lock);
+            if (notify)
+                notify();
+            wifi_result network = wifi_has_saved() ? wifi_up(&interrupt) : WIFI_NO_NETWORK;
+            *connected = network == WIFI_OK;
+            if (!*connected && !interrupt)
+                stop = network == WIFI_NO_NETWORK ? FETCH_OFFLINE : FETCH_WIFI_FAILED;
+        }
+        for (int k = 0; *connected && k < PAUSE_MS / 50 && !interrupt; ++k)
+            usleep(50000);
+        wait = true; /* until it is known how that went */
+        if (*connected && !interrupt) {
+            finding f = {0};
+            many_asks = true;
+            lyrics_state result = look_up(&s, &f, only_spare, had_words, 0, false);
+            many_asks = false;
+            if (!interrupt || f.kept) {
+                asked = true;
+                got = f.kept || (f.words && result != LYR_READY);
+                trouble = result == LYR_SERVER && !got;
+                wait = f.closed || trouble;
+                stop = f.closed ? FETCH_CARD : FETCH_OFF;
+            }
+            forget(&f);
+        }
+    }
+
+    pthread_mutex_lock(&lock);
+    if (round != many_round) /* called off meanwhile, or something else was begun */
+        return;
+    if (checking) {
+        many.ask[many.at++] = known == LYR_WAITING ? ASK : ASK_NOT;
+        ++is->checked;
+        is->wanted += known == LYR_WAITING;
+        is->had += known != LYR_WAITING && (settled || had_words);
+        is->missing += known != LYR_WAITING && !settled && !had_words;
+    } else {
+        if (is->state == FETCH_CONNECTING)
+            is->state = FETCH_ASKING;
+        if (!wait) {
+            many.ask[many.at++] = ASK_NOT;
+            ++is->done;
+            is->found += got;
+            is->had += !got && (settled || had_words);
+            is->missing += !got && !settled && !had_words;
+            if (got)
+                is->last = hash_text(s.path);
+        }
+        if (trouble) /* one that never gets an answer mustn't stand in the way of the others */
+            many.ask[many.at++] = ASK_LATER;
+        else if (asked)
+            many.renewed = false;
+        if (asked)
+            many.tries = trouble ? many.tries + 1 : 0;
+        if (stop || many.tries >= TRIES)
+            many_ends(stop ? stop : FETCH_SERVER);
+        else if (many.tries == TRIES - 1 && !many.renewed && *connected && !resting(&first)) { /* perhaps the connection is only there by name */
+            many.renewed = true;
+            pthread_mutex_unlock(&lock);
+            wifi_down();
+            *connected = false;
+            pthread_mutex_lock(&lock);
+            if (round != many_round)
+                return;
+        }
+    }
+    if (asked || stop || now_ms() - many.told >= NEWS_MS)
+        many_tells();
 }
 
 static void doze(int ms)
@@ -564,7 +800,7 @@ static void *run(void *unused)
     bool connected = false;
     pthread_mutex_lock(&lock);
     while (!quit) {
-        if (!ask.search && !ask.scan && !ask.join && !ask.rest && !ask.errand) {
+        if (!ask.search && !ask.scan && !ask.join && !ask.rest && !ask.errand && !many.wanted) {
             uint64_t now = now_ms();
             if (!stays_until)
                 pthread_cond_wait(&wake, &lock);
@@ -626,6 +862,8 @@ static void *run(void *unused)
             /* The songs ahead are done, so the radio can go off until something new comes up. */
             if (!ask.search && !ask.scan && !ask.join && scanned != SCAN_BUSY)
                 ask.rest = true;
+        } else if (many.wanted) {
+            many_step(&connected);
         } else {
             ask.rest = false;
             pthread_mutex_unlock(&lock);
@@ -649,6 +887,7 @@ bool lyrics_start(void (*changed)(void), const http_server *server, const http_s
         spare.server = *second;
     quit = interrupt = false;
     retry_at = stays_until = 0;
+    many_free();
     memset(&ask, 0, sizeof(ask));
     static bool steady; /* the clock of the Disc can jump, so doze() goes by the one that only goes on */
     if (!steady) {
@@ -680,6 +919,110 @@ void lyrics_stop(void)
     http_free();
     lrc_free(found);
     found = NULL;
+    many_free();
+}
+
+/* ---- many songs ---- */
+
+static void many_begins(void)
+{
+    ++many_round;
+    int count = many.status.count;
+    many.status = (fetch_status){.state = FETCH_CHECKING, .count = count};
+    many.at = many.tries = 0;
+    many.second = many.renewed = false;
+    many.told = 0;
+    many.wanted = true;
+    guard_soon("lyrics: looking at %d songs", count);
+    pthread_cond_signal(&wake);
+}
+
+bool lyrics_fetch(int count, void (*song)(int i, lyrics_song *out))
+{
+    static lyrics_song s;
+    char *names = NULL;
+    size_t length = 0, *start = malloc(sizeof(*start) * (size_t)(count + 1));
+    int32_t *lengths = malloc(sizeof(*lengths) * (size_t)(count + 1));
+    unsigned char *asks = calloc((size_t)count + 1, 1);
+    FILE *f = count > 0 ? open_memstream(&names, &length) : NULL;
+    bool ok = f && start && lengths && asks;
+    size_t at = 0;
+    for (int i = 0; ok && i < count; ++i) {
+        song(i, &s);
+        start[i] = at;
+        lengths[i] = s.duration_ms;
+        int n = fprintf(f, "%s%c%s%c%s%c%s%c", s.path, 0, s.title, 0, s.artist, 0, s.album, 0);
+        ok = n > 0;
+        at += (size_t)n;
+    }
+    if (f && fclose(f))
+        ok = false;
+    pthread_mutex_lock(&lock);
+    if (ok) {
+        many_free();
+        many.names = names;
+        many.start = start;
+        many.length = lengths;
+        many.ask = asks;
+        many.status.count = count;
+        many_begins();
+    }
+    pthread_mutex_unlock(&lock);
+    if (!ok) {
+        free(names);
+        free(start);
+        free(lengths);
+        free(asks);
+    }
+    return ok;
+}
+
+bool lyrics_fetch_again(void)
+{
+    pthread_mutex_lock(&lock);
+    bool ok = many.names && !many.wanted;
+    if (ok && many.status.state == FETCH_OVER)
+        many_begins();
+    else if (ok) { /* what was looked at needn't be again, and those whose turn hasn't come go before those without an answer */
+        ++many_round;
+        many.status.state = FETCH_ASKING;
+        many.at = many.tries = 0;
+        many.second = many.renewed = false;
+        many.wanted = true;
+        pthread_cond_signal(&wake);
+    }
+    pthread_mutex_unlock(&lock);
+    return ok;
+}
+
+void lyrics_reconnect(void)
+{
+    pthread_mutex_lock(&lock);
+    ask.join = interrupt = true;
+    pthread_cond_signal(&wake);
+    pthread_mutex_unlock(&lock);
+}
+
+void lyrics_fetch_stop(void)
+{
+    pthread_mutex_lock(&lock);
+    if (many.wanted) {
+        interrupt = true;
+        ask.rest = true;
+        pthread_cond_signal(&wake);
+    }
+    ++many_round;
+    many_free();
+    pthread_mutex_unlock(&lock);
+}
+
+fetch_status lyrics_fetched(void)
+{
+    pthread_mutex_lock(&lock);
+    fetch_status s = many.status;
+    s.busy = many.wanted;
+    pthread_mutex_unlock(&lock);
+    return s;
 }
 
 void lyrics_use_spare(bool use)

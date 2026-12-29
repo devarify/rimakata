@@ -4,13 +4,15 @@
 
 Pemutar musik dengan lirik berjalan untuk Snowsky Disc: album, artis, genre, playlist, lagu yang disukai, antrean, dan lirik yang mengikuti lagu. Setelan Wi-Fi, Bluetooth, dan equalizer diambil dari Disc, jadi tidak perlu diatur dua kali. Dipasang dari kartu TF; firmware tidak diubah.
 
-> **Status 1.7.0:** memutar lagu, lirik lewat Wi-Fi, headphone Bluetooth, USB Audio ke AkLIAM PD6, pengisian baterai, pencarian, lagu tanpa jeda, kunci layar, dan pembukaan yang cepat sudah terbukti di Disc sungguhan. **Jangan memakai 1.1.0: pada percobaan pertama, Disc memulai ulang.** Yang baru di 1.7.0 (lagu panjang, folder, crossfeed, dan DSD), di 1.6.1 (jam di layar kunci, playlist yang terisi sendiri, dan ukuran lirik), di 1.6.0 (**Tentang Rimakata** dan pembaruan langsung dari Disc), dan di 1.5.1 (Disc mati sendiri setelah timer tidur, atau setelah lama tidak dipakai) **baru lulus pengujian di komputer, belum dipastikan di Disc**. Begitu juga beberapa hal dari versi sebelumnya; daftarnya ada di [Yang perlu dipastikan di Disc](#yang-perlu-dipastikan-di-disc).
+> **Status 1.8.0:** memutar lagu, lirik lewat Wi-Fi, headphone Bluetooth, USB Audio ke AkLIAM PD6, pengisian baterai, pencarian, lagu tanpa jeda, kunci layar, dan pembukaan yang cepat sudah terbukti di Disc sungguhan. **Jangan memakai 1.1.0: pada percobaan pertama, Disc memulai ulang.** Yang baru di 1.8.0 (unduh banyak lirik sekaligus dan mengatur urutan), di 1.7.0 (lagu panjang, folder, crossfeed, dan DSD), di 1.6.1 (jam di layar kunci, playlist yang terisi sendiri, dan ukuran lirik), di 1.6.0 (**Tentang Rimakata** dan pembaruan langsung dari Disc), dan di 1.5.1 (Disc mati sendiri setelah timer tidur, atau setelah lama tidak dipakai) **baru lulus pengujian di komputer, belum dipastikan di Disc**. Begitu juga beberapa hal dari versi sebelumnya; daftarnya ada di [Yang perlu dipastikan di Disc](#yang-perlu-dipastikan-di-disc).
 
 ![Beranda, layar putar, dan lirik](docs/gambar/layar.png)
 
 ![Daftar album, isi album, dan playlist](docs/gambar/daftar.png)
 
 ![Halaman Playlist, Baru ditambahkan, dan Sering diputar](docs/gambar/playlist.png)
+
+![Mengatur urutan antrean, lagu yang dikeluarkan, dan menu playlist](docs/gambar/urutan.png)
 
 ![Folder, isinya, dan pemutar untuk lagu panjang](docs/gambar/folder.png)
 
@@ -56,6 +58,8 @@ Sejak 1.6.0, versi baru bisa diambil langsung dari Disc: buka **Pengaturan → T
 | Geser kanan di daftar | Kembali |
 | Geser kiri di daftar | Buka layar putar |
 | Ketuk `•••`, atau tahan sebuah lagu | Menu lagu: suka, tambah ke playlist, buka album atau artis, info lagu, bagikan. Dari daftar ada juga putar setelah ini; dari layar putar atau lirik ada timer tidur, volume, equalizer, dan pilih file lirik |
+| Ketuk `•••` di atas daftar lagu | Untuk seluruh isinya: [unduh lirik](#unduh-banyak-lirik-sekaligus). Di playlist buatanmu ada juga atur urutan dan hapus playlist |
+| Ketuk ikon dua panah di bawah antrean | [Atur urutan](#mengatur-urutan): tarik gagang di kanan, atau ketuk ikon minus untuk mengeluarkan lagu |
 | Ketuk kaca pembesar di beranda | Cari lagu dari judul, artis, atau album. Cukup sebagian kata, spasi boleh dilewat. Tahan tombol hapus untuk mengosongkan |
 | Ketuk papan volume yang muncul, atau `•••` → Volume di layar putar atau lirik | Buka halaman volume: geser untuk mengubahnya, atau ketuk − dan + untuk satu angka. Tahan − atau + supaya terus berjalan |
 | Tekan tombol volume sekali, dua kali, atau tahan | [Volume](#volume) atau ganti lagu, sesuai pilihanmu di Settings milik Disc |
@@ -125,6 +129,16 @@ Judul, artis, dan durasi (selisih kurang dari 3 detik) harus cocok. Kalau meragu
 
 ![Lirik tanpa waktu, halaman Lirik & internet, dan izin Sumber cadangan](docs/gambar/sumber.png)
 
+### Unduh banyak lirik sekaligus
+Buka album, artis, folder, playlist, atau **Lagu**, ketuk `•••` di atas daftarnya, lalu **Unduh lirik** dan **Mulai**. Untuk seluruh koleksi, ada juga di **Pengaturan → Lirik & internet → Unduh lirik semua lagu**. Setelah itu liriknya ada di kartu, jadi bisa dibaca di jalan tanpa Wi-Fi.
+
+- **Yang sudah punya lirik sinkron dilewati**, dan itu diperiksa dulu tanpa menyalakan Wi-Fi.
+- **Musiknya tetap jalan, halamannya boleh ditinggal.** Kalau sudah selesai, muncul pemberitahuan.
+- **Koleksi besar butuh waktu**, karena lagunya ditanyakan satu per satu supaya LRCLIB, layanan gratis, tidak terbebani. Boleh dihentikan kapan saja; yang sudah diunduh tetap tersimpan, dan lain kali dilewati.
+- **Wi-Fi menyala selama itu**, jadi baterai lebih cepat berkurang. Untuk banyak lagu, sambungkan pengisi daya.
+
+![Unduh lirik, sedang berjalan, dan hasilnya](docs/gambar/unduh.png)
+
 ### Sumber cadangan
 Banyak lagu yang tidak ditemukan? Nyalakan **Pengaturan → Lirik & internet → Sumber cadangan**. Lagu yang lirik sinkronnya tidak didapat dari LRCLIB lalu dicari lewat [LRCMux](https://github.com/f1nniboy/lrcmux), yang mencarinya di Deezer, KuGou, YouTube Music, Genius, dan NetEase. Pilihan ini mati sejak awal, karena:
 - **Waktunya bisa meleset.** LRCMux memberi tahu judul dan durasi lagu yang dikenalinya, bukan milik lirik yang ditemukannya. Geser dengan ikon pengatur kalau perlu.
@@ -137,7 +151,7 @@ Lirik terlalu cepat atau lambat? Ketuk ikon pengatur di kiri bawah layar lirik, 
 ### Wi-Fi
 Jaringan yang sudah tersimpan di Disc dipakai langsung. Jaringan lain bisa ditambahkan di Rimakata. Bila lebih mudah mengetik di PC, buat `apps/rimakata/wifi.txt`: baris pertama nama Wi-Fi, baris kedua sandinya. File itu dihapus begitu Rimakata dibuka, juga kalau isinya tidak bisa dipakai.
 
-Wi-Fi hanya menyala saat mencari lirik, memilih jaringan, atau mengecek pembaruan. Untuk lirik, yang dikirim hanya judul, artis, album, dan durasi lagu yang diputar dan sampai 5 lagu berikutnya di antrean, serta nama dan versi aplikasi. Mau tanpa internet sama sekali? Matikan **Pengaturan → Lirik & internet → Lirik online**, dan jangan mengetuk **Cek pembaruan**. Jaringan khusus WPA3 dan Wi-Fi kantor yang meminta nama pengguna belum didukung.
+Wi-Fi hanya menyala saat mencari atau mengunduh lirik, memilih jaringan, atau mengecek pembaruan. Untuk lirik, yang dikirim hanya judul, artis, album, dan durasi lagu yang diputar dan sampai 5 lagu berikutnya di antrean, atau semua lagu yang kamu minta lewat **Unduh lirik**, serta nama dan versi aplikasi. Mau tanpa internet sama sekali? Matikan **Pengaturan → Lirik & internet → Lirik online**, dan jangan mengetuk **Cek pembaruan**. Jaringan khusus WPA3 dan Wi-Fi kantor yang meminta nama pengguna belum didukung.
 
 ## Privasi
 Rimakata tidak punya akun, iklan, atau pelacakan. Sandi Wi-Fi dibaca dari Disc hanya untuk menyambung, tidak pernah dikirim, dan salinan sementaranya hanya ada di RAM. Di **Pengaturan → Lirik & internet** kamu memilih sendiri: **Lirik online** dan **Pakai Wi-Fi Disc** bisa ditolak, dan **Sumber cadangan** baru dipakai kalau kamu menyalakannya. GitHub hanya dihubungi saat kamu mengecek pembaruan. Daftar lengkap yang dibaca, disimpan, dan dikirim, beserta cara memeriksanya sendiri, ada di [docs/privasi.md](docs/privasi.md).
@@ -153,6 +167,13 @@ Rimakata tidak punya akun, iklan, atau pelacakan. Sandi Wi-Fi dibaca dari Disc h
 Dibuka dari layar lirik, kartu lirik tampil lebih dulu, mulai dari baris yang sedang dinyanyikan.
 
 Layar tetap terang selama 3 menit. Ketuk untuk kembali.
+
+## Mengatur urutan
+Antrean dan playlist buatanmu bisa disusun dengan jari:
+- **Antrean:** dari layar putar, buka antrean, lalu ketuk ikon dua panah di bawahnya.
+- **Playlist:** buka playlist-nya, ketuk `•••` di atas daftar, lalu **Atur urutan**.
+
+Tarik gagang di kanan sebuah lagu ke tempat barunya. Di dekat tepi atas atau bawah, daftarnya ikut bergulir. Ikon minus di kiri mengeluarkan lagu dari daftar, bukan dari kartu, dan **Urungkan** yang muncul lima detik mengembalikannya. Lagu yang sedang diputar bisa dipindah, tetapi tidak bisa dikeluarkan dari antrean. Playlist milik Disc hanya bisa dibaca, jadi urutannya tidak bisa diubah.
 
 ## Playlist yang terisi sendiri
 Dua daftar di puncak halaman **Playlist** tidak perlu diurus:
@@ -208,7 +229,7 @@ File `.dsf` dan `.dff` dari DSD64 sampai DSD512 bisa diputar. Rimakata mengubahn
 - **Membuka Rimakata dengan headphone Bluetooth:** lagu yang sedang diputar menunggu sampai headphone tersambung, jadi awalnya tidak terlewat. Selama itu tertulis "Menunggu headphone…". Kalau headphone tidak menjawab, lagu berlanjut lewat colokan. Tekan putar kalau tidak mau menunggu.
 - **Saat dibuka,** logo Rimakata tampil dulu. Garis di sekelilingnya menyala satu per satu sampai halaman pertama siap. Sebelum logo itu muncul, Disc sedang menutup player bawaan; bagian itu tidak bisa dipercepat dari Rimakata.
 - **Player bawaan berhenti** selama Rimakata terbuka dan kembali saat Rimakata ditutup. Ini aturan firmware: hanya satu yang bisa memakai layar dan suara. Untuk kembali, tahan tombol daya 3 detik atau pilih **Pengaturan → Keluar ke player Disc**.
-- **Melanjutkan:** lagu dan posisi terakhir diingat saat aplikasi dibuka lagi. Antreannya disusun ulang dari album, folder, atau playlist yang sama, dan urutan acaknya tetap; lagu dari **Putar setelah ini** atau **Lanjut otomatis** tidak ikut.
+- **Melanjutkan:** lagu dan posisi terakhir diingat saat aplikasi dibuka lagi. Antreannya disusun ulang dari album, folder, atau playlist yang sama, dan urutan acaknya tetap. Antrean yang kamu ubah sendiri, dengan **Putar setelah ini** atau **Atur urutan**, disimpan apa adanya. Lagu yang ditambahkan **Lanjut otomatis** ke antrean yang tidak kamu ubah tidak ikut.
 - **Mengisi baterai:** selama Rimakata terbuka, Rimakata yang mengatur pengisian, dengan perintah yang sama seperti firmware. Petir di ikon baterai berarti pengisi daya terpasang:
   - **Isi hijau:** baterai sedang terisi.
   - **Isi putih:** pengisian ditahan. Batas 80% aktif di Settings milik Disc dan sudah tercapai ("Pengisian dibatasi 80%"), atau baterai di atas 55 °C atau di bawah 0 °C ("Pengisian ditunda: suhu"). Untuk mengisi sampai penuh, matikan batas itu di Settings milik Disc.
@@ -237,6 +258,8 @@ Pada pemakaian pertama, mulai dengan volume rendah dan periksa:
 - [x] volume baru langsung terdengar lewat USB, tidak lagi menunggu suara yang sudah dikirim (1.5.0)
 - [x] kesehatan baterai terhitung setelah terpakai 20% (1.5.0)
 - [ ] **Cek pembaruan** menemukan versi baru di GitHub, **Perbarui** memasangnya, lalu Rimakata terbuka lagi dan lagunya lanjut (1.6.0)
+- [ ] **Unduh lirik** menyelesaikan satu album, lalu Wi-Fi mati lagi dan musiknya tidak pernah terputus (1.8.0)
+- [ ] gagang di **Atur urutan** mudah dipegang jari, dan antrean yang diubah masih sama setelah Rimakata dibuka lagi (1.8.0)
 - [ ] lagu DSD bersuara lewat colokan, Bluetooth, dan USB, tanpa terputus-putus dan tanpa Disc terasa panas (1.7.0)
 - [ ] crossfeed terdengar wajar di ketiga kekuatannya, dan menggantinya tidak menimbulkan bunyi tik (1.7.0)
 - [ ] lagu yang lebih dari 20 menit berlanjut dari tempat terakhir, dan tombol 15 detiknya cepat ditanggapi (1.7.0)

@@ -28,6 +28,9 @@ int lists_create(const char *name);
 bool lists_add(int i, const char *song);
 /* The song at this place of lists_tracks. */
 bool lists_remove(int i, const library *lib, int place);
+/* The song at one of these places to another one of them, and a song in between them, or after the last. */
+bool lists_move(int i, const library *lib, int from, int to);
+bool lists_put(int i, const library *lib, int place, const char *song);
 bool lists_delete(int i);
 
 bool likes_has(const char *song);

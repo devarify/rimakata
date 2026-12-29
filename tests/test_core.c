@@ -519,6 +519,53 @@ static void test_queue(void)
     queue_clear();
 }
 
+/* The queue as somebody arranged it by hand. */
+static const char *in_a_row(void) { static char s[2][400]; static int k; k = !k; size_t n = 0; s[k][0] = 0; for (int i = 0; i < queue_count(); ++i) n += (size_t)snprintf(s[k] + n, 400 - n, i == queue_at() ? "[%d]" : " %d ", queue_track(i)); return s[k]; }
+static void test_arranged(void)
+{
+    int t[6] = {10, 11, 12, 13, 14, 15}; queue_item gone; queue_set_shuffle(false); queue_set_repeat(REPEAT_OFF);
+    CHECK(queue_set(t, 6, 2) && !queue_arranged()); unsigned int was = queue_changes();
+    CHECK(!queue_move(2, 2) && !queue_move(-1, 2) && !queue_move(2, 6) && !queue_arranged() && queue_changes() == was); /* nothing happened */
+    CHECK(queue_move(5, 3) && !strcmp(in_a_row(), " 10  11 [12] 15  13  14 ") && queue_next() == 15 && queue_arranged() && queue_changes() != was, "%s", in_a_row());
+    CHECK(queue_move(0, 5) && !strcmp(in_a_row(), " 11 [12] 15  13  14  10 "), "%s", in_a_row()); /* past the song that plays: that stays the one */
+    CHECK(queue_move(4, 0) && !strcmp(in_a_row(), " 14  11 [12] 15  13  10 "), "%s", in_a_row());
+    CHECK(queue_move(2, 4) && !strcmp(in_a_row(), " 14  11  15  13 [12] 10 ") && queue_next() == 10, "%s", in_a_row()); /* and that one itself */
+    queue_set_shuffle(true); CHECK(queue_current() == 12); queue_set_shuffle(false); CHECK(!strcmp(in_a_row(), " 14  11  15  13 [12] 10 "), "%s", in_a_row()); /* this order is its order now */
+    /* Out, and back. */
+    CHECK(!queue_remove(4, &gone) && !queue_remove(6, &gone) && !queue_remove(-1, &gone)); /* what is heard stays */
+    CHECK(queue_remove(1, &gone) && gone.track == 11 && !strcmp(in_a_row(), " 14  15  13 [12] 10 "), "%s", in_a_row()); CHECK(queue_put_back(1, gone) && !strcmp(in_a_row(), " 14  11  15  13 [12] 10 "), "%s", in_a_row());
+    CHECK(queue_remove(5, &gone) && queue_next() == -1 && queue_put_back(5, gone) && queue_next() == 10 && !queue_put_back(9, gone) && !queue_put_back(-1, gone));
+    queue_set_shuffle(true); queue_set_shuffle(false); CHECK(!strcmp(in_a_row(), " 14  11  15  13 [12] 10 "), "%s", in_a_row());
+    /* Shuffled, only the way they are played changes: without shuffle all is as it was, but for what was taken out. */
+    queue_set(t, 6, 0); queue_set_shuffle(true); CHECK(queue_move(5, 1) && queue_remove(3, &gone)); int out = gone.track; queue_set_shuffle(false); int last = 0; for (int i = 0; i < queue_count(); ++i) { CHECK(queue_track(i) > last && queue_track(i) != out); last = queue_track(i); } CHECK(queue_count() == 5 && queue_arranged());
+    queue_set_shuffle(true); CHECK(queue_remove(2, &gone) && queue_insert(99) && queue_put_back(2, gone)); { bool twice[20] = {0}; for (int i = 0; i < queue_count(); ++i) { int h = queue_get(i).home; CHECK(h >= 0 && h < 20 && !twice[h], "%d", h); twice[h] = true; } } queue_set_shuffle(false);
+    /* Songs that came by themselves are somebody's choice once they were moved. */
+    queue_set(t, 2, 0); queue_append(70); queue_append(71); queue_move(3, 1); queue_drop_added(); CHECK(!strcmp(in_a_row(), "[10] 71  11 "), "%s", in_a_row());
+    /* As it was, after the app was closed. */
+    queue_set(t, 6, 0); queue_move(5, 1); queue_jump(2); queue_item kept[6]; for (int i = 0; i < 6; ++i) kept[i] = queue_get(i); int home = queue_home(); queue_clear(); CHECK(!queue_arranged());
+    CHECK(queue_restore(kept, 6, home) && !strcmp(in_a_row(), " 10  15 [11] 12  13  14 ") && queue_arranged(), "%s", in_a_row()); CHECK(!queue_restore(kept, 0, 0) && !queue_restore(kept, 6, 77) && queue_count() == 6);
+    queue_set(t, 6, 0); CHECK(!queue_arranged() && queue_insert(5) && queue_arranged()); queue_set(t, 1, 0); CHECK(!queue_move(0, 1) && !queue_remove(0, &gone)); queue_clear(); CHECK(!queue_move(0, 0) && !queue_remove(0, &gone) && queue_get(0).track == -1);
+    /* Any number of these in any order: none is lost, none comes twice, and the song that is heard stays the same. */
+    srand(18); for (int round = 0; round < 300; ++round) {
+        int n = 2 + rand() % 29, all[30]; for (int i = 0; i < n; ++i) all[i] = i; queue_set(all, n, rand() % n); int now = queue_current();
+        for (int step = 0; step < 20; ++step) switch (rand() % 4) { case 0: queue_move(rand() % n, rand() % n); break; case 1: { int p = rand() % n; if (queue_remove(p, &gone)) queue_put_back(p, gone); break; } case 2: queue_set_shuffle(rand() % 2); break; default: { queue_item list[30]; for (int i = 0; i < n; ++i) list[i] = queue_get(i); int h = queue_home(); CHECK(queue_restore(list, n, h)); } }
+        unsigned int seen = 0; for (int i = 0; i < queue_count(); ++i) seen |= 1u << queue_track(i); CHECK(queue_count() == n && seen == (1u << n) - 1 && queue_current() == now, "putaran %d", round); queue_set_shuffle(false);
+    }
+    queue_clear();
+}
+
+/* The same on the internal memory: what a song is called there doesn't say which one it is. */
+static void test_queue_file(const char *root)
+{
+    char p[600]; snprintf(p, sizeof(p), "%s/antrean", root); track songs[4] = {{.path = "/m/a.flac"}, {.path = "/m/b.flac"}, {.path = "/m/c.flac"}, {.path = "/m/d.flac"}}; library l = {.tracks = songs, .track_count = 4}; int t[4] = {0, 1, 2, 3};
+    queue_set(t, 4, 1); queue_move(3, 0); queue_append(2); int home = queue_home(); CHECK(queue_write(p, &l)); char *s = read_file(p, 9999, NULL); CHECK(s && !strstr(s, "flac") && !strstr(s, "/m")); free(s); char was[400]; snprintf(was, sizeof(was), "%s", in_a_row());
+    queue_clear(); CHECK(queue_read(p, &l, home) && !strcmp(in_a_row(), was) && queue_get(4).added && !queue_get(0).added, "%s bukan %s", in_a_row(), was);
+    /* A song that left the card is left out; when it is the one that was heard, somebody else has to say what plays. */
+    track fewer[3] = {songs[0], songs[1], songs[3]}; library m = {.tracks = fewer, .track_count = 3}; queue_clear(); CHECK(queue_read(p, &m, home) && queue_count() == 3 && queue_current() == 1); library none = {0}; queue_clear(); CHECK(!queue_read(p, &none, home) && !queue_read(p, NULL, home) && !queue_read("/tidak/ada", &l, home) && !queue_count());
+    srand(4); for (int i = 0; i < 300; ++i) { char junk[200]; int n = rand() % 200; for (int k = 0; k < n; ++k) junk[k] = "0123456789abcdef -\n"[rand() % 19]; write_file(p, junk, (size_t)n); queue_clear(); if (queue_read(p, &l, 0)) CHECK(queue_current() >= 0 && queue_current() < 4); }
+    CHECK(!queue_write("/tidak/ada", &l)); queue_clear(); unlink(p);
+}
+
 static track named(char *title, char *artist, char *album) { return (track){.path = "", .title = title, .artist = artist, .album = album, .album_artist = "", .genre = ""}; }
 /* The songs found, as their numbers in a row; "-" for none. */
 static const char *found(const library *lib, const char *what)
@@ -600,6 +647,14 @@ static void test_lists(const char *root)
     a = lists_find("Playlist 1"); CHECK(a >= 0 && lists_add(a, one) && lists_add(a, two) && lists_add(a, one)); k = lists_tracks(a, l, &n); CHECK(n == 3 && k[0] == 0 && k[1] == 1 && k[2] == 0); free(k);
     CHECK(lists_remove(a, l, 0) && !lists_remove(a, l, 5) && !lists_remove(a, l, -1)); k = lists_tracks(a, l, &n); CHECK(n == 2 && k[0] == 1); free(k);
     CHECK(fake_card_settled()); before = hw.put_in_place; CHECK(lists_add(a, one) && hw.put_in_place == before + 1 && fake_card_settled() && lists_remove(a, l, 2) && hw.put_in_place == before + 2 && fake_card_settled());
+    /* Another order, and a song that was taken out by mistake. Rows whose song isn't on the card now keep their place among the others. */
+    { int q = lists_create("Urut"); const char *three = l->tracks[2].path; CHECK(q >= 0 && lists_add(q, one) && lists_add(q, "/tidak/ada.flac") && lists_add(q, two) && lists_add(q, three) && lists_add(q, one));
+#define ORDER(a, b, c, d) do { k = lists_tracks(q, l, &n); CHECK(n == 4 && k[0] == a && k[1] == b && k[2] == c && k[3] == d, "%d: %d %d %d %d", n, k[0], k[1], k[2], k[3]); free(k); } while (0)
+      before = hw.put_in_place; CHECK(lists_move(q, l, 3, 1) && hw.put_in_place == before + 1 && fake_card_settled()); ORDER(0, 0, 1, 2); CHECK(lists_move(q, l, 0, 3)); ORDER(0, 1, 2, 0); CHECK(lists_move(q, l, 2, 0)); ORDER(2, 0, 1, 0);
+      before = hw.put_in_place; CHECK(!lists_move(q, l, 1, 1) && !lists_move(q, l, -1, 1) && !lists_move(q, l, 1, 4) && !lists_move(theirs, l, 0, 0) && !lists_move(99, l, 0, 1) && hw.put_in_place == before); ORDER(2, 0, 1, 0);
+      CHECK(lists_remove(q, l, 0) && lists_size(q) == 3 && lists_put(q, l, 0, three) && lists_size(q) == 4); ORDER(2, 0, 1, 0); CHECK(lists_remove(q, l, 3) && lists_put(q, l, 3, one)); ORDER(2, 0, 1, 0); CHECK(!lists_put(q, l, 9, one) && !lists_put(q, l, -1, one) && !lists_put(99, l, 0, one));
+      hw.card_fails = 1; CHECK(!lists_move(q, l, 0, 2)); hw.card_fails = 0; fake_card_settled(); k = lists_tracks(q, l, &n); CHECK(n == 4 && k[0] + k[1] + k[2] + k[3] == 3, "%d", n); free(k); /* the old order or the new one, but whole */
+      char file[700]; snprintf(file, sizeof(file), "%s/Urut.m3u8", f); char *s = read_file(file, 9999, NULL); CHECK(s && strstr(s, "/tidak/ada.flac")); free(s); CHECK(lists_delete(q)); a = lists_find("Playlist 1"); }
     { char c[600]; snprintf(c, sizeof(c), "ls '%s' | grep -qE 'baru|tmp'", f); CHECK(system(c) != 0, "ada sisa di folder playlist"); }
     lists_free(); lists_init(f, m, disc, seen); lists_refresh(l); a = lists_find("Playlist 1"); CHECK(lists_size(a) == 2 && lists_delete(a) && lists_find("Playlist 1") < 0 && lists_count() == 6);
     CHECK(!lists_tracks(-1, l, &n) && !lists_tracks(99, l, &n) && !lists_delete(99) && lists_create("x") >= 0);
@@ -1051,6 +1106,8 @@ int main(int argc, char **argv)
         test_presets(from, to);
     test_stock(root);
     test_queue();
+    test_arranged();
+    test_queue_file(root);
     test_search();
     test_lists(root);
     char cmd[100];

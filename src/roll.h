@@ -18,6 +18,10 @@ typedef struct {
     int count, head; /* head: space above the first row, in pixels */
     void (*describe)(int i, roll_row *row);
     action tap, more;
+    /* Rows can be put in another order: by the sign on the right they are taken along, and what is tapped on the left is given
+     * to take. from is the row that was taken, to the place where it was put down. May be NULL. */
+    void (*move)(int from, int to);
+    action take;
     const char *(*name)(int i); /* for the letters while dragging along the edge; may be NULL */
 } roll_spec;
 
@@ -34,7 +38,7 @@ void roll_show(int i);
 void roll_update(void);
 /* Asks for the covers in sight, `first` before them, and shows what is there. */
 void roll_pictures(const cover_job *first);
-/* True while the finger is on the letters: then it is no swipe. */
+/* True while the finger is on the letters or takes a row along: then it is no swipe. */
 bool roll_letters(void);
 
 #endif

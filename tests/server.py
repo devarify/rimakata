@@ -1,7 +1,7 @@
 """Pretend LRCLIB over HTTPS, under /cadangan the second source, and under /rilis and /rilis2 the two places of a release.
 server.py cert.pem key.pem port_file
 What they are asked goes into utama.txt and cadangan.txt beside the port file; jawab.txt there changes what is answered for the title Ragu,
-and with pelan.txt every answer but the one for Baru takes that many seconds."""
+with pelan.txt every answer but the one for Baru takes that many seconds, with mogok.txt nothing works, with macet.txt not for the title in it, and sibuk.txt sends the next one away once."""
 import http.server, json, os, ssl, sys, time, urllib.parse
 BESIDE = os.path.dirname(os.path.abspath(sys.argv[3]))
 S = "[00:01.00]satu\n[00:02.00]dua"
@@ -28,6 +28,12 @@ class H(http.server.BaseHTTPRequestHandler):
         if t != "Baru": time.sleep(float(beside("pelan.txt") or 0))
         if t == "Sibuk":
             self.send_response(429); self.send_header("Retry-After", beside("tunggu.txt") or "2"); self.send_header("Content-Length", "2"); self.end_headers(); return self.wfile.write(b"{}")
+        if beside("mogok.txt") or (t and beside("macet.txt") == t): return self.reply(500, b"{}")
+        if beside("sibuk.txt"): # once
+            wait = beside("sibuk.txt"); os.unlink(f"{BESIDE}/sibuk.txt"); self.send_response(429); self.send_header("Retry-After", wait); self.send_header("Content-Length", "2"); self.end_headers(); return self.wfile.write(b"{}")
+        if t.startswith("Massal "): # a lot of songs: every fifth isn't there, and every seventh only has words
+            n = int(t.split()[1]); r = [] if n % 5 == 4 else [rec(trackName=t, syncedLyrics=None, plainLyrics=W)] if n % 7 == 6 else [rec(trackName=t)]
+            return self.reply(200 if r or "/search" in u.path else 404, json.dumps(r if "/search" in u.path else r[0] if r else {}).encode())
         if t == "Ragu" and beside("jawab.txt"):
             how = beside("jawab.txt"); r = [rec(trackName=t, plainLyrics=PLAIN, syncedLyrics=None)] if "polos" in how else [rec(trackName=t, plainLyrics=None, syncedLyrics=None, instrumental=True)] if "instrumental" in how else []
             return self.reply(200 if r or "/search" in u.path else 404, json.dumps(r if "/search" in u.path else r[0] if r else {}).encode())
@@ -67,6 +73,7 @@ class H(http.server.BaseHTTPRequestHandler):
         with open(f"{BESIDE}/cadangan.txt", "a") as f: f.write(f"{path} {q.get('artist_name')}|{t}|{q.get('album_name')}|{q.get('duration')}\n")
         time.sleep(float(beside("pelan.txt") or 0))
         if path != "/cadangan/api/get": return self.reply(404, b"{}")
+        if t.startswith("Massal ") and beside("lengkap.txt"): return self.reply(200, json.dumps(rec(trackName=t)).encode())
         if t in ("Lima", "Rusak"): return self.reply(200, json.dumps(rec(trackName=t, syncedLyrics="[00:01.00]dari\n[00:02.00]cadangan")).encode())
         if t == "Hanya Cadangan" or (t == "Ragu" and "cadangan" in beside("jawab.txt")): return self.reply(200, json.dumps(rec(trackName=t, syncedLyrics="[00:01.00]dari\n[00:02.00]cadangan\n[00:03.00]c", plainLyrics=W)).encode())
         if t == "Kepanjangan": return self.reply(200, json.dumps(rec(trackName=t, syncedLyrics="[00:01.00]a\n[03:40.00]lewat akhir", plainLyrics=W)).encode())

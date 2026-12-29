@@ -47,6 +47,34 @@ void lyrics_scan(void);
 scan_state lyrics_scan_result(wifi_net *list, int max, int *count);
 /* Saves the network and searches again; password may be NULL for a saved one. */
 bool lyrics_join(const char *hex, const char *password);
+/* The words of many songs, one after the other. A song without an answer is asked for once more after all the others. What has words with times is left alone, and so is what was looked for not long
+ * ago; the song that plays always goes first. song tells about number i of them, and is only used before lyrics_fetch returns.
+ * It ends by itself, or stops where it can't go on, and lyrics_fetch_again goes on from there. */
+typedef enum {
+    FETCH_OFF,
+    FETCH_CHECKING, /* which ones have words already, without the Wi-Fi */
+    FETCH_CONNECTING,
+    FETCH_ASKING,
+    FETCH_OVER,
+    FETCH_OFFLINE, /* there is no network to use */
+    FETCH_WIFI_FAILED,
+    FETCH_SERVER,
+    FETCH_CARD, /* it can't be written */
+} fetch_state;
+typedef struct {
+    fetch_state state;
+    bool busy;
+    int count, checked;       /* songs */
+    int had, wanted, done;    /* those with words already; those to look for, and how many of them had their turn */
+    int found, missing;       /* new words; none to be had */
+    uint64_t last;            /* hash_text of the path of the song that got words last */
+} fetch_status;
+bool lyrics_fetch(int count, void (*song)(int i, lyrics_song *out));
+bool lyrics_fetch_again(void);
+/* Another network may be used from now on, or none: what is connected ends at once. */
+void lyrics_reconnect(void);
+void lyrics_fetch_stop(void);
+fetch_status lyrics_fetched(void);
 /* The Wi-Fi goes off when nothing needs it. */
 void lyrics_rest(void);
 /* Something else that needs the Wi-Fi, done on the network thread: a search for lyrics ends for it, and later ones wait. It learns

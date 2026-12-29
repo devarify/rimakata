@@ -7,7 +7,7 @@ Dokumen lain: [rancangan](rancangan.md) (aturan perilaku dan susunan kode), [pan
 **Keadaan saat ditulis (29 Desember 2026):**
 - **1.1.0** membuat Disc memulai ulang pada pembukaan pertama. Versi ini tidak boleh dipakai.
 - **Sudah terbukti di Disc:** memasang dan membuka, memutar lagu, Wi-Fi dan lirik (1.0.1), headphone Bluetooth (1.1.3), USB Audio ke AkLIAM PD6 (sejak 1.1.4), halaman volume (1.1.7), pengisian baterai, **Isi baterai**, dan pencarian (1.2.0), lagu tanpa jeda (1.2.1), Bluetooth yang cepat, kunci layar, pengisian di Pure Music (1.3.0), pindah lagu lewat Bluetooth tanpa senyap (1.4.0), serta pembukaan dan penyalaan Bluetooth yang lebih cepat, 192 kHz dan volume yang seketika lewat USB, dan kapasitas baterai (1.5.0).
-- **1.4.0** mengubah volume menjadi per satu angka, menambah pilihan layar, latar lirik, kesehatan baterai, lirik tanpa waktu, dan sumber lirik cadangan, serta mengganti layar kunci. **1.4.1** memperbaiki pencarian lirik. **1.5.0** menambah logo saat dibuka, mempercepat pembukaan dan penyalaan Bluetooth, dan membuat tombol daya hanya menampilkan layar kunci. **1.5.1** mematikan Disc setelah timer tidur dan setelah lama tidak dipakai, dan menghapus tunggu belasan detik saat pindah lagu selagi lirik dicari. **1.6.0** menambah halaman Tentang dan pembaruan langsung dari Disc. **1.6.1** menambah jam di layar kunci, dua playlist yang terisi sendiri, dan ukuran huruf lirik, serta mengamankan penyimpanan playlist. **1.7.0** menambah lompatan 15 detik dan ingatan tempat untuk lagu panjang, folder, urutan acak yang diingat, crossfeed, dan DSD. 1.5.0 berjalan 81 menit di Disc; yang baru di 1.5.1, 1.6.0, 1.6.1, dan 1.7.0 **belum dipastikan** di sana. Yang baru diuji dengan tiruan tercantum di [bagian 6](#6-yang-belum-diketahui-dan-langkah-berikutnya).
+- **1.4.0** mengubah volume menjadi per satu angka, menambah pilihan layar, latar lirik, kesehatan baterai, lirik tanpa waktu, dan sumber lirik cadangan, serta mengganti layar kunci. **1.4.1** memperbaiki pencarian lirik. **1.5.0** menambah logo saat dibuka, mempercepat pembukaan dan penyalaan Bluetooth, dan membuat tombol daya hanya menampilkan layar kunci. **1.5.1** mematikan Disc setelah timer tidur dan setelah lama tidak dipakai, dan menghapus tunggu belasan detik saat pindah lagu selagi lirik dicari. **1.6.0** menambah halaman Tentang dan pembaruan langsung dari Disc. **1.6.1** menambah jam di layar kunci, dua playlist yang terisi sendiri, dan ukuran huruf lirik, serta mengamankan penyimpanan playlist. **1.7.0** menambah lompatan 15 detik dan ingatan tempat untuk lagu panjang, folder, urutan acak yang diingat, crossfeed, dan DSD. **1.8.0** menambah unduhan lirik untuk banyak lagu dan pengaturan urutan antrean serta playlist. 1.5.0 berjalan 81 menit di Disc; yang baru di 1.5.1, 1.6.0, 1.6.1, dan 1.7.0 **belum dipastikan** di sana. Yang baru diuji dengan tiruan tercantum di [bagian 6](#6-yang-belum-diketahui-dan-langkah-berikutnya).
 
 ## 1. Tujuan, batas, dan keputusan
 
@@ -525,6 +525,42 @@ Pengguna ingin mencoba pembaruan dari Disc, jadi perlu versi yang lebih baru dar
 | "Lyrics background" terpotong di menu lirik berbahasa Inggris. Sudah ada di 1.6.0 | Di menu itu cukup "Background" |
 | Tidak ada pengujian yang tahu kalau isi playlist diberi nama sebelum benar-benar ada di kartu | Kartu tiruannya sekarang menolak file seperti itu |
 
+### 1.8.0
+Dua ide yang dipilih pengguna dari delapan usulan: mengunduh lirik banyak lagu sekaligus, dan mengatur urutan antrean serta playlist. Lembar CUE dilewati, karena pengguna tidak punya filenya.
+
+| Keputusan | Alasan |
+|---|---|
+| Lirik diunduh lewat menu daftar lagunya, bukan otomatis | Judul lagu baru dikirim setelah diminta, dan pengguna tahu untuk berapa lagu |
+| Semua lagu diperiksa dulu tanpa Wi-Fi | Album yang sudah lengkap selesai seketika, dan jumlah yang dicari sudah pasti saat Wi-Fi menyala |
+| Satu sambungan, satu per satu, dengan jeda | LRCLIB gratis dan dipakai bersama. Seribu lagu serentak akan terlihat seperti serangan |
+| Lagu yang sedang diputar menyela antrean unduhan | Yang membuka layar lirik menunggu lagu itu, bukan lagu ke-400 |
+| Gagang di kanan, bukan tekan lama | Tekan lama sudah berarti menu lagu. Gagang juga terlihat, jadi tidak perlu ditebak |
+| Mengeluarkan lagu tanpa pertanyaan, dengan **Urungkan** | Pertanyaan di tiap lagu menyebalkan bila yang dikeluarkan sepuluh. Salah ketuk tetap mudah diperbaiki |
+| Tempat sampah di halaman playlist diganti titik tiga | Isinya sekarang tiga, dan menghapus tidak lagi hanya satu ketukan dari daftarnya |
+| Hanya antrean yang diubah sendiri yang disimpan sebagai daftar | Yang lain cukup dari sumbernya, dan tetap ikut berubah bila albumnya bertambah |
+
+**Ditemukan sambil mengerjakannya:**
+
+| Temuan | Perbaikan |
+|---|---|
+| Geseran di tepi huruf yang lebih dari 1,5 detik menelan geseran berikutnya, jadi geser kembali kadang harus dua kali. Sudah ada sejak daftar huruf dibuat | Tandanya dihapus begitu jari diangkat |
+
+**Ditemukan oleh dua peninjau.** Yang satu memeriksa unduhan lirik, yang lain urutan. Tiap perbaikan dimulai dari pengujian yang gagal:
+
+| Temuan | Perbaikan |
+|---|---|
+| Satu lagu yang selalu gagal di server menghalangi semua lagu sesudahnya, juga setelah **Coba lagi** | Dilewati dulu, dan ditanyakan sekali lagi di akhir |
+| Dengan sumber cadangan menyala, satu jawaban 429 dari LRCLIB menghentikan seluruh unduhan | Istirahat yang pendek ditunggu; kalau panjang, sumber cadangan meneruskannya |
+| Melarang Wi-Fi Disc baru berlaku setelah unduhannya selesai | Sambungannya diputus saat itu juga |
+| Sandi Wi-Fi yang salah tidak bisa diketik ulang dari halaman unduhan dan pembaruan | Papan ketik muncul lagi setelah gagal tersambung |
+| Nama file yang terlalu panjang, atau folder yang hilang, disebut "kartu tidak bisa ditulis" | Liriknya disimpan di memori Disc, dan unduhannya jalan terus |
+| `jejak.txt` penuh setelah sekitar 2.500 lagu | Unduhan banyak lagu hanya menulis ringkasannya |
+| Aplikasi berhenti mendadak kalau kartunya hilang saat baris playlist dilepas | Baris yang tidak ada lagi isinya tidak digambar |
+| Dua ketukan cepat pada minus membuang lagu yang salah, karena ketukan kedua dibaca sebelum halamannya digambar ulang. Simulatornya tidak pernah membaca dua sentuhan sekaligus | Ketukan seperti itu dibuang, dan layar tiruannya sekarang bisa menirukannya |
+| **Urungkan** masih ada setelah antrean baru dimulai, dan menyelipkan lagu lama ke sana | Hilang bersama antreannya |
+| Halaman antrean melompat ke lagu yang diputar setiap kali digambar ulang selagi berada di puncak | Hanya saat pertama dibuka |
+| Tombol ke **Atur urutan** ikut tergulir, jadi biasanya tidak terlihat | Tetap di bawah layar |
+
 ### 1.7.0
 Sisa daftar ide yang disetujui pengguna: lagu panjang, folder, crossfeed yang awalnya mati, dan DSD, yang tadinya ditandai "perlu diteliti dulu". Ditambah urutan acak yang tetap sama setelah aplikasinya dibuka lagi.
 
@@ -697,6 +733,8 @@ bash tests/mips.sh ~/rimakata-dev/sdk dist/apps/rimakata/rimakata \
 
 Basis data Disc dibuat oleh `tests/make_stock.py`; `tests/alat/sqlite3` menggantikan perintah `sqlite3` firmware.
 
+**Hasil 1.8.0:** 17.638 pemeriksaan di PC dalam 102 bagian (jumlahnya sedikit berubah karena ketukan acak), dan 13.133 sebagai kode MIPS: inti, pemutar termasuk Bluetooth dan DSD, sampul, jejak, dan 23 bagian layar. Semuanya lulus. ThreadSanitizer untuk bagian yang baru hanya menunjuk kode uji. Paketnya identik saat dibangun ulang dari salinan bersih. Program 1.6.0 yang sudah dirilis juga mengambil versi ini dan membukanya sendiri di layar tiruan. Belum pernah dijalankan di Disc.
+
 **Hasil 1.7.0:** 15.256 pemeriksaan di PC dalam 92 bagian (jumlahnya sedikit berubah karena ketukan acak), dan 10.885 sebagai kode MIPS: inti, pemutar termasuk Bluetooth dan DSD, sampul, jejak, dan dua puluh bagian layar. Semuanya lulus. ThreadSanitizer, selain `on_crash` di bawah ini, hanya menunjuk kode uji. Paketnya identik saat dibangun ulang dari salinan bersih. Program 1.6.0 yang sudah dirilis juga mengambil versi ini dan membukanya sendiri di layar tiruan. Belum pernah dijalankan di Disc.
 
 **Hasil 1.6.1:** 12.100 pemeriksaan di PC dalam 86 bagian (jumlahnya sedikit berubah karena ketukan acak), dan 9.251 sebagai kode MIPS: inti, pemutar termasuk Bluetooth, sampul, jejak, dan dua puluh bagian layar. Semuanya lulus. ThreadSanitizer, selain `on_crash` di bawah ini, hanya menunjuk kode uji. Lipatan 8.791 baris lirik di ukuran Normal sama dengan 1.6.0. Paketnya identik saat dibangun ulang dari salinan bersih. Program 1.6.0 yang sudah dirilis juga mengambil versi ini dan membukanya sendiri di layar tiruan. Musik yang sedang diputar oleh 1.6.0 (album, suka, playlist, genre, artis) dilanjutkan oleh 1.6.1 di lagu, posisi, dan antrean yang sama; hanya urutan acak yang dibuat baru, seperti setiap kali aplikasinya dibuka.
@@ -784,6 +822,7 @@ File ini ada di `apps/rimakata/` pada kartu TF. Rimakata menulisnya sendiri saat
 - **Lanjut otomatis dan timer tidur.** Lagu tanpa jeda sudah terbukti: 12 kali di `jejak.txt` 1.2.1 lewat AkLIAM PD6 (29 sampai 45 ms), dan sekali di 1.3.0 lewat Bluetooth (43 ms).
 - **Mematikan Disc** setelah timer tidur dan setelah lama tidak dipakai (1.5.1), termasuk apakah layarnya tetap gelap sampai mati.
 - **Pengisian baterai**: ikon 1.2.1, penundaan karena suhu, dan apakah DAC kembali terbaca setelah **Isi baterai**.
+- **Yang baru di 1.8.0:** unduh banyak lirik dan atur urutan. Yang paling belum pasti: berapa lama Wi-Fi bertahan tersambung untuk ratusan lagu, berapa baterai yang dipakainya, dan apakah gagang di kanan cukup lebar untuk jari.
 - **Yang baru di 1.7.0:** lagu panjang, folder, urutan acak, crossfeed, dan DSD. Yang paling belum pasti: apakah prosesor Disc sanggup memutar DSD256 dan DSD512 selagi layarnya bergerak, seberapa hangat Disc karenanya, dan bagaimana DSD terdengar di sebelah lagu PCM.
 - **Yang baru di 1.6.1:** jam di layar kunci, Baru ditambahkan, Sering diputar, dan ukuran lirik. Yang paling belum pasti: waktu yang diberikan kartu exFAT untuk file baru, dan apakah zona waktunya masih terbaca.
 - **Memperbarui dari Disc** (1.6.0): tanda tangan dan penggantian file di kartu sungguhan, dan apakah firmware menganggap aplikasinya tetap berjalan setelah `execv`. Kode jaringannya sudah dicoba ke kedua alamat GitHub dengan file publik lain, termasuk satu yang 4,2 MB.
@@ -810,6 +849,7 @@ File ini ada di `apps/rimakata/` pada kartu TF. Rimakata menulisnya sendiri saat
 8. **Salin sebuah album baru ke kartu,** lalu lihat apakah ia di puncak **Baru ditambahkan**, dalam urutannya sendiri.
 9. **Buka lirik lagu yang tidak ada di LRCLIB**, lalu nyalakan **Sumber cadangan** dan coba lagi. `lyrics from api.lrcmux.dev: … after … ms` di `laporan.txt` menunjukkan jawabannya.
 10. **Setelah 1.7.0 terpasang, putar sebuah file `.dsf`** lewat colokan, lalu lewat Bluetooth, selama beberapa menit dengan layar lirik terbuka. `jejak.txt` tidak boleh memuat `ran dry`, kecuali saat aliran Bluetooth baru dibuka. Mulai dengan volume rendah.
-11. **Ganti-ganti crossfeed selagi sebuah lagu berjalan**, dan dengarkan apakah ada bunyi tik.
+11. **Setelah 1.8.0 terpasang, unduh lirik satu album selagi musik berjalan.** `jejak.txt` tidak boleh memuat `ran dry`, dan harus berakhir dengan `wifi: off`.
+12. **Ganti-ganti crossfeed selagi sebuah lagu berjalan**, dan dengarkan apakah ada bunyi tik.
 
 Setelah itu coba setiap butir di atas, lalu simpan laporan dari **Pengaturan → Cek perangkat**. Laporan itu memuat susunan tabel, preset equalizer yang terbaca, dan program Bluetooth yang tersedia. Setiap perbedaan dengan tiruan dijadikan aturan baru di pengujian.

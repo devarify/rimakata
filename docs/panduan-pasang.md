@@ -4,7 +4,7 @@ Rimakata adalah pemutar musik dengan lirik berjalan. Aplikasinya disimpan di kar
 
 ![Beranda, layar putar, dan lirik](gambar/layar.png)
 
-> **Versi 1.7.0.** Jangan memakai 1.1.0, karena Disc bisa memulai ulang. Memutar lagu, lirik lewat Wi-Fi, headphone Bluetooth, USB Audio, pengisian baterai, pencarian, lagu tanpa jeda, kunci layar, dan pembukaan yang cepat sudah berjalan di Disc sungguhan. Lagu panjang, folder, crossfeed, DSD, jam di layar kunci, playlist yang terisi sendiri, ukuran lirik, memperbarui langsung dari Disc, Disc yang mati sendiri setelah timer tidur atau setelah lama tidak dipakai, volume per satu angka, pilihan lama layar, latar lirik, lirik tanpa waktu, sumber lirik cadangan, headphone yang menyambung ulang sendiri, tanda petir baterai, kembalinya DAC setelah **Isi baterai**, lanjut otomatis, dan timer tidur baru lulus di simulator, belum dipastikan di Disc. Cadangkan isi kartu TF dulu, dan mulai mendengarkan dengan volume rendah. Aplikasi pihak ketiga di Disc berjalan dengan akses penuh ke sistem, jadi pasang hanya dari sumber yang kamu percaya.
+> **Versi 1.8.0.** Jangan memakai 1.1.0, karena Disc bisa memulai ulang. Memutar lagu, lirik lewat Wi-Fi, headphone Bluetooth, USB Audio, pengisian baterai, pencarian, lagu tanpa jeda, kunci layar, dan pembukaan yang cepat sudah berjalan di Disc sungguhan. Unduh banyak lirik sekaligus, mengatur urutan, lagu panjang, folder, crossfeed, DSD, jam di layar kunci, playlist yang terisi sendiri, ukuran lirik, memperbarui langsung dari Disc, Disc yang mati sendiri setelah timer tidur atau setelah lama tidak dipakai, volume per satu angka, pilihan lama layar, latar lirik, lirik tanpa waktu, sumber lirik cadangan, headphone yang menyambung ulang sendiri, tanda petir baterai, kembalinya DAC setelah **Isi baterai**, lanjut otomatis, dan timer tidur baru lulus di simulator, belum dipastikan di Disc. Cadangkan isi kartu TF dulu, dan mulai mendengarkan dengan volume rendah. Aplikasi pihak ketiga di Disc berjalan dengan akses penuh ke sistem, jadi pasang hanya dari sumber yang kamu percaya.
 
 ## Siapkan
 - Snowsky Disc dengan firmware terbaru. Pastikan ada menu **Settings → App management**. Kalau belum ada, [perbarui firmware](https://www.fiio.com/newsinfo/1111807.html) dulu. Aplikasi sejenis, Disc Albums, meminta V2.73 ke atas.
@@ -66,6 +66,8 @@ Kalau belum ada jaringan yang tersimpan, tombol **Sambungkan Wi-Fi** di halaman 
 ![Tidak ada Wi-Fi, pilih Wi-Fi, dan ketik sandi](gambar/wifi.png)
 
 Lirik dicari di LRCLIB dan disimpan di kartu, jadi lagu yang sama tidak perlu Wi-Fi lagi. Kalau yang ada baru kata-katanya, tertulis **Tanpa waktu, geser sendiri**, dan liriknya digeser dengan jari.
+
+**Mau membawa lirik untuk di jalan?** Buka album atau playlist, ketuk `•••` di atas daftar lagunya, lalu **Unduh lirik**. Untuk semua lagu: **Pengaturan → Lirik & internet → Unduh lirik semua lagu**. Musik tetap bisa diputar, dan halamannya boleh ditinggal. Untuk koleksi besar, sambungkan pengisi daya.
 
 **Banyak lirik yang tidak ditemukan?** Nyalakan **Pengaturan → Lirik & internet → Sumber cadangan**. Lagu yang lirik sinkronnya tidak didapat dari LRCLIB lalu dicari juga di Genius, YouTube Music, dan lainnya, lewat layanan bernama LRCMux. Waktunya bisa meleset, dan data lagunya terkirim ke LRCMux; baca dulu [penjelasannya](privasi.md#sumber-cadangan).
 
@@ -142,6 +144,8 @@ Pertanyaan volume dan pengingat bisa dimatikan di **Pengaturan → Jaga telinga*
 | Huruf lirik lebih besar | `•••` → **Ukuran lirik** di layar lirik, atau **Pengaturan → Layar** |
 | Melihat jam di layar kunci | Pakai Wi-Fi sekali setelah Disc dinyalakan: buka lirik lagu yang belum punya lirik di kartu, atau ketuk **Cek pembaruan**. Jam Disc sendiri bisa kembali ke tahun 2020 begitu dinyalakan, jadi Rimakata membaca jam dari jawaban server |
 | Mencari lagu yang baru disalin, atau yang sering didengar | **Playlist → Baru ditambahkan** dan **Playlist → Sering diputar**. Keduanya terisi sendiri |
+| Mengatur antrean | Di layar putar, buka antrean, lalu ketuk ikon dua panah di bawahnya. Tarik gagang di kanan, atau ketuk ikon minus untuk mengeluarkan lagu |
+| Mengatur urutan playlist | Buka playlist buatanmu, ketuk `•••` di atas daftar, lalu **Atur urutan** |
 | Mencari lagu menurut folder di kartu | **Lagu**, lalu ikon folder di samping tombol putar. Tombol putar di sana memutar semua isinya, juga folder di dalamnya |
 | Meneruskan konser atau podcast | Pilih lagi lagunya. Yang lebih dari 20 menit berlanjut dari tempat terakhir, dan di layar putar ada tombol mundur dan maju 15 detik. Untuk memulainya dari awal, geser garis waktunya ke ujung kiri |
 | Suara di headphone terasa terlalu terpisah kiri dan kanan | **Pengaturan → Crossfeed**, lalu coba **Ringan** dulu. Untuk speaker, biarkan mati |
@@ -159,6 +163,7 @@ Pertanyaan volume dan pengingat bisa dimatikan di **Pengaturan → Jaga telinga*
 | Geser ke bawah di layar putar | Kembali ke daftar |
 | Geser kanan di daftar | Kembali |
 | Geser kiri di daftar | Buka layar putar |
+| Ketuk `•••` di atas daftar lagu | Untuk seluruh isinya: unduh lirik. Di playlist buatanmu ada juga atur urutan dan hapus playlist |
 | Ketuk `•••`, atau tahan sebuah lagu | Menu lagu: suka, tambah ke playlist, buka album atau artis, info lagu, bagikan. Dari daftar ada juga putar setelah ini; dari layar putar atau lirik ada timer tidur, volume, equalizer, dan pilih file lirik |
 | Ketuk kaca pembesar di beranda | Cari lagu dari judul, artis, atau album. Cukup sebagian kata, spasi boleh dilewat. Tahan tombol hapus untuk mengosongkan |
 | Ketuk papan volume yang muncul, atau `•••` → Volume di layar putar atau lirik | Buka halaman volume: geser untuk mengubahnya, atau ketuk − dan + untuk satu angka. Tahan − atau + supaya terus berjalan |
@@ -206,6 +211,7 @@ Lirik, playlist, dan pengaturanmu tetap ada. Setelah pembaruan, koleksi bisa dib
 | Ikon di layar utama terpotong atau masih yang lama | Perbarui ke versi terbaru, lalu ketuk lagi `app.json` dan setujui. |
 | "Wi-Fi gagal tersambung" | Dekati router, lalu ketuk **Coba lagi**. Kalau sandinya salah, ketuk **Pilih Wi-Fi** dan ketik lagi. Jaringan khusus WPA3 dan Wi-Fi kantor yang meminta nama pengguna belum didukung. |
 | "Lirik tidak ditemukan" | Periksa judul, artis, dan album di tag lagu, lalu ketuk **Cari lagi**. Tanpa itu, Rimakata baru mencari lagi setelah 14 hari, atau setelah lagunya diputar 10 kali bila jam Disc kembali ke tahun 2020. Kalau memang belum ada di LRCLIB, nyalakan **Pengaturan → Lirik & internet → Sumber cadangan**, atau pakai file `.lrc`. |
+| "Kartu TF tidak bisa ditulis" saat mengunduh lirik | Kartunya penuh, terkunci, atau perlu diperiksa di komputer. Lirik yang sudah diunduh tetap ada; setelah kartunya beres, ketuk **Coba lagi**. |
 | Lirik tidak bergerak dan tertulis "Tanpa waktu, geser sendiri" | Yang ditemukan baru kata-katanya, tanpa catatan waktu. Geser dengan jari, atau ketuk ikon putar ulang di kiri bawah untuk mencari yang sinkron. |
 | Tertulis "Instrumental" padahal lagunya berlirik | Catatan di LRCLIB keliru. Ketuk **Buka file .lrc** untuk memakai lirik sendiri. |
 | Lirik terlalu cepat atau lambat | Ketuk ikon pengatur di kiri bawah layar lirik, lalu − atau +. |

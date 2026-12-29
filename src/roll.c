@@ -25,6 +25,15 @@ static roll_spec spec;
 static lv_obj_t *box_, *thumb, *letter;
 static bool on_letters, moved; /* moved: other rows came into sight, so other pictures are wanted */
 
+static struct {
+    int from, at;    /* the row that is taken along, and the place where it is now; from is -1: none */
+    lv_obj_t *obj;
+    uint64_t scrolled;
+} held = {.from = -1};
+
+#define HOLD_X 270 /* from here to the rim lie the signs a row is taken by */
+#define NEAR 100   /* so near to the top or the bottom the list moves along */
+
 static int row_top(int i)
 {
     return spec.head + i * ROW_HEIGHT;
@@ -54,7 +63,10 @@ static void fill(int slot, int i)
 {
     static roll_row r;
     memset(&r, 0, sizeof(r));
-    spec.describe(i, &r);
+    /* The others make room for the one that is taken along. */
+    int of = held.from < 0 ? i : i == held.at ? held.from : i >= held.from && i < held.at ? i + 1 : i <= held.from && i > held.at ? i - 1 : i;
+    if (held.from < 0 || i != held.at)
+        spec.describe(of, &r);
     lv_obj_t *o = rows[slot].obj;
     rows[slot].shows = i;
     rows[slot].id = r.art;
@@ -135,8 +147,86 @@ static void row_event(lv_event_t *e)
         spec.more(i);
     else if (code == LV_EVENT_SHORT_CLICKED && spec.more && rows[slot].inset <= 56 && p.x > 310 - rows[slot].inset)
         spec.more(i);
+    else if (code == LV_EVENT_SHORT_CLICKED && spec.take && p.x < rows[slot].inset + 62)
+        spec.take(i);
     else if (code == LV_EVENT_SHORT_CLICKED && spec.tap)
         spec.tap(i);
+}
+
+/* ---- a row that is taken along ---- */
+
+static void put_down(void)
+{
+    if (held.obj)
+        lv_obj_del(held.obj);
+    held.obj = NULL;
+    held.from = -1;
+}
+
+static void take_up(int y)
+{
+    int i = (y + lv_obj_get_scroll_y(box_) - spec.head) / ROW_HEIGHT, slot = i % ROWS;
+    if (y + lv_obj_get_scroll_y(box_) < spec.head || i >= spec.count || rows[slot].shows != i || rows[slot].inset > 56)
+        return;
+    static roll_row r;
+    memset(&r, 0, sizeof(r));
+    spec.describe(i, &r);
+    held.from = held.at = i;
+    held.scrolled = now_ms();
+    held.obj = filled(lv_obj_get_parent(box_), 28, y - ROW_HEIGHT / 2, 304, ROW_HEIGHT, 14, SURFACE);
+    lv_obj_clear_flag(held.obj, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *title = words(held.obj, 68, r.sub[0] ? 8 : 18, 180, 1, F18B, colors.ink, r.title), *sub = words(held.obj, 68, 33, 180, 1, F16, colors.dim, r.sub);
+    lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_LEFT, 0);
+    lv_obj_set_style_text_align(sub, LV_TEXT_ALIGN_LEFT, 0);
+    lv_obj_align(icon(held.obj, r.right, I26, colors.accent), LV_ALIGN_RIGHT_MID, -12, 0);
+    roll_update();
+}
+
+static void take_along(int y)
+{
+    uint64_t now = now_ms();
+    int scroll = lv_obj_get_scroll_y(box_), most = row_top(spec.count) + FOOT - 360, fast = y < NEAR ? y - NEAR : y > 360 - NEAR ? y - (360 - NEAR) : 0;
+    int by = (int)((int64_t)fast * 7 * (int64_t)(now - held.scrolled) / 1000);
+    if (by || !fast) {
+        held.scrolled = now;
+        int to = scroll + by;
+        to = to > most ? most : to;
+        to = to < 0 ? 0 : to;
+        if (to != scroll)
+            lv_obj_scroll_to_y(box_, (lv_coord_t)to, LV_ANIM_OFF);
+        scroll = to;
+    }
+    int top = y - ROW_HEIGHT / 2;
+    lv_obj_set_y(held.obj, (lv_coord_t)(top < 30 ? 30 : top > 268 ? 268 : top));
+    int at = (y + scroll - spec.head) / ROW_HEIGHT;
+    at = at < 0 ? 0 : at >= spec.count ? spec.count - 1 : at;
+    if (at != held.at) {
+        held.at = at;
+        roll_update();
+    }
+}
+
+static void hold_event(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    lv_point_t p;
+    if (!lv_indev_get_act())
+        return;
+    lv_indev_get_point(lv_indev_get_act(), &p);
+    if (code == LV_EVENT_PRESSED) {
+        on_letters = true;
+        take_up(p.y);
+    } else if (held.from < 0)
+        return;
+    else if (code == LV_EVENT_PRESSING)
+        take_along(p.y);
+    else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+        int from = held.from, to = held.at;
+        put_down();
+        if (code == LV_EVENT_RELEASED && from != to)
+            spec.move(from, to);
+        roll_update();
+    }
 }
 
 static void hide_letter(void)
@@ -178,6 +268,8 @@ lv_obj_t *roll_create(lv_obj_t *page, const roll_spec *what, int scroll)
 {
     spec = *what;
     on_letters = false;
+    held.from = -1;
+    held.obj = NULL;
     thumb = letter = NULL;
     box_ = box(page, 0, 0, 360, 360);
     lv_obj_add_flag(box_, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
@@ -212,6 +304,11 @@ lv_obj_t *roll_create(lv_obj_t *page, const roll_spec *what, int scroll)
         lv_obj_add_flag(edge, LV_OBJ_FLAG_PRESS_LOCK);
         lv_obj_add_event_cb(edge, edge_event, LV_EVENT_ALL, NULL);
     }
+    if (spec.move) {
+        lv_obj_t *side = box(page, HOLD_X, 60, 360 - HOLD_X, 250);
+        lv_obj_add_flag(side, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_PRESS_LOCK);
+        lv_obj_add_event_cb(side, hold_event, LV_EVENT_ALL, NULL);
+    }
     lv_obj_update_layout(box_);
     lv_obj_scroll_to_y(box_, (lv_coord_t)scroll, LV_ANIM_OFF);
     settle();
@@ -224,6 +321,8 @@ void roll_close(void)
 {
     box_ = thumb = letter = NULL;
     on_letters = false;
+    held.from = -1; /* it goes with the page */
+    held.obj = NULL;
 }
 
 bool roll_open(void)

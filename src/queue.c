@@ -1,16 +1,17 @@
 #include "queue.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct {
-    int track, home; /* home: its place without shuffle */
-    bool added;      /* by itself, after the songs that were chosen */
-} item;
+#include "util.h"
+
+typedef queue_item item;
 
 static item *items;
 static int count, at;
-static bool shuffled;
+static bool shuffled, arranged;
+static unsigned int changes;
 static repeat_mode repeat;
 static queue_order order;
 
@@ -25,6 +26,8 @@ void queue_clear(void)
     items = NULL;
     count = at = 0;
     order.count = 0;
+    arranged = false;
+    ++changes;
 }
 
 /* The current song stays first, the rest follows in any order: the same one for the same number. */
@@ -61,6 +64,8 @@ bool queue_set(const int *tracks, int n, int start)
     count = n;
     at = start < 0 || start >= n ? 0 : start;
     order.count = 0;
+    arranged = false;
+    ++changes;
     if (shuffled)
         mix((unsigned int)rand());
     return true;
@@ -142,6 +147,7 @@ bool queue_append(int track)
     for (int i = 0; i < count; ++i) /* there are gaps when songs left the card */
         home = items[i].home >= home ? items[i].home + 1 : home;
     items[count++] = (item){track, home, true};
+    ++changes;
     return true;
 }
 
@@ -153,22 +159,157 @@ void queue_drop_added(void)
     for (int i = at + 1; i < count; ++i)
         if (!items[i].added)
             items[kept++] = items[i];
+    changes += kept != count;
     count = count ? kept : 0;
 }
 
-bool queue_insert(int track)
+/* ---- by hand ---- */
+
+/* Without shuffle the order on the page is the only one there is. */
+static void touched(void)
+{
+    for (int i = 0; !shuffled && i < count; ++i)
+        items[i].home = i;
+    arranged = true;
+    ++changes;
+}
+
+bool queue_move(int from, int to)
+{
+    if (from < 0 || from >= count || to < 0 || to >= count || from == to)
+        return false;
+    item it = items[from];
+    if (from < to)
+        memmove(items + from, items + from + 1, sizeof(*items) * (size_t)(to - from));
+    else
+        memmove(items + to + 1, items + to, sizeof(*items) * (size_t)(from - to));
+    it.added = false;
+    items[to] = it;
+    at = at == from ? to : at + (from > at && to <= at) - (from < at && to >= at);
+    touched();
+    return true;
+}
+
+bool queue_remove(int place, item *gone)
+{
+    if (place < 0 || place >= count || place == at)
+        return false;
+    *gone = items[place];
+    memmove(items + place, items + place + 1, sizeof(*items) * (size_t)(--count - place));
+    at -= place < at;
+    touched();
+    return true;
+}
+
+static bool put(int place, item it)
 {
     item *more = realloc(items, sizeof(*items) * (size_t)(count + 1));
     if (!more)
         return false;
     items = more;
-    int home = count ? items[at].home + 1 : 0, place = count ? at + 1 : 0;
-    for (int i = 0; i < count; ++i)
-        items[i].home += items[i].home >= home;
+    for (int i = 0; i < count; ++i) /* no two of them have the same home */
+        items[i].home += items[i].home >= it.home;
     memmove(items + place + 1, items + place, sizeof(*items) * (size_t)(count - place));
-    items[place] = (item){track, home, false};
+    items[place] = it;
+    at += count && place <= at;
     ++count;
+    touched();
     return true;
+}
+
+bool queue_put_back(int place, item it)
+{
+    return place >= 0 && place <= count && put(place, it);
+}
+
+bool queue_insert(int track)
+{
+    return put(count ? at + 1 : 0, (item){track, count ? items[at].home + 1 : 0, false});
+}
+
+bool queue_arranged(void) { return arranged; }
+unsigned int queue_changes(void) { return changes; }
+queue_item queue_get(int place) { return place >= 0 && place < count ? items[place] : (item){-1, 0, false}; }
+
+bool queue_restore(const item *list, int n, int home)
+{
+    int now = -1;
+    for (int i = 0; i < n; ++i)
+        if (list[i].home == home)
+            now = i;
+    item *fresh = now >= 0 ? malloc(sizeof(*fresh) * (size_t)n) : NULL;
+    if (!fresh)
+        return false;
+    memcpy(fresh, list, sizeof(*fresh) * (size_t)n);
+    free(items);
+    items = fresh;
+    count = n;
+    at = now;
+    order.count = 0;
+    arranged = true;
+    ++changes;
+    return true;
+}
+
+/* ---- in a file ---- */
+
+bool queue_write(const char *path, const library *lib)
+{
+    char *data = NULL;
+    size_t length = 0;
+    FILE *f = open_memstream(&data, &length);
+    if (!f)
+        return false;
+    for (int i = 0; i < count; ++i)
+        if (items[i].track >= 0 && items[i].track < lib->track_count)
+            fprintf(f, "%016llx %d %d\n", (unsigned long long)hash_text(lib->tracks[items[i].track].path), items[i].home, items[i].added);
+    bool ok = fclose(f) == 0 && write_file(path, data, length);
+    free(data);
+    return ok;
+}
+
+typedef struct {
+    uint64_t name;
+    int track;
+} known;
+
+static int compare_known(const void *a, const void *b)
+{
+    uint64_t x = ((const known *)a)->name, y = ((const known *)b)->name;
+    return (x > y) - (x < y);
+}
+
+bool queue_read(const char *path, const library *lib, int home)
+{
+    int n = lib ? lib->track_count : 0, found = 0, room = 0;
+    char *data = n ? read_file(path, 4 << 20, NULL) : NULL, *next = NULL;
+    known *all = data ? malloc(sizeof(*all) * (size_t)n) : NULL;
+    item *list = NULL;
+    for (int i = 0; all && i < n; ++i)
+        all[i] = (known){hash_text(lib->tracks[i].path), i};
+    if (all)
+        qsort(all, (size_t)n, sizeof(*all), compare_known);
+    for (char *row = all ? strtok_r(data, "\n", &next) : NULL; row; row = strtok_r(NULL, "\n", &next)) {
+        unsigned long long name;
+        int place, by_itself;
+        if (sscanf(row, "%llx %d %d", &name, &place, &by_itself) != 3 || place < 0 || place > 1000000)
+            continue;
+        const known *k = bsearch(&(known){.name = name}, all, (size_t)n, sizeof(*all), compare_known);
+        if (!k)
+            continue;
+        if (found == room) {
+            item *more = realloc(list, sizeof(*list) * (size_t)(room += 256));
+            if (!more)
+                break;
+            list = more;
+        }
+        list[found++] = (item){k->track, place, by_itself != 0};
+    }
+    bool ok = found && queue_restore(list, found, home);
+    free(list);
+    free(all);
+    free(data);
+    return ok;
 }
 
 void queue_set_shuffle(bool on)
@@ -177,6 +318,7 @@ void queue_set_shuffle(bool on)
         return;
     shuffled = on;
     order.count = 0;
+    ++changes;
     if (on) {
         mix((unsigned int)rand());
         return;
@@ -203,6 +345,7 @@ int queue_renumber(const int *fresh, int n)
         items[kept++].track = t;
     }
     count = kept;
+    ++changes;
     at = next < kept ? next : 0;
     if (!kept)
         queue_clear();

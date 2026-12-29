@@ -7,6 +7,8 @@ LISTS = {
     "layar": ("67-baterai", "68-baterai-player", "05-lirik"),
     "daftar": ("02-album", "03-isi-album", "18-isi-playlist"),
     "playlist": ("93-daftar", "93-baru", "93-sering"),
+    "urutan": ("J1-dibawa", "J2-urungkan", "J5-menu-playlist"),
+    "unduh": ("K0-mulai", "K1-berjalan", "K2-selesai"),
     "folder": ("H0-folder", "H1-isi-folder", "G1-dilanjutkan"),
     "suara": ("H7-crossfeed", "H2-dsd", "H3-dsd-info"),
     "huruf": ("98-lirik-0-1", "98-lirik-1-1", "98-lirik-2-1"),

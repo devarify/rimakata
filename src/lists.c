@@ -361,6 +361,50 @@ bool lists_remove(int i, const library *lib, int place)
     return ok;
 }
 
+bool lists_move(int i, const library *lib, int from, int to)
+{
+    if (!lists_ours(i) || from == to)
+        return false;
+    rows r = load(lists[i].path);
+    int count, *row = NULL, *found = match(&r, lib, &count, &row);
+    bool ok = found && row && from >= 0 && from < count && to >= 0 && to < count;
+    if (ok) {
+        int a = row[from], b = row[to];
+        char *song = r.rows[a];
+        if (a < b)
+            memmove(r.rows + a, r.rows + a + 1, sizeof(char *) * (size_t)(b - a));
+        else
+            memmove(r.rows + b + 1, r.rows + b, sizeof(char *) * (size_t)(a - b));
+        r.rows[b] = song;
+        ok = save(lists[i].path, &r);
+    }
+    free(found);
+    free(row);
+    rows_free(&r);
+    return ok;
+}
+
+bool lists_put(int i, const library *lib, int place, const char *song)
+{
+    if (!lists_ours(i))
+        return false;
+    rows r = load(lists[i].path);
+    int count, *row = NULL, *found = match(&r, lib, &count, &row);
+    bool ok = found && row && place >= 0 && place <= count;
+    int to = ok && place < count ? row[place] : r.count;
+    if (ok && (ok = rows_add(&r, song))) {
+        char *last = r.rows[r.count - 1];
+        memmove(r.rows + to + 1, r.rows + to, sizeof(char *) * (size_t)(r.count - 1 - to));
+        r.rows[to] = last;
+        ok = save(lists[i].path, &r);
+        lists[i].size += ok;
+    }
+    free(found);
+    free(row);
+    rows_free(&r);
+    return ok;
+}
+
 bool lists_delete(int i)
 {
     if (!lists_ours(i) || unlink(lists[i].path))

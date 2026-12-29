@@ -69,4 +69,9 @@
 #define IC_FORWARD_15 "\xEE\x81\x96"
 #define IC_FOLDER "\xEE\x8B\x87"
 #define IC_COMPARE_ARROWS "\xEE\xA4\x95"
+#define IC_DRAG_HANDLE "\xEE\x89\x9D"
+#define IC_UNDO "\xEE\x85\xA6"
+#define IC_SWAP_VERT "\xEE\xA3\x95"
+#define IC_FILE_DOWNLOAD "\xEE\x8B\x84"
+#define IC_REMOVE_CIRCLE_OUTLINE "\xEE\x85\x9D"
 #endif

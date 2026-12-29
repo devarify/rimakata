@@ -1,4 +1,5 @@
 /* Lyrics search against a local HTTPS server, with pretend Wi-Fi tools. argv: folder, port, ca.pem */
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -107,6 +108,63 @@ static void answers(void)
     CHECK(http_wifi_key("password", (const unsigned char *)"IEEE", 4, key) && !strcmp(key, "f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e"));
 }
 
+/* ---- the words of many songs at once ---- */
+
+static int many_from, odd = -1; /* odd: a song that lies where nothing can be put beside it, and so does the next one */
+static http_server many_server, many_spare;
+static void many(int i, lyrics_song *s) { char title[30]; snprintf(title, sizeof(title), "Massal %d", many_from + i); *s = make(title, "Band", "Album", 210000); if (i == odd) snprintf(s->path, sizeof(s->path), "%s/%0250d.flac", at("musik"), 7); if (odd >= 0 && i == odd + 1) snprintf(s->path, sizeof(s->path), "%s", at("musik/hilang/x.flac")); }
+static void many_last_twice(int i, lyrics_song *s) { if (i == 10) *s = make("Ada", "X", "Y", 200000); else many(i == 11 ? 0 : i, s); }
+static fetch_status wait_over(int ms)
+{
+    fetch_status s = lyrics_fetched();
+    for (uint64_t end = now_ms() + (uint64_t)ms; now_ms() < end && (s = lyrics_fetched()).busy; usleep(5000)) {}
+    return s;
+}
+static atomic_int heard; /* what was last told about */
+static void hears(void) { heard = (int)lyrics_fetched().state; }
+static fetch_status fetch(int from, int count) { many_from = from; CHECK(lyrics_fetch(count, many)); fetch_status s = wait_over(30000); usleep(60000); CHECK(heard == (int)s.state, "terdengar %d, sebenarnya %d", heard, (int)s.state); return s; }
+static bool radio_off(void) { for (int i = 0; i < 400 && flag("radio"); ++i) usleep(5000); return !flag("radio"); }
+#define TOLD(s) "keadaan %d, jumlah %d, ada %d, dicari %d dari %d, dapat %d, kosong %d", (int)(s).state, (s).count, (s).had, (s).done, (s).wanted, (s).found, (s).missing
+static void test_many(void)
+{
+    int n; lrc *l = NULL; lyrics_song played = make("Baru", "Band", "Album", 210000); fetch_status s = lyrics_fetched(); CHECK(s.state == FETCH_OFF && !s.busy && !lyrics_fetch(0, many));
+    /* What is there is left alone, what isn't is looked for once, over one connection, and then the radio is off. */
+    CHECK(radio_off()); unlink(at("ups")); many_from = 0; CHECK(lyrics_fetch(12, many_last_twice)); s = lyrics_fetched(); CHECK(s.busy && s.count == 12); s = wait_over(30000);
+    CHECK(s.state == FETCH_OVER && s.count == 12 && s.had == 2 && s.found == 8 && s.missing == 2 && s.done == s.wanted, TOLD(s)); CHECK(flag("musik/Massal 0.lrc") && flag("musik/Massal 8.lrc") && !flag("musik/Massal 4.lrc") && !flag("musik/Massal 6.lrc") && flag(note_of("Massal 6", "txt")));
+    char *ups = read_file(at("ups"), 100, NULL); CHECK(ups && strlen(ups) == 1 && radio_off(), "%s", ups ? ups : "-"); free(ups);
+    /* Once more: there is nothing to do, so the radio doesn't even go on. */
+    int before = rows("utama.txt"); unlink(at("ups")); s = fetch(0, 10); CHECK(s.state == FETCH_OVER && s.had == 8 && s.missing == 2 && !s.found && !s.wanted && rows("utama.txt") == before && !flag("ups"), TOLD(s));
+    /* The song that plays goes first, and what was begun is still finished. The page of the networks being closed ends nothing either. */
+    put("pelan.txt", "0.25"); many_from = 20; CHECK(lyrics_fetch(10, many)); for (int i = 0; i < 2000 && lyrics_fetched().found < 2; ++i) usleep(5000); unlink(at("musik/Baru.lrc"));
+    uint64_t t0 = now_ms(); lyrics_request(&played, 1, true, true); CHECK(wait_done(&l, 9000) == LYR_READY && l && now_ms() - t0 < 1500 && lyrics_fetched().busy, "%d ms", (int)(now_ms() - t0)); lrc_free(l), l = NULL; lyrics_rest();
+    s = wait_over(30000); CHECK(s.state == FETCH_OVER && s.found == 8 && s.missing == 2, TOLD(s)); CHECK(radio_off());
+    /* Somebody who skips from song to song keeps it waiting, no more. */
+    many_from = 40; CHECK(lyrics_fetch(5, many)); for (int i = 0; i < 25; ++i) { lyrics_request(&played, 1, false, false); usleep(100000); } s = wait_over(30000); CHECK(s.state == FETCH_OVER && s.found == 4 && s.missing == 1, TOLD(s)); unlink(at("pelan.txt"));
+    /* Called off: what came stays, and nothing more is asked for. */
+    put("pelan.txt", "0.2"); many_from = 60; CHECK(lyrics_fetch(30, many)); for (int i = 0; i < 2000 && lyrics_fetched().found < 3; ++i) usleep(5000); lyrics_fetch_stop(); s = lyrics_fetched(); CHECK(s.state == FETCH_OFF && !s.busy); CHECK(radio_off()); before = rows("utama.txt"); usleep(600000); CHECK(rows("utama.txt") == before && flag("musik/Massal 60.lrc") && !flag("musik/Massal 88.lrc")); unlink(at("pelan.txt")); CHECK(!lyrics_fetch_again());
+    /* No connection: it says so, and goes on from there when asked to. */
+    put("salah", "1"); s = fetch(100, 6); CHECK(s.state == FETCH_WIFI_FAILED && !s.found && !s.busy, TOLD(s)); CHECK(radio_off()); unlink(at("salah")); CHECK(lyrics_fetch_again() && lyrics_fetched().busy); s = wait_over(30000); CHECK(s.state == FETCH_OVER && s.found == 5 && s.missing == 1, TOLD(s));
+    /* A server in trouble isn't asked for all the others too, and nothing is written down as missing. */
+    put("mogok.txt", "1"); before = rows("utama.txt"); s = fetch(120, 40); CHECK(s.state == FETCH_SERVER && !s.missing && rows("utama.txt") - before <= 6, TOLD(s)); CHECK(radio_off()); unlink(at("mogok.txt")); CHECK(ask1(make("Massal 120", "Band", "Album", 210000), false, false, &n) == LYR_WAITING); CHECK(lyrics_fetch_again()); s = wait_over(60000); CHECK(s.state == FETCH_OVER && s.found == 32 && s.missing == 8, TOLD(s));
+    /* A card that takes nothing: it stops, and doesn't fill the Disc's own memory instead. */
+    CHECK(chmod(at("musik"), 0555) == 0); s = fetch(315, 4); CHECK(s.state == FETCH_CARD && !s.found, TOLD(s)); CHECK(chmod(at("musik"), 0755) == 0 && !flag(note_of("Massal 315", "lrc"))); CHECK(lyrics_fetch_again()); s = wait_over(30000); CHECK(s.state == FETCH_OVER && s.found == 4, TOLD(s));
+    /* A server that asks to be left alone for a moment is, and then it goes on by itself. When it is for long, somebody is told. */
+    put("sibuk.txt", "2"); t0 = now_ms(); s = fetch(200, 4); CHECK(s.state == FETCH_OVER && s.found == 4 && now_ms() - t0 > 1900, TOLD(s)); put("sibuk.txt", "900"); t0 = now_ms(); s = fetch(210, 4); CHECK(s.state == FETCH_SERVER && now_ms() - t0 < 6000, TOLD(s));
+}
+
+static void test_many_trouble(void)
+{
+    int before; char *ups; uint64_t t0; fetch_status s;
+    /* One song that never gets an answer doesn't stand in the way of the others, and is asked for once more at the end. */
+    put("macet.txt", "Massal 502"); before = rows("utama.txt"); s = fetch(500, 12); CHECK(s.state == FETCH_SERVER && s.found + s.missing == 11 && flag("musik/Massal 511.lrc"), TOLD(s)); CHECK(radio_off()); before = rows("utama.txt"); CHECK(lyrics_fetch_again()); s = wait_over(30000); CHECK(s.state == FETCH_SERVER && s.found + s.missing == 11 && rows("utama.txt") - before <= 3, TOLD(s)); unlink(at("macet.txt")); CHECK(lyrics_fetch_again()); s = wait_over(30000); CHECK(s.state == FETCH_OVER && s.found + s.missing == 12, TOLD(s));
+    /* No answers may mean a connection that is only there by name: once it is made anew. */
+    CHECK(radio_off()); unlink(at("ups")); put("mogok.txt", "1"); s = fetch(520, 9); CHECK(s.state == FETCH_SERVER); ups = read_file(at("ups"), 100, NULL); CHECK(ups && strlen(ups) == 2, "%s", ups ? ups : "-"); free(ups); unlink(at("mogok.txt"));
+    /* With the second source: the first one that asks for a moment gets it, and one that asks for long doesn't end what the other can do. */
+    lyrics_use_spare(true); put("lengkap.txt", "1"); put("sibuk.txt", "2"); t0 = now_ms(); s = fetch(540, 8); CHECK(s.state == FETCH_OVER && s.found == 8 && now_ms() - t0 > 1900, TOLD(s)); put("sibuk.txt", "900"); s = fetch(560, 8); CHECK(s.state == FETCH_OVER && s.found == 8, TOLD(s)); unlink(at("lengkap.txt")); before = rows("cadangan.txt"); s = fetch(580, 20); CHECK(s.state == FETCH_SERVER && !s.found && rows("cadangan.txt") - before <= 6, TOLD(s)); lyrics_use_spare(false); lyrics_stop(); lyrics_start(hears, &many_server, &many_spare);
+    /* A name that is too long for a second one beside it, and a folder that is gone: that isn't the card's fault, and the others get theirs. */
+    s = fetch(600, 7); CHECK(s.state == FETCH_OVER, TOLD(s)); odd = 2; many_from = 620; CHECK(lyrics_fetch(8, many)); s = wait_over(30000); CHECK(s.state == FETCH_OVER && s.done == 8 && flag("musik/Massal 625.lrc") && flag("musik/Massal 620.lrc"), TOLD(s)); odd = -1;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 4) return 2;
@@ -116,6 +174,11 @@ int main(int argc, char **argv)
     if (!true || !ca) return 2;
     store_init(at("data")); mkdir(at("app"), 0755); static char trace_data[600], trace_app[600]; snprintf(trace_data, 600, "%s", at("data")); snprintf(trace_app, 600, "%s", at("app")); CHECK(!guard_start(trace_data, trace_app));
     wifi_init("src/wifi.sh", at("disc.conf"));
+    if (argc > 4) { /* only the words of many songs */
+        wifi_init(at("wifi.sh"), ""); CHECK(wifi_save("52756d6168", "rahasia123")); many_server = server; many_spare = spare; lyrics_start(hears, &server, &spare); put("musik/Ada.lrc", "[00:01.00]samping\n[00:02.00]b"); if (!strcmp(argv[4], "banyak2")) { test_many_trouble(); lyrics_stop(); guard_stop(); free(ca); return CHECK_DONE("lirik banyak lagu, yang gagal"); } test_many();
+        many_from = 400; CHECK(lyrics_fetch(50, many)); usleep(300000); uint64_t t0 = now_ms(); lyrics_stop(); CHECK(now_ms() - t0 < 2000 && !flag("radio")); lyrics_start(NULL, &server, &spare); CHECK(lyrics_fetched().state == FETCH_OFF && !lyrics_fetch_again()); lyrics_stop();
+        guard_stop(); char *trace = read_file(at("app/jejak.txt"), 1 << 18, NULL); CHECK(trace && strstr(trace, "lyrics: all done, ") && !strstr(trace, "Massal") && !strstr(trace, "Band")); free(trace); free(ca); return CHECK_DONE("lirik banyak lagu");
+    }
     names();
     lyrics_start(NULL, &server, &spare);
     answers();

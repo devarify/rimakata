@@ -95,11 +95,16 @@ static bool write_new(const char *path, const void *data, size_t length)
 bool write_file(const char *path, const void *data, size_t length)
 {
     char temp[1100];
-    if ((size_t)snprintf(temp, sizeof(temp), "%s.tmp", path) >= sizeof(temp))
+    if ((size_t)snprintf(temp, sizeof(temp), "%s.tmp", path) >= sizeof(temp)) {
+        errno = ENAMETOOLONG;
         return false;
+    }
     bool ok = write_new(temp, data, length) && rename(temp, path) == 0;
-    if (!ok)
+    if (!ok) {
+        int why = errno;
         unlink(temp);
+        errno = why;
+    }
     return ok;
 }
 
