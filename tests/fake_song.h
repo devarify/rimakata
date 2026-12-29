@@ -13,7 +13,7 @@ static long fake_number(const char *fields, const char *name, long other)
 }
 static bool fake_song(const char *path, const char *fields)
 {
-    static const char *const tags[] = {"title", "artist", "album", "album_artist", "disc", "track", "genre", "lyrics"};
+    static const char *const tags[] = {"title", "artist", "album", "album_artist", "disc", "track", "genre", "date", "lyrics"};
     uint8_t out[9000], *p = out;
     uint64_t rate = (uint64_t)fake_number(fields, "rate=", 48000), channels = (uint64_t)fake_number(fields, "channels=", 2);
     uint64_t frames = (uint64_t)fake_number(fields, "ms=", 0) * rate / 1000, v = rate << 44 | (channels - 1) << 41 | 15ULL << 36 | frames;

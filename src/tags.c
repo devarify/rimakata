@@ -82,6 +82,18 @@ static int number(const char *s)
     return n > 0 && n < 10000 ? n : 0;
 }
 
+/* "2011", "2011-03-04", "20110304" or "04/03/2011" */
+static int year_in(const char *s)
+{
+    for (size_t n; *s; s += n) {
+        n = strspn(s, "0123456789");
+        if (n >= 4 && (*s == '1' || *s == '2'))
+            return (s[0] - '0') * 1000 + (s[1] - '0') * 100 + (s[2] - '0') * 10 + s[3] - '0';
+        n += !n;
+    }
+    return 0;
+}
+
 /* audio: how many bytes of the file are sound. */
 static void describe(job *j, const char *codec, int bits, bool lossless, int64_t audio)
 {
@@ -93,7 +105,7 @@ static void describe(job *j, const char *codec, int bits, bool lossless, int64_t
         t->kbit = (int)((audio * 8 + t->duration_ms / 2) / t->duration_ms); /* bits per ms are kilobits per second */
 }
 
-enum { TITLE, ARTIST, ALBUM, ALBUM_ARTIST, GENRE, TRACK, DISC, LYRICS, FIELDS };
+enum { TITLE, ARTIST, ALBUM, ALBUM_ARTIST, GENRE, TRACK, DISC, YEAR, LYRICS, FIELDS };
 
 static const char *const genres[] = {
     "Blues", "Classic Rock", "Country", "Dance", "Disco", "Funk", "Grunge", "Hip-Hop", "Jazz", "Metal", "New Age", "Oldies", "Other", "Pop", "R&B", "Rap",
@@ -133,6 +145,8 @@ static void field(job *j, int which, const char *value)
         t->track = number(value);
     else if (which == DISC && !t->disc)
         t->disc = number(value);
+    else if (which == YEAR && !t->year)
+        t->year = year_in(value);
     else if (which == LYRICS && j->want_lyrics && value[0] && (!j->lyrics || (!strchr(j->lyrics, '[') && strchr(value, '[')))) {
         free(j->lyrics); /* lyrics with times beat plain ones */
         j->lyrics = text_dup(value);
@@ -253,7 +267,7 @@ static void vorbis_comments(job *j, uint8_t *p, size_t n)
 {
     static const struct { const char *name; int which; } names[] = {
         {"title", TITLE}, {"artist", ARTIST}, {"album", ALBUM}, {"albumartist", ALBUM_ARTIST}, {"album artist", ALBUM_ARTIST},
-        {"album_artist", ALBUM_ARTIST}, {"tracknumber", TRACK}, {"track", TRACK}, {"discnumber", DISC}, {"disc", DISC}, {"genre", GENRE},
+        {"album_artist", ALBUM_ARTIST}, {"tracknumber", TRACK}, {"track", TRACK}, {"discnumber", DISC}, {"disc", DISC}, {"genre", GENRE}, {"date", YEAR}, {"year", YEAR},
         {"lyrics", LYRICS}, {"syncedlyrics", LYRICS}, {"unsyncedlyrics", LYRICS}, {"unsynced lyrics", LYRICS}};
     if (n < 8 || le(p, 4) > n - 8)
         return;
@@ -421,7 +435,7 @@ static void id3_frame(job *j, const char *id, const uint8_t *p, size_t n, size_t
 {
     static const struct { char id[5], old[4]; int which; } names[] = {
         {"TIT2", "TT2", TITLE}, {"TPE1", "TP1", ARTIST}, {"TALB", "TAL", ALBUM}, {"TPE2", "TP2", ALBUM_ARTIST},
-        {"TRCK", "TRK", TRACK}, {"TPOS", "TPA", DISC}, {"TCON", "TCO", GENRE}};
+        {"TRCK", "TRK", TRACK}, {"TPOS", "TPA", DISC}, {"TCON", "TCO", GENRE}, {"TDRC", "TYE", YEAR}, {"TYER", "", YEAR}, {"TDRL", "", YEAR}};
     if (n < 2)
         return;
     size_t used;
@@ -536,6 +550,10 @@ static void id3_old(job *j)
             field(j, parts[i].which, s);
         free(s);
     }
+    char year[5] = "";
+    memcpy(year, t + 93, 4);
+    if (year[0])
+        field(j, YEAR, year);
     if (t[127] < ARRAY_LEN(genres) && !j->info->genre[0])
         field(j, GENRE, genres[t[127]]);
     if (!t[125] && t[126] && !j->info->track)
@@ -612,7 +630,7 @@ static void mpeg(job *j, int64_t from)
 static void mp4_item(job *j, const uint8_t *id, int64_t end)
 {
     static const struct { char id[5]; int which; } names[] = {
-        {"\251nam", TITLE}, {"\251ART", ARTIST}, {"\251alb", ALBUM}, {"aART", ALBUM_ARTIST}, {"\251gen", GENRE}, {"\251lyr", LYRICS}};
+        {"\251nam", TITLE}, {"\251ART", ARTIST}, {"\251alb", ALBUM}, {"aART", ALBUM_ARTIST}, {"\251gen", GENRE}, {"\251day", YEAR}, {"\251lyr", LYRICS}};
     uint8_t h[16];
     if (!get(j, h, 16) || memcmp(h + 4, "data", 4) || be(h, 4) < 16)
         return;
@@ -705,7 +723,7 @@ static void mp4(job *j, int64_t at, int64_t end, int depth, bool items)
 
 static void wav_info(job *j, int64_t at, int64_t end)
 {
-    static const struct { char id[5]; int which; } names[] = {{"INAM", TITLE}, {"IART", ARTIST}, {"IPRD", ALBUM}, {"ITRK", TRACK}, {"IPRT", TRACK}, {"IGNR", GENRE}};
+    static const struct { char id[5]; int which; } names[] = {{"INAM", TITLE}, {"IART", ARTIST}, {"IPRD", ALBUM}, {"ITRK", TRACK}, {"IPRT", TRACK}, {"IGNR", GENRE}, {"ICRD", YEAR}};
     uint8_t h[8];
     for (int i = 0; i < 100 && at + 8 <= end && go(j, at) && get(j, h, 8); ++i) {
         int64_t n = le(h + 4, 4);
@@ -766,7 +784,7 @@ static bool chunks(job *j, bool wav)
 static void apev2(job *j)
 {
     static const struct { const char *name; int which; } names[] = {
-        {"title", TITLE}, {"artist", ARTIST}, {"album", ALBUM}, {"album artist", ALBUM_ARTIST}, {"track", TRACK}, {"disc", DISC}, {"genre", GENRE}, {"lyrics", LYRICS}};
+        {"title", TITLE}, {"artist", ARTIST}, {"album", ALBUM}, {"album artist", ALBUM_ARTIST}, {"track", TRACK}, {"disc", DISC}, {"genre", GENRE}, {"year", YEAR}, {"lyrics", LYRICS}};
     uint8_t f[32];
     int64_t end = j->size;
     if (end >= 160 && go(j, end - 128) && get(j, f, 3) && !memcmp(f, "TAG", 3))

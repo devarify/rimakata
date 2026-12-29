@@ -77,4 +77,7 @@
 #define IC_HISTORY "\xEE\xA2\x89"
 #define IC_LIGHTBULB "\xEE\x83\xB0"
 #define IC_SD_CARD "\xEE\x98\xA3"
+#define IC_EDIT "\xEE\x8F\x89"
+#define IC_SORT "\xEE\x85\xA4"
+#define IC_DARK_MODE "\xEE\x94\x9C"
 #endif

@@ -12,7 +12,9 @@
 
 #define MAX_SONGS 20000
 #define MAX_FILE (4 << 20)
-#define LIKES "Disukai.m3u8"
+#define LIKED "Disukai"
+#define LIKES LIKED ".m3u8"
+#define NAME_MOST 60
 
 typedef struct {
     char **rows;
@@ -140,20 +142,29 @@ static int compare_order(const void *a, const void *b)
     return strcasecmp(order_of->tracks[*(const int *)a].path, order_of->tracks[*(const int *)b].path);
 }
 
+/* The songs of the collection by their paths. */
+static int *order_all(const library *lib)
+{
+    int n = lib ? lib->track_count : 0, *order = malloc(sizeof(int) * (size_t)(n + 1));
+    for (int i = 0; order && i < n; ++i)
+        order[i] = i;
+    order_of = lib;
+    if (order && n)
+        qsort(order, (size_t)n, sizeof(int), compare_order);
+    return order;
+}
+
+static int *ready; /* while all lists are looked at, once for all of them */
+
 /* The card doesn't care about capitals, so neither does this. place, when wanted: the row each song came from. */
 static int *match(const rows *r, const library *lib, int *count, int **place)
 {
     *count = 0;
     int n = lib ? lib->track_count : 0;
-    int *order = malloc(sizeof(int) * (size_t)(n + 1)), *out = malloc(sizeof(int) * (size_t)(r->count + 1));
+    int *order = ready ? ready : order_all(lib), *out = malloc(sizeof(int) * (size_t)(r->count + 1));
     if (place)
         *place = malloc(sizeof(int) * (size_t)(r->count + 1));
     if (order && out && (!place || *place)) {
-        for (int i = 0; i < n; ++i)
-            order[i] = i;
-        order_of = lib;
-        if (n)
-            qsort(order, (size_t)n, sizeof(int), compare_order);
         for (int i = 0; i < r->count; ++i) {
             int low = 0, high = n;
             while (low < high) {
@@ -170,7 +181,8 @@ static int *match(const rows *r, const library *lib, int *count, int **place)
             }
         }
     }
-    free(order);
+    if (order != ready)
+        free(order);
     return out;
 }
 
@@ -278,8 +290,11 @@ void lists_refresh(const library *lib)
         add_list(lib->lists[i], false, false);
     if (list_count)
         qsort(lists, (size_t)list_count, sizeof(*lists), compare_list);
+    ready = lib && list_count ? order_all(lib) : NULL;
     for (int i = 0; lib && i < list_count; ++i)
         free(lists_tracks(i, lib, &lists[i].size));
+    free(ready);
+    ready = NULL;
 }
 
 int lists_count(void) { return list_count; }
@@ -308,17 +323,22 @@ int *lists_tracks(int i, const library *lib, int *count)
     return out;
 }
 
-int lists_create(const char *wish)
+/* What a FAT card can't have in a file name becomes a space. Empty when nothing is left. */
+static const char *name_for_card(char stem[NAME_MOST + 1], const char *wish)
 {
-    char name[80], path[1024], stem[80];
-    int n = 0;
-    /* What a FAT card can't have in a file name becomes a space. */
-    for (; *wish && n < 60; ++wish)
-        stem[n++] = strchr("\\/:*?\"<>|", *wish) || (unsigned char)*wish < 32 ? ' ' : *wish;
+    size_t n = whole_letters(wish, NAME_MOST);
+    for (size_t i = 0; i < n; ++i)
+        stem[i] = strchr("\\/:*?\"<>|", wish[i]) || (unsigned char)wish[i] < 32 ? ' ' : wish[i];
     while (n && (stem[n - 1] == ' ' || stem[n - 1] == '.'))
         --n;
     stem[n] = '\0';
-    const char *start = stem + strspn(stem, " .");
+    return stem + strspn(stem, " .");
+}
+
+int lists_create(const char *wish)
+{
+    char name[80], path[1024], stem[NAME_MOST + 1];
+    const char *start = name_for_card(stem, wish);
     for (int k = *start ? 0 : 1; k < 1000; ++k) {
         if (!*start)
             snprintf(name, sizeof(name), "Playlist %d", k);
@@ -327,7 +347,7 @@ int lists_create(const char *wish)
         else
             snprintf(name, sizeof(name), "%s", start);
         snprintf(path, sizeof(path), "%s/%s.m3u8", folder, name);
-        if (lists_find(name) < 0 && !file_exists(path) && strcasecmp(name, "Disukai")) {
+        if (lists_find(name) < 0 && !file_exists(path) && strcasecmp(name, LIKED)) {
             rows none = {0};
             if (!save(path, &none))
                 return -1;
@@ -337,6 +357,56 @@ int lists_create(const char *wish)
         }
     }
     return -1;
+}
+
+/* A copy under another name, and only then the old one goes: whenever the power goes, the card has the whole list. */
+static bool copy_list(const char *from, const char *to)
+{
+    size_t length;
+    char *data = read_file(from, MAX_FILE, &length);
+    bool ok = data && write_on_card(to, data, length);
+    if (data && !ok)
+        unlink(to);
+    free(data);
+    return ok;
+}
+
+int lists_rename(int i, const char *wish)
+{
+    char stem[NAME_MOST + 1], path[1024], between[1024];
+    if (!lists_ours(i))
+        return LISTS_FAILED;
+    const char *name = name_for_card(stem, wish);
+    if (!*name || !strcmp(name, lists[i].name))
+        return i;
+    snprintf(path, sizeof(path), "%s/%s.m3u8", folder, name);
+    bool same = !strcasecmp(path, lists[i].path); /* for the card. A copy under that name would be this very file */
+    int other = lists_find(name);
+    if ((other >= 0 && other != i) || (!same && file_exists(path)) || !strcasecmp(name, LIKED))
+        return LISTS_TAKEN;
+    snprintf(between, sizeof(between), "%s/%s~.m3u8", folder, name);
+    if (same && file_exists(between))
+        return LISTS_TAKEN;
+    if (!copy_list(lists[i].path, same ? between : path))
+        return LISTS_FAILED;
+    bool ok = !unlink(lists[i].path);
+    if (!ok)
+        unlink(same ? between : path);
+    else if (same && (ok = copy_list(between, path)))
+        unlink(between);
+    if (!ok && file_exists(lists[i].path))
+        return LISTS_FAILED;
+    char called[NAME_MOST + 2], *now = text_dup(ok ? path : between), *title;
+    snprintf(called, sizeof(called), "%s%s", name, ok ? "" : "~"); /* what the card has now, whole */
+    if (now && (title = text_dup(called))) {
+        free(lists[i].path);
+        free(lists[i].name);
+        lists[i].path = now;
+        lists[i].name = title;
+    } else
+        free(now);
+    qsort(lists, (size_t)list_count, sizeof(*lists), compare_list);
+    return ok ? lists_find(name) : LISTS_FAILED;
 }
 
 bool lists_add(int i, const char *song)
@@ -462,6 +532,18 @@ bool likes_has(const char *song)
     return like_place(song) >= 0;
 }
 
+/* The card broke off while they were written: what it holds now is what counts, and that may be either. */
+static bool likes_as_kept(const char *file, const char *song)
+{
+    rows kept = load(file);
+    if (kept.count && !kept.cut) {
+        rows_free(&likes);
+        likes = kept;
+    } else
+        rows_free(&kept);
+    return likes_has(song);
+}
+
 bool likes_toggle(const char *song)
 {
     char path[1024];
@@ -480,7 +562,7 @@ bool likes_toggle(const char *song)
         if (save(path, &likes))
             return true;
         free(likes.rows[--likes.count]);
-        return false;
+        return likes_as_kept(path, song);
     }
     char *gone = likes.rows[k];
     memmove(likes.rows + k, likes.rows + k + 1, sizeof(char *) * (size_t)(--likes.count - k));
@@ -490,7 +572,7 @@ bool likes_toggle(const char *song)
     }
     memmove(likes.rows + k + 1, likes.rows + k, sizeof(char *) * (size_t)(likes.count++ - k));
     likes.rows[k] = gone;
-    return true;
+    return likes_as_kept(path, song);
 }
 
 int *likes_tracks(const library *lib, int *count)

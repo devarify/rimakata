@@ -10,6 +10,7 @@
 typedef struct {
     char title[TEXT_MAX], artist[TEXT_MAX], album[TEXT_MAX], album_artist[TEXT_MAX], genre[TEXT_MAX];
     int disc, track;
+    int year; /* 0 when unknown */
     int rate, channels; /* 0 when unknown */
     int32_t duration_ms;
     /* For those who want to know what they hear. */

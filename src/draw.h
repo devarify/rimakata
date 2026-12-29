@@ -14,6 +14,12 @@ void draw_init(void);
 void draw_more_letters(const char *cjk);
 void draw_free(void);
 const lv_font_t *font(font_id id);
+int tall(font_id id); /* one line of it */
+/* The letters of the menus, F16 to F22X, can be larger. What was drawn before keeps its own. */
+void draw_larger(bool on);
+bool draw_is_larger(void);
+/* The larger ones where the words fit into this width, else the usual ones: nothing is cut off that would be whole with those. */
+const lv_font_t *font_that_fits(font_id id, const char *s, int w);
 
 extern palette colors;
 extern palette plain_colors; /* the library; players take the colours of the album */

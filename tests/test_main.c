@@ -8,6 +8,8 @@
 #include <link.h>
 #include <math.h>
 #include <signal.h>
+#include <poll.h>
+#include <pthread.h>
 #include <spawn.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -15,6 +17,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <lvgl/lvgl.h>
@@ -41,6 +44,8 @@ extern atomic_ullong time_skip;
 static uint32_t picture[360 * 360];
 static int pictures, pans, touch_pipe[2] = {-1, -1};
 static bool ready, page_shown;
+bool roll_open(void); int roll_scroll(void); /* its header has a "picture" of its own */
+static bool paced; /* a panel that shows sixty pictures a second, and a finger with a time of its own */
 static atomic_int held, held_early;
 
 /* As in sim.c: how many marks of the opening screen shine, -1 when it isn't there. */
@@ -54,6 +59,18 @@ static int marks(void)
     return on;
 }
 
+/* ---- how smoothly it moves ---- */
+static struct { double at; int place; } shown[20000]; static atomic_int shown_count, turns, idle_after; static bool just_shown;
+static double clock_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec * 1e3 + (double)t.tv_nsec / 1e6; }
+static void until(double ms) { struct timespec t = {(time_t)(ms / 1e3), 0}; t.tv_nsec = (long)((ms - (double)t.tv_sec * 1e3) * 1e6); clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &t, NULL); }
+static void on_panel(bool last, unsigned pixels) /* drawing a whole picture takes five milliseconds, and then the panel is waited for */
+{
+    double from = clock_ms(), cost = pixels * 5 / 129600.; while (clock_ms() - from < cost) ;
+    if (!last) return;
+    double turn = (floor(clock_ms() * 60 / 1e3) + 1) * 1e3 / 60; until(turn); just_shown = true; int n = shown_count; if (n < 20000) { shown[n].at = turn; shown[n].place = roll_open() ? roll_scroll() : 0; shown_count = n + 1; }
+}
+static int pretend_poll(struct pollfd *fds, nfds_t n, int wait) { if (just_shown && wait > 0) ++idle_after; just_shown = false; return poll(fds, n, wait); }
+
 void fbdev_init(void) { ready = true; }
 void fbdev_exit(void) { ready = false; }
 bool fbdev_is_ready(void) { return ready; }
@@ -61,6 +78,7 @@ bool fbdev_is_ready(void) { return ready; }
 void fbdev_flush(lv_disp_drv_t *d, const lv_area_t *a, lv_color_t *c)
 {
     if (hw.screen == 0) CHECK(!"digambar saat layar mati");
+    if (paced) on_panel(lv_disp_flush_is_last(d), lv_area_get_size(a));
     for (int y = a->y1; y <= a->y2; ++y) for (int x = a->x1; x <= a->x2; ++x) picture[(359 - y) * 360 + 359 - x] = lv_color_to32(*c++);
     if (lv_disp_flush_is_last(d)) { if (!pictures++) CHECK(marks() > 0, "gambar pertama bukan logo"); page_shown = marks() < 0; }
     lv_disp_flush_ready(d);
@@ -127,13 +145,29 @@ static void pretend_unload(void) /* the last thing before the screen is given ba
     decoder_unload();
 }
 static unsigned pretend_sleep(unsigned s) { CHECK(hw.screen == 0 && !ready, "layar menyala selagi menunggu"); waited += (int)s; return 0; }
-static void tell(int type, int code, int value) { struct input_event e = {.type = (uint16_t)type, .code = (uint16_t)code, .value = value}; CHECK(write(touch_pipe[1], &e, sizeof(e)) == sizeof(e)); }
+static void tell(int type, int code, int value) { struct input_event e = {.type = (uint16_t)type, .code = (uint16_t)code, .value = value}; struct timespec t; clock_gettime(CLOCK_REALTIME, &t); e.input_event_sec = t.tv_sec; e.input_event_usec = t.tv_nsec / 1000; CHECK(write(touch_pipe[1], &e, sizeof(e)) == sizeof(e)); }
 /* The kernel only tells what has changed, and a touch panel that sleeps tells nothing: not even that the finger has gone. */
 static void finger(int x, int y, int down)
 {
     static int was;
     if (!hw.touch) return;
     tell(EV_ABS, ABS_X, 359 - x); tell(EV_ABS, ABS_Y, 359 - y); if (down != was) tell(EV_KEY, BTN_TOUCH, was = down); tell(EV_SYN, SYN_REPORT, 0);
+}
+static void stroke(int from, int to, int steps) { double t = clock_ms(); for (int i = 0; i <= steps; ++i) { finger(180, from + (to - from) * i / steps, 1); until(t += 10); } finger(180, to, 0); }
+static int gone; /* how far the last one went that tell_pace told of */
+static double tell_pace(const char *what, double from, double to)
+{
+    int n = 0, a = 0, b = 0; double last = 0, gap = 0, first = 0; for (int i = 0; i < shown_count; ++i) if (shown[i].at >= from && shown[i].at <= to && (!n || shown[i].place != b)) { if (!n++) first = shown[i].at, a = shown[i].place; else if (shown[i].at - last > gap) gap = shown[i].at - last; last = shown[i].at; b = shown[i].place; }
+    double each = n > 1 ? (n - 1) * 1000 / (last - first) : 0; printf("  %-7s %3d gambar dalam %4.0f ms = %4.1f/detik, jeda terpanjang %2.0f ms, sejauh %d\n", what, n, last - first, each, gap, b - a); gone = n ? b - a : 0; return each;
+}
+static void *person(void *unused)
+{
+    usleep(1500000); finger(120, 170, 0); usleep(300000); finger(251, 240, 1); usleep(60000); finger(251, 240, 0); usleep(1200000); double all = 0;
+    for (int r = 0; r < 2; ++r) { double a = clock_ms(); stroke(280, 80, 60); tell_pace("seret", a + 100, clock_ms()); usleep(1200000); a = clock_ms(); stroke(r ? 90 : 280, r ? 280 : 90, 10); double b = clock_ms(); usleep(1500000); all += tell_pace("lempar", b, a + 1500) / 2; CHECK(r ? gone < -200 && gone > -900 : gone > 200 && gone < 900, "%d piksel", gone); }
+    /* Slower goes less far, and a finger that has come to rest before it goes leaves the list where it is. */
+    { double a = clock_ms(); stroke(220, 160, 10); usleep(900000); tell_pace("pelan", a + 100, clock_ms()); CHECK(gone > 20 && gone < 200, "%d piksel", gone); }
+    { double t = clock_ms(); for (int i = 0; i <= 10; ++i) { finger(180, 280 - 19 * i, 1); until(t += 10); } usleep(150000); double b = clock_ms(); finger(180, 90, 0); usleep(600000); tell_pace("ditahan", b, clock_ms()); CHECK(gone == 0, "%d piksel", gone); }
+    usleep(1000000); int was = turns; usleep(1500000); printf("  diam: %d putaran; tidur sesudah gambar %d kali dari %d\n", turns - was, (int)idle_after, (int)shown_count); CHECK(turns - was <= 3); CHECK(shown_count > 60 && idle_after < 3, "%d kali", (int)idle_after); CHECK(all > 40, "%.1f gambar per detik", all); raise(SIGTERM); return unused;
 }
 static void pretend_welcome(const ui_options *o)
 {
@@ -176,6 +210,7 @@ static int pretend_step(void)
 {
     static int at; static uint64_t next; static lv_area_t a;
     int wait = ui_step(); uint64_t now = now_ms();
+    if (paced) { static pthread_t t; if (!turns++) pthread_create(&t, NULL, person, NULL); return wait; }
     if (!next) { next = now + 500; return wait; }
     if (now < next) return wait < 20 ? wait : 20;
     next = now + 250;
@@ -220,6 +255,7 @@ static int pretend_step(void)
 #define glob(a, b, c, d) pretend_glob(a, b, c, d)
 #define globfree(g) ((void)(g))
 #define mlock pretend_mlock
+#define poll pretend_poll
 #define ui_welcome pretend_welcome
 #define ui_step pretend_step
 #define access pretend_access
@@ -238,6 +274,7 @@ static int pretend_step(void)
 #undef main
 #undef access
 #undef waitpid
+#undef poll
 
 /* A system that doesn't switch off when it is asked to, each time in a process of its own. However it goes: the light comes back, the Disc's own player is there again, and the reason is on the card. */
 static int alone(void (*what)(void)) { fflush(stdout); pid_t p = fork(); if (!p) { what(); fflush(stdout); _exit(checks_bad ? 3 : 0); } int status = -1; waitpid(p, &status, 0); return WIFEXITED(status) ? WEXITSTATUS(status) : -1; }
@@ -299,7 +336,9 @@ int main(int argc, char **argv)
     bool stubborn_one = !strcmp(argv[1], "bandel"); if (!strcmp(argv[1], "mati") || !strcmp(argv[1], "tolak") || stubborn_one) { sleeper = true; system_way = argv[1][0] == 't' ? REFUSES : OBEYS; char c[1500]; snprintf(c, sizeof(c), "python3 -I tests/make_stock.py '%s/stok' '%s/musik' POWER_SAVE=600", root, root); if (system(c)) return 2; }
     if (stubborn_one) return part_stubborn();
     if (!strcmp(argv[1], "lagi")) return part_update(argc, argv);
+    paced = !strcmp(argv[1], "laju");
     int result = rimakata(1, (char *[]){"rimakata", NULL});
+    if (paced) { CHECK(result == 0); return CHECK_DONE("laju"); }
     if (sleeper) { /* the pretend system never ends it: after a while that is a failure as well, and then it leaves as always, with the light on */
         CHECK(result == 0 && offs == 1 && pans == 1 && !ready, "hasil %d, %d kali", result, offs); CHECK(system_way == REFUSES ? waited <= 1 : waited >= 10 && waited <= 60, "%d detik", waited); CHECK(hw.screen == 60 && hw.touch == 1, "%d %d", hw.screen, hw.touch);
         return CHECK_DONE(argv[1]);

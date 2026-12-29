@@ -4,11 +4,13 @@
 
 Pemutar musik dengan lirik berjalan untuk Snowsky Disc: album, artis, genre, playlist, lagu yang disukai, antrean, dan lirik yang mengikuti lagu. Setelan Wi-Fi, Bluetooth, dan equalizer diambil dari Disc, jadi tidak perlu diatur dua kali. Dipasang dari kartu TF; firmware tidak diubah.
 
-> **Status 1.9.0:** memutar lagu, lirik lewat Wi-Fi, unduh banyak lirik sekaligus, headphone Bluetooth, USB Audio ke AkLIAM PD6, pengisian baterai, pencarian, lagu tanpa jeda, kunci layar, pembukaan yang cepat, dan pembaruan langsung dari Disc sudah terbukti di Disc sungguhan. **Jangan memakai 1.1.0: pada percobaan pertama, Disc memulai ulang.** Yang baru di 1.9.0 (jam dan tanggal yang besar di layar kunci, sisa ruang kartu, suara untuk tiap headphone, Terakhir diputar, dan musik yang lanjut sendiri setelah Bluetooth sempat putus), di 1.8.0 (mengatur urutan), di 1.7.0 (lagu panjang, folder, crossfeed, dan DSD), di 1.6.1 (playlist yang terisi sendiri dan ukuran lirik), dan di 1.5.1 (Disc mati sendiri setelah timer tidur, atau setelah lama tidak dipakai) **baru lulus pengujian di komputer, belum dipastikan di Disc**. Begitu juga beberapa hal dari versi sebelumnya; daftarnya ada di [Yang perlu dipastikan di Disc](#yang-perlu-dipastikan-di-disc).
+> **Status 1.10.0:** memutar lagu, lirik lewat Wi-Fi, unduh banyak lirik sekaligus, headphone Bluetooth, USB Audio ke AkLIAM PD6, pengisian baterai, pencarian, lagu tanpa jeda, kunci layar, pembukaan yang cepat, dan pembaruan langsung dari Disc sudah terbukti di Disc sungguhan. **Jangan memakai 1.1.0: pada percobaan pertama, Disc memulai ulang.** Yang baru di 1.10.0 (mode malam, huruf menu yang lebih besar, urutan lagu dan album, ganti nama playlist, dan guliran yang lebih halus), di 1.9.0 (jam dan tanggal yang besar di layar kunci, sisa ruang kartu, suara untuk tiap headphone, Terakhir diputar, dan musik yang lanjut sendiri setelah Bluetooth sempat putus), di 1.8.0 (mengatur urutan), di 1.7.0 (lagu panjang, folder, crossfeed, dan DSD), di 1.6.1 (playlist yang terisi sendiri dan ukuran lirik), dan di 1.5.1 (Disc mati sendiri setelah timer tidur, atau setelah lama tidak dipakai) **baru lulus pengujian di komputer, belum dipastikan di Disc**. Begitu juga beberapa hal dari versi sebelumnya; daftarnya ada di [Yang perlu dipastikan di Disc](#yang-perlu-dipastikan-di-disc).
 
 ![Beranda, layar putar, dan lirik](docs/gambar/layar.png)
 
 ![Layar kunci dengan jam dan tanggal, Penyimpanan, dan equalizer untuk satu headphone](docs/gambar/baru.png)
+
+![Mode malam, beranda dengan huruf besar, dan pilihan urutan](docs/gambar/malam.png)
 
 ![Daftar album, isi album, dan playlist](docs/gambar/daftar.png)
 
@@ -62,7 +64,8 @@ Tiga gerakan yang paling sering dipakai diperagakan di **Cara pakai**, yang tamp
 | Geser kanan di daftar | Kembali |
 | Geser kiri di daftar | Buka layar putar |
 | Ketuk `•••`, atau tahan sebuah lagu | Menu lagu: suka, tambah ke playlist, buka album atau artis, info lagu, bagikan. Dari daftar ada juga putar setelah ini; dari layar putar atau lirik ada timer tidur, volume, equalizer, dan pilih file lirik |
-| Ketuk `•••` di atas daftar lagu | Untuk seluruh isi album, artis, folder, atau playlist itu: putar setelah ini, tambah ke playlist, dan [unduh lirik](#unduh-banyak-lirik-sekaligus). Di playlist buatanmu ada juga atur urutan dan hapus playlist |
+| Ketuk `•••` di atas daftar lagu | Untuk seluruh isi album, artis, folder, atau playlist itu: putar setelah ini, tambah ke playlist, dan [unduh lirik](#unduh-banyak-lirik-sekaligus). Di playlist buatanmu ada juga atur urutan, ganti nama, dan hapus playlist |
+| Ketuk tulisan kecil di bawah judul **Album** atau **Lagu** | [Urutkan](#urutan-lagu-dan-album) menurut nama, artis, tahun, atau yang terbaru |
 | Ketuk ikon dua panah di bawah antrean | [Atur urutan](#mengatur-urutan): tarik gagang di kanan, atau ketuk ikon minus untuk mengeluarkan lagu |
 | Ketuk ikon jam di puncak beranda | [Terakhir diputar](#terakhir-diputar) |
 | Ketuk kaca pembesar di beranda | Cari lagu dari judul, artis, atau album. Cukup sebagian kata, spasi boleh dilewat. Tahan tombol hapus untuk mengosongkan |
@@ -180,6 +183,17 @@ Antrean dan playlist buatanmu bisa disusun dengan jari:
 
 Tarik gagang di kanan sebuah lagu ke tempat barunya. Di dekat tepi atas atau bawah, daftarnya ikut bergulir. Ikon minus di kiri mengeluarkan lagu dari daftar, bukan dari kartu, dan **Urungkan** yang muncul lima detik mengembalikannya. Lagu yang sedang diputar bisa dipindah, tetapi tidak bisa dikeluarkan dari antrean. Playlist milik Disc hanya bisa dibaca, jadi urutannya tidak bisa diubah.
 
+**Ganti nama** sebuah playlist ada di menu `•••` yang sama. Isi dan tempatnya di Terakhir diputar ikut pindah ke nama barunya.
+
+## Urutan lagu dan album
+Halaman **Album** dan **Lagu** bisa diurutkan. Ketuk tulisan kecil di bawah judulnya, misalnya **Nama**, lalu pilih:
+- **Nama** atau **Judul:** menurut abjad, seperti sebelumnya.
+- **Artis:** menurut nama artis, lalu albumnya.
+- **Tahun:** yang paling baru dirilis di atas. Yang tidak punya tahun di tag-nya ada di bawah.
+- **Terbaru:** yang terakhir disalin ke kartu di atas.
+
+Pilihannya diingat untuk tiap halaman. Selagi digulir cepat di tepi kanan, yang tampil huruf pertamanya, atau tahunnya. Lagu yang diputar dari halaman **Lagu** berlanjut dalam urutan yang sedang tampil.
+
 ## Playlist yang terisi sendiri
 Dua daftar di puncak halaman **Playlist** tidak perlu diurus:
 - **Baru ditambahkan:** 100 lagu yang terakhir masuk ke kartu, yang terbaru di atas. Album yang disalin utuh tetap berurutan. Lagu yang hanya dipindah ke folder lain tidak dianggap baru.
@@ -228,6 +242,8 @@ File `.dsf` dan `.dff` dari DSD64 sampai DSD512 bisa diputar. Rimakata mengubahn
 - **Jam dan tanggal di layar kunci** memakai format 24 jam, misalnya 21:45, dengan hari dan tanggal di bawahnya. Keduanya baru tampil setelah Wi-Fi dipakai sekali sejak Disc dinyalakan, untuk mencari lirik atau mengecek pembaruan. Jam Disc sendiri bisa kembali ke tahun 2020 begitu dinyalakan, jadi Rimakata membaca jam dari jawaban server. Tidak ada yang dihubungi hanya untuk jam, dan jam Disc tidak diubah. Selama jamnya belum diketahui, sampulnya yang tampil besar.
 - **Latar lirik:** warna album, sampul yang diburamkan, hitam, atau salah satu dari delapan warna gelap. Buka dari **Pengaturan → Layar**, atau lewat `•••` di layar lirik.
 - **Ukuran lirik:** Normal, Besar, atau Paling besar, di tempat yang sama dengan latarnya. Baris yang terlalu panjang untuk ukuran itu dikecilkan sendiri, supaya tetap terbaca sekaligus.
+- **Huruf menu:** **Pengaturan → Layar → Huruf menu**, Normal atau Besar. Yang membesar semua daftar, menu, dan setelan. Layar putar tetap, dan lirik punya ukurannya sendiri.
+- **Mode malam:** **Pengaturan → Layar → Mode malam** meredupkan layar supaya tidak menyilaukan di kamar yang gelap. Pilih **Menurut jam** (awalnya 21:00 sampai 06:00) atau **Selalu**. Saat pertama kali dinyalakan, layarnya langsung meredup di halaman **Kecerahan malam**, jadi kamu bisa memilih yang masih enak dibaca. **Menurut jam** baru bekerja setelah [jamnya diketahui](#timer-tidur-layar-dan-baterai). Kecerahan di Settings milik Disc tidak diubah, dan layarnya tidak pernah menjadi lebih terang daripada itu.
 - **Warna menu:** **Pengaturan → Layar → Warna menu**, delapan pilihan. Layar putar tetap mengikuti warna sampul.
 - **Baterai:** persennya tampil di puncak beranda dan layar putar, dengan peringatan di 20% dan 10%.
 - **Kesehatan baterai:** **Pengaturan → Baterai** menampilkan suhu, arus, tegangan, dan kapasitas yang masih tersisa dibandingkan baterai baru (1.450 mAh). Kapasitas itu dihitung dari arus yang lewat, jadi baru muncul setelah baterai terisi atau terpakai 20% selagi Rimakata terbuka. Anggap sebagai perkiraan; angkanya bisa meleset beberapa persen.
@@ -281,6 +297,10 @@ Pada pemakaian pertama, mulai dengan volume rendah dan periksa:
 - [x] **Unduh lirik** menyelesaikan 653 lagu selagi musik berjalan lewat Bluetooth, lalu Wi-Fi mati lagi (1.8.0)
 - [x] headphone yang sempat putus tersambung lagi sendiri setelah 8 detik (1.8.0)
 - [ ] headphone Bluetooth tidak putus selama lirik diunduh. Di 1.8.0 itu terjadi sekali dalam 12 menit; belum diketahui apakah karena Wi-Fi-nya
+- [ ] mode malam nyaman di kamar gelap, dan kecerahan biasa kembali setelah Rimakata ditutup (1.10.0)
+- [ ] daftar bergulir halus, dan guliran cepat terasa wajar (1.10.0)
+- [ ] huruf menu yang besar muat di semua halaman (1.10.0)
+- [ ] tahun di daftar album cocok dengan tag lagunya (1.10.0)
 - [ ] jam 24 jam dan tanggal di layar kunci tampil dan benar setelah Wi-Fi dipakai untuk lirik atau **Cek pembaruan** (1.9.0)
 - [ ] **Pengaturan → Penyimpanan** cocok dengan kartunya, dan muncul dalam beberapa detik (1.9.0)
 - [ ] equalizer dan crossfeed berganti sendiri saat headphone diganti (1.9.0)

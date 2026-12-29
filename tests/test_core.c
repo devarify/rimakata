@@ -1,4 +1,6 @@
 /* lrc, util, store and library, with damaged input on purpose. */
+#include <fcntl.h>
+#include <limits.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,6 +27,7 @@
 #include "lists.h"
 #include "lrc.h"
 #include "plays.h"
+#include "power.h"
 #include "queue.h"
 #include "search.h"
 #include "stock.h"
@@ -610,8 +613,19 @@ static int group_size(const groups *g, const char *name)
     return -1;
 }
 
+/* As many names as anybody puts into a tag. */
+static void test_many_names(const char *root)
+{
+    char m[300]; snprintf(m, sizeof(m), "%s/ramai", root); make_dirs(m); atomic_bool stop = false; static char tags[900]; enum { SONGS_MANY = 150 };
+    for (int i = 0; i < SONGS_MANY; ++i) { char name[30]; snprintf(name, sizeof(name), "%d.flac", i); snprintf(tags, sizeof(tags), "FAKE\nms=9000\ntitle=%d\nartist=A%d; B%d; C%d; D%d; E%d; F%d\ngenre=a%d;b%d;c%d;d%d;e%d;f%d\n", i, i, i, i, i, i, i, i, i, i, i, i, i); put(m, name, tags); }
+    library *l = library_scan(m, NULL, NULL, &stop); CHECK(l && l->track_count == SONGS_MANY);
+    for (int kind = 0; kind < 2; ++kind) { groups g = library_groups(l, kind ? BY_GENRE : BY_ARTIST); CHECK(g.count == SONGS_MANY * 6, "%d", g.count); groups_free(&g); }
+    library_free(l);
+}
+
 static void test_lists(const char *root)
 {
+    test_many_names(root);
     char m[300], p[500], f[400], disc[400], seen[400];
     snprintf(m, sizeof(m), "%s/daftar", root), make_dirs(m);
     put(m, "1.flac", "FAKE\nms=9000\ntitle=satu\nartist=Ana feat. Budi\nalbum=S\ngenre=Pop; Rock\ntrack=1\n");
@@ -627,7 +641,7 @@ static void test_lists(const char *root)
     g = library_groups(l, BY_GENRE);
     CHECK(g.count == 3 && (group_size(&g, "Pop") == 2 || group_size(&g, "pop") == 2) && group_size(&g, "Rock") == 1 && !g.list[2].name[0]);
     groups_free(&g);
-    int *t = library_by_title(l);
+    int *t = library_songs_by(l, SORT_NAME);
     CHECK(t && !strcmp(l->tracks[t[0]].title, "Dua") && !strcmp(l->tracks[t[1]].title, "satu") && !strcmp(l->tracks[t[2]].title, "The Tiga"));
     free(t);
     char letter[8];
@@ -646,7 +660,7 @@ static void test_lists(const char *root)
     CHECK(lists_count() == 2 && mine >= 0 && theirs >= 0 && lists_from_disc(theirs) && !lists_from_disc(mine) && lists_size(mine) == 2 && lists_size(theirs) == 1);
     CHECK(!lists_add(mine, one) && !lists_delete(mine) && !lists_add(theirs, one) && !lists_delete(theirs) && !lists_remove(theirs, l, 0));
     int before = hw.put_in_place; CHECK(likes_toggle(one) && hw.put_in_place == before + 1 && fake_card_settled()); CHECK(!likes_toggle(two) && hw.put_in_place == before + 2 && fake_card_settled() && likes_has(one) && !likes_has(two)); /* on the card before the next song begins, and whole at every moment */
-    for (int i = 1; i <= 2; ++i) { hw.card_fails = i; CHECK(!likes_toggle(two) && !likes_has(two), "%d", i); hw.card_fails = 0; fake_card_settled(); } CHECK(likes_toggle(one) == false && likes_toggle(one) == true && fake_card_settled());
+    for (int i = 1; i <= 2; ++i) { hw.card_fails = i; bool shown = likes_toggle(two); hw.card_fails = 0; char like[500]; snprintf(like, sizeof(like), "%s/Disukai.m3u8", f); char *data = read_file(like, 99999, NULL); CHECK(data && shown == likes_has(two) && shown == !!strstr(data, path_name(two)), "%d: tampil lain dari isinya", i); free(data); if (likes_has(two)) likes_toggle(two); CHECK(!likes_has(two)); fake_card_settled(); } CHECK(likes_toggle(one) == false && likes_toggle(one) == true && fake_card_settled());
     lists_refresh(l); CHECK(!likes_has(two)); lists_free();
     lists_init(f, m, disc, seen); lists_refresh(l); CHECK(likes_has(one) && !likes_has(two)); /* unliked here: it doesn't come back */
     int a = lists_create(" Pagi/Sore: ?. "); CHECK(a >= 0 && !strchr(lists_name(a), '/') && lists_ours(a), "'%s'", lists_name(a));
@@ -667,6 +681,25 @@ static void test_lists(const char *root)
     { int q = lists_create("Banyak"), all[] = {2, 0, 1, 0}, some[] = {1, 2}; CHECK(q >= 0 && lists_add(q, l->tracks[0].path)); fake_card_settled(); before = hw.put_in_place; CHECK(lists_add_all(q, l, all, 4) == 2 && hw.put_in_place == before + 1 && fake_card_settled() && lists_size(q) == 3);
       k = lists_tracks(q, l, &n); CHECK(n == 3 && k[0] == 0 && k[1] == 2 && k[2] == 1, "%d", n); free(k); before = hw.put_in_place; CHECK(lists_add_all(q, l, some, 2) == 0 && lists_add_all(q, l, all, 0) == 0 && hw.put_in_place == before);
       theirs = lists_find("Jalan"); CHECK(theirs >= 0 && lists_add_all(theirs, l, all, 4) == -1 && lists_add_all(-1, l, all, 4) == -1); CHECK(lists_remove(q, l, 2)); hw.card_fails = 1; CHECK(lists_add_all(q, l, some, 2) == -1); hw.card_fails = 0; fake_card_settled(); CHECK(lists_size(q) == 2 && lists_delete(q)); }
+    /* Another name. The card has a whole list at every moment, under the old name or the new one, and nothing else in it changes. */
+    { int q = lists_create("lari pagi"); CHECK(q >= 0 && lists_add(q, one) && lists_add(q, "/tidak/ada.flac") && lists_add(q, two) && fake_card_settled()); char was[700], is[700]; snprintf(was, sizeof(was), "%s/lari pagi.m3u8", f); snprintf(is, sizeof(is), "%s/Lari Sore.m3u8", f);
+      char *old = read_file(was, 9999, NULL); int count = lists_count(), size = lists_size(q), r = lists_rename(q, " Lari/Sore. "); CHECK(r >= 0 && !strcmp(lists_name(r), "Lari Sore") && lists_ours(r) && lists_size(r) == size && lists_count() == count && lists_find("lari pagi") < 0 && fake_card_settled(), "%d", r);
+      char *now = read_file(is, 9999, NULL); CHECK(old && now && !strcmp(old, now) && !file_exists(was)); free(now); k = lists_tracks(r, l, &n); CHECK(n == 2 && k[0] == 0 && k[1] == 1); free(k);
+      /* Only capitals: on a card that is the same file, and it must neither be gone nor keep the old name. */
+      hw.card_capitals = 1; r = lists_rename(r, "LARI sore"); hw.card_capitals = 0; snprintf(was, sizeof(was), "%s/LARI sore.m3u8", f); CHECK(r >= 0 && !strcmp(lists_name(r), "LARI sore") && !file_exists(is), "%d", r); now = read_file(was, 9999, NULL); CHECK(now && old && !strcmp(old, now)); free(now);
+      { char c[600]; snprintf(c, sizeof(c), "[ $(ls '%s' | grep -ic 'lari') = 1 ]", f); CHECK(system(c) == 0, "lebih dari satu"); }
+      /* The same name, none, one that is taken, somebody else's list, and a card that can't be written: nothing changes. */
+      before = hw.put_in_place; CHECK(lists_rename(r, "LARI sore") == r && lists_rename(r, " . ") == r && lists_rename(r, "") == r && lists_rename(r, "playlist 1") == LISTS_TAKEN && lists_rename(r, "Disukai") == LISTS_TAKEN && lists_rename(r, "punyaku") == LISTS_TAKEN);
+      theirs = lists_find("Punyaku"); CHECK(lists_rename(theirs, "lain") == LISTS_FAILED && lists_rename(-1, "lain") == LISTS_FAILED && lists_rename(99, "lain") == LISTS_FAILED && hw.put_in_place == before);
+      { char there[700]; snprintf(there, sizeof(there), "%s/Datang.m3u8", f); write_file(there, "isi", 3); CHECK(lists_rename(r, "Datang") == LISTS_TAKEN); char *s = read_file(there, 99, NULL); CHECK(s && !strcmp(s, "isi")); free(s); unlink(there); } /* put there by somebody since the lists were read */
+      for (int i = 1; i <= 2; ++i) { hw.card_fails = i; CHECK(lists_rename(r, "Gagal") == LISTS_FAILED && !strcmp(lists_name(r), "LARI sore"), "%d", i); hw.card_fails = 0; fake_card_settled(); now = read_file(was, 9999, NULL); CHECK(now && old && !strcmp(old, now)); free(now); snprintf(is, sizeof(is), "%s/Gagal.m3u8", f); CHECK(!file_exists(is), "%d", i); }
+      /* The card fails between the two copies that other capitals need: the list is still whole, still here, and can be renamed later. */
+      snprintf(is, sizeof(is), "%s/lari SORE.m3u8", f); mkdir(is, 0755); CHECK(lists_rename(r, "lari SORE") == LISTS_FAILED); rmdir(is); r = lists_find("lari SORE~"); CHECK(r >= 0 && lists_ours(r)); k = lists_tracks(r, l, &n); CHECK(k && n == 2); free(k); fake_card_settled();
+      r = lists_rename(r, "Lari Sore"); CHECK(r >= 0 && lists_count() == count); snprintf(is, sizeof(is), "%s/Lari Sore.m3u8", f); now = read_file(is, 9999, NULL); CHECK(now && old && !strcmp(old, now)); free(now); fake_card_settled();
+      free(old); CHECK(lists_delete(r));
+      /* A long name in another script ends with a whole letter, for a new list and for a renamed one. */
+      const char *long_name = "\xE5\xA4\x9C\xE5\xA4\x9C\xE5\xA4\x9C\xE5\xA4\x9C\xE5\xA4\x9C\xE5\xA4\x9C\xE5\xA4\x9C\xE5\xA4\x9C\xE5\xA4\x9C\xE5\xA4\x9C\xE5\xA4\x9C\xE5\xA4\x9C\xE5\xA4\x9C\xE5\xA4\x9C\xE5\xA4\x9C\xE5\xA4\x9C\xE5\xA4\x9C\xE5\xA4\x9C\xE5\xA4\x9C" "ab" "\xE5\xA4\x9C\xE5\xA4\x9C";
+      for (int i = 0; i < 2; ++i) { q = i ? lists_rename(lists_create("pendek"), long_name) : lists_create(long_name); CHECK(q >= 0 && strlen(lists_name(q)) == 59 && !strcmp(lists_name(q) + 57, "ab"), "%d: '%s'", i, lists_name(q)); CHECK(lists_delete(q)); } a = lists_find("Playlist 1"); fake_card_settled(); }
     { char c[600]; snprintf(c, sizeof(c), "ls '%s' | grep -qE 'baru|tmp'", f); CHECK(system(c) != 0, "ada sisa di folder playlist"); }
     lists_free(); lists_init(f, m, disc, seen); lists_refresh(l); a = lists_find("Playlist 1"); CHECK(lists_size(a) == 2 && lists_delete(a) && lists_find("Playlist 1") < 0 && lists_count() == 6);
     CHECK(!lists_tracks(-1, l, &n) && !lists_tracks(99, l, &n) && !lists_delete(99) && lists_create("x") >= 0);
@@ -703,6 +736,35 @@ static void test_lists(const char *root)
     library_free(l); library_free(fresh);
 }
 
+/* The year in a tag, however it is written, and the orders that songs and albums can have. */
+static bool in_order(const int *is, int count, const char *want) { bool ok = is && (int)strlen(want) == count; for (int i = 0; ok && i < count; ++i) ok = is[i] == want[i] - '0'; return ok; }
+static const char *order_text(const int *is, int count) { static char s[80]; int n = 0; for (int i = 0; is && i < count && n < 70; ++i) n += snprintf(s + n, sizeof(s) - (size_t)n, "%d", is[i]); s[n] = 0; return s; }
+static void test_orders(const char *root)
+{
+    char m[300], p[500], text[200]; track_info t; snprintf(m, sizeof(m), "%s/urutan", root), make_dirs(m); snprintf(p, sizeof(p), "%s/y.flac", m);
+    static const struct { const char *date; int year; } dates[] = {{"2011", 2011}, {"2011-03-04", 2011}, {"04/03/1987", 1987}, {" 1999 ", 1999}, {"20110304", 2011}, {"", 0}, {"0", 0}, {"0000", 0}, {"99", 0}, {"11-03-04", 0}, {"abad 20", 0}, {"12345678901234567890", 1234}, {"1000", 1000}, {"2999", 2999}, {"3000", 0}, {"0999", 0}, {"c. 1975, 2003", 1975}};
+    for (size_t i = 0; i < ARRAY_LEN(dates); ++i) { snprintf(text, sizeof(text), "FAKE\nms=9000\ntitle=x\ndate=%s\n", dates[i].date); if (!fake_song(p, text)) exit(2); CHECK(tags_read(p, &t) && t.year == dates[i].year, "'%s': %d", dates[i].date, t.year); }
+    unlink(p);
+    /* Songs by number: 0 and 1 are album Alfa, 2 Beta, 3 Gama, 4 and 5 "The Aneh" */
+    static const struct { const char *file, *title, *artist, *album, *date; int track; long came; } songs[] = {
+        {"a1", "zulu", "Tono", "Alfa", "1999", 1, 5000000}, {"a2", "Bravo", "", "Alfa", "", 2, 5000001}, {"b1", "alfa", "ana", "Beta", "2020", 1, 9000000},
+        {"g1", "The Charlie", "Ana", "Gama", "", 1, 1000000}, {"t1", "delta", "The Budi", "The Aneh", "2020-01-02", 1, 7000000}, {"t2", "echo", "Budi", "The Aneh", "1980", 2, 7000001}};
+    for (size_t i = 0; i < ARRAY_LEN(songs); ++i) { snprintf(p, sizeof(p), "%s/%s.flac", m, songs[i].file); snprintf(text, sizeof(text), "FAKE\nms=9000\ntitle=%s\nartist=%s\nalbum=%s\ndate=%s\ntrack=%d\n", songs[i].title, songs[i].artist, songs[i].album, songs[i].date, songs[i].track); if (!fake_song(p, text)) exit(2); }
+    atomic_bool stop = false; library *l = library_scan(m, NULL, NULL, &stop); CHECK(l && l->track_count == 6 && l->album_count == 4); for (int i = 0; i < 6; ++i) l->tracks[i].added = songs[i].came;
+#define SONGS(sort, want) do { int *is = library_songs_by(l, sort); CHECK(in_order(is, l->track_count, want), "%d: %s", (int)(sort), order_text(is, l->track_count)); free(is); } while (0)
+#define ALBUMS(sort, want) do { int *is = library_albums_by(l, sort); CHECK(in_order(is, l->album_count, want), "%d: %s", (int)(sort), order_text(is, l->album_count)); free(is); } while (0)
+    SONGS(SORT_NAME, "213450"); SONGS(SORT_ARTIST, "234501"); SONGS(SORT_YEAR, "240513"); SONGS(SORT_NEWEST, "245013"); /* by an artist: album by album. What says no year or artist is at the end */
+    ALBUMS(SORT_NAME, "0312"); ALBUMS(SORT_ARTIST, "1230"); ALBUMS(SORT_YEAR, "3102"); ALBUMS(SORT_NEWEST, "1302");
+    /* The year is in the index, for this version; the versions before leave it out. What they wrote is read again, once. */
+    char index[400]; snprintf(index, sizeof(index), "%s/urutan.idx", root); CHECK(library_save(l, index)); library *again = library_load(index); CHECK(again && again->track_count == 6 && again->tracks[0].year == 1999 && again->tracks[1].year == 0 && again->tracks[2].year == 2020 && again->tracks[2].added == 9000000);
+    char *data = read_file(index, 99999, NULL), *old = NULL; size_t size = 0; FILE *f = open_memstream(&old, &size); for (char *row = data, *end; row && (end = strchr(row, '\n')); row = end + 1) { *end = 0; char *last = strrchr(row, '\t'); if (row[0] == '/' && last) *last = 0; fprintf(f, "%s\n", row); } fclose(f); CHECK(write_file(index, old, size)); free(data); free(old); library_free(again);
+    again = library_load(index); CHECK(again && again->tracks[0].year == -1 && again->tracks[2].added == 9000000); library *fresh = library_scan(m, again, NULL, &stop); CHECK(fresh && fresh->track_count == 6 && fresh->tracks[0].year == 1999 && fresh->tracks[1].year == 0 && fresh->tracks[2].added == 9000000 && !strcmp(fresh->tracks[2].title, "alfa")); library_free(again);
+    /* And only once: a song that is known isn't opened again. */
+    snprintf(p, sizeof(p), "%s/b1.flac", m); struct stat st; CHECK(stat(p, &st) == 0); char *junk = calloc(1, (size_t)st.st_size); CHECK(write_file(p, junk, (size_t)st.st_size)); free(junk); struct timespec when[2] = {st.st_mtim, st.st_mtim}; CHECK(utimensat(AT_FDCWD, p, when, 0) == 0);
+    again = library_scan(m, fresh, NULL, &stop); CHECK(again && again->track_count == 6 && again->tracks[2].year == 2020 && !strcmp(again->tracks[2].title, "alfa")); library_free(again); /* nor again and again if it says no year */ fresh->tracks[2].year = -1; again = library_scan(m, fresh, NULL, &stop); CHECK(again && again->tracks[2].year == 0 && !strcmp(again->tracks[2].title, "alfa"), "%d", again ? again->tracks[2].year : -9); library_free(again); library_free(fresh); library_free(l);
+    library none = {0}; l = &none; SONGS(SORT_YEAR, ""); ALBUMS(SORT_ARTIST, ""); ALBUMS(SORT_NEWEST, "");
+}
+
 /* Broken songs must never crash the scan; the sanitizers watch. argv[1]: folder with one sample per format. */
 static void test_tags(const char *root, const char *samples)
 {
@@ -714,8 +776,8 @@ static void test_tags(const char *root, const char *samples)
     for (size_t i = 0; samples && i < ARRAY_LEN(files); ++i) {
         char path[600];
         snprintf(path, sizeof(path), "%s/%s", samples, files[i]);
-        CHECK(tags_read(path, &t) && !strcmp(t.title, "J\xC3\xBA" "dul \xE5\xA4\x9C") && !strcmp(t.artist, "Artis") && !strcmp(t.album, "Album X") && t.track == 3,
-              "%s: '%s' '%s' '%s' %d", files[i], t.title, t.artist, t.album, t.track);
+        CHECK(tags_read(path, &t) && !strcmp(t.title, "J\xC3\xBA" "dul \xE5\xA4\x9C") && !strcmp(t.artist, "Artis") && !strcmp(t.album, "Album X") && t.track == 3 && t.year == 2011,
+              "%s: '%s' '%s' '%s' %d %d", files[i], t.title, t.artist, t.album, t.track, t.year);
         if (files[i][0] != 'j')
             CHECK(t.rate == (files[i][0] == 'f' ? 48000 : 44100) && t.channels == 2 && abs(t.duration_ms - 3000) < 130, "%s: %d %d %d", files[i], t.rate, t.channels, t.duration_ms);
         size_t length;
@@ -757,6 +819,12 @@ static void test_store(const char *root)
     char dir[300];
     snprintf(dir, sizeof(dir), "%s/simpan", root);
     store_init(dir);
+    { /* Settings that can't be read for once aren't overwritten with the usual ones. */
+        char file[400], aside[400]; saved_state u = store_load(); u.volume = 77; store_save(&u); snprintf(file, sizeof(file), "%s/terakhir", dir); snprintf(aside, sizeof(aside), "%s/samping", dir); CHECK(rename(file, aside) == 0 && symlink("terakhir", file) == 0); store_init(dir); u = store_load(); CHECK(u.volume == 40); unlink(file); CHECK(rename(aside, file) == 0); u.volume = 41; store_save(&u); store_init(dir); u = store_load(); CHECK(u.volume == 77, "%d", u.volume); u.volume = 40; store_save(&u); u = store_load(); CHECK(u.volume == 40);
+        /* What can't be read at two visits in a row never will be: from then on new ones are kept. A good visit between them starts the count again. */
+        for (int i = 0; i < 2; ++i) { CHECK(rename(file, aside) == 0 && symlink("terakhir", file) == 0); store_init(dir); u = store_load(); u = store_load(); CHECK(u.volume == 40); unlink(file); CHECK(rename(aside, file) == 0); u.volume = 43; store_save(&u); store_init(dir); u = store_load(); CHECK(u.volume == 40); }
+        CHECK(rename(file, aside) == 0 && symlink("terakhir", file) == 0); for (int i = 0; i < 2; ++i) { store_init(dir); u = store_load(); u.volume = 51 + i; store_save(&u); } store_init(dir); u = store_load(); CHECK(u.volume == 52, "%d", u.volume); unlink(aside); unlink(file); store_init(dir);
+    }
     saved_state s = store_load();
     CHECK(!s.path[0] && s.volume == 40 && s.far_volume == 50 && s.usb_volume == 25 && s.ears == 3 && s.color == 0 && s.eq == -1 && s.cross == 0 && !s.playing);
     strcpy(s.path, "/m/a = b.flac");
@@ -774,6 +842,16 @@ static void test_store(const char *root)
     store_set_shift("/m/c", 0);
     store_init(dir);
     CHECK(store_shift("/m/c") == 0);
+    { /* The order of the pages, the night and the size of the menus. Also beside the longest names there can be, and one change alone is a change. */
+        store_init(dir); saved_state a = store_load(); CHECK(a.album_sort == 0 && a.song_sort == 0 && a.night == 0 && a.night_from == 21 && a.night_to == 6 && a.night_light == 0 && !a.menu_large);
+        saved_state b = {0}; memset(b.path, 'p', sizeof(b.path) - 1); b.path[0] = '/'; memset(b.source_name, 'n', sizeof(b.source_name) - 1); strcpy(b.bluetooth, "AA:BB:CC:DD:EE:FF"); strcpy(b.lang, "zh-Hans"); b.position_ms = 86400000; b.volume = b.far_volume = b.usb_volume = 100; b.dark_after = b.lyrics_dark = 3600; b.lock_shows = 120; b.battery_mah = 5000; b.source = 9; b.source_since = b.order_first = b.order_count = b.list_at = INT_MAX; b.order_seed = UINT_MAX;
+        b.album_sort = 3; b.song_sort = 2; b.night = 1; b.night_from = 23; b.night_to = 22; b.night_light = 100; b.menu_large = true; store_save(&b); store_init(dir); a = store_load();
+        CHECK(!strcmp(a.path, b.path) && !strcmp(a.source_name, b.source_name) && a.list_at == INT_MAX && a.album_sort == 3 && a.song_sort == 2 && a.night == 1 && a.night_from == 23 && a.night_to == 22 && a.night_light == 100 && a.menu_large);
+        int *const one[] = {&b.album_sort, &b.song_sort, &b.night, &b.night_from, &b.night_to, &b.night_light}; for (size_t i = 0; i < ARRAY_LEN(one); ++i) { *one[i] = i == 4 ? 3 : 2; store_save(&b); store_init(dir); a = store_load(); CHECK(a.album_sort == b.album_sort && a.song_sort == b.song_sort && a.night == b.night && a.night_from == b.night_from && a.night_to == b.night_to && a.night_light == b.night_light, "%zu", i); }
+        static const char *const odd[] = {"malam=1 5 5 8", "malam=1 24 3 8", "malam=1 2 -3 8", "malam=1 2 3 0", "malam=1 2 3", "malam=7 2 3 8", "malam=", "urut-album=9", "urut-lagu=-1"}; for (size_t i = 0; i < ARRAY_LEN(odd); ++i) { put(dir, "terakhir", odd[i]); a = store_load(); CHECK(!a.night && a.night_from == 21 && a.night_to == 6 && a.night_light == 0 && !a.album_sort && !a.song_sort, "%s", odd[i]); }
+        /* The same again isn't written again. */
+        char file[400]; snprintf(file, sizeof(file), "%s/terakhir", dir); store_init(dir); store_save(&b); unlink(file); store_save(&b); CHECK(!file_exists(file)); ++b.position_ms; store_save(&b); CHECK(file_exists(file));
+    }
     for (int i = 0; i < 2005; ++i) {
         char name[30];
         sprintf(name, "/n/%d", i);
@@ -817,6 +895,8 @@ static void test_script(void)
 {
     char out[40] = "masih yang tadi"; struct rlimit was, none; CHECK(getrlimit(RLIMIT_NOFILE, &was) == 0); none = was; none.rlim_cur = 3; CHECK(setrlimit(RLIMIT_NOFILE, &none) == 0);
     int code = run_script("/dev/null", "x", "", out, sizeof(out), 1000, NULL); setrlimit(RLIMIT_NOFILE, &was); CHECK(code == -1 && !out[0], "%d %s", code, out);
+    /* A program that the kernel holds isn't waited for forever, and it isn't said that it went well. */
+    hw.child_stays = 1; uint64_t t = now_ms(); code = run_script("-c", "echo ada", "x", out, sizeof(out), 1000, NULL); hw.child_stays = 0; t = now_ms() - t; CHECK(code == -1 && !strcmp(out, "ada\n") && t < 6000, "%d %s %d ms", code, out, (int)t); while (waitpid(-1, NULL, 0) > 0);
 }
 
 /* That there is one connection more, and that they are connected, is seen at the same moment. Whoever looks in between would leave the sound where it is. */
@@ -832,6 +912,22 @@ static void test_joins(const char *root)
     looking = true; for (size_t i = 0; i < ARRAY_LEN(eyes); ++i) CHECK(pthread_create(&eyes[i], NULL, look_all_the_time, NULL) == 0);
     for (unsigned int n = 1; n <= 150; ++n) { asked_for = n; bt_connect("AA:BB:CC:DD:EE:01"); if (!joined(n)) { CHECK(false, "%u", n); break; } }
     looking = false; for (size_t i = 0; i < ARRAY_LEN(eyes); ++i) pthread_join(eyes[i], NULL); CHECK(!too_early, "%d", too_early); bt_stop();
+}
+
+/* Less light at night. Whatever happens in between, the Disc gets back the light it was set to. */
+static void test_light(const char *root)
+{
+    char memo[400]; snprintf(memo, sizeof(memo), "%s/terang", root); extern uint64_t time_skip; uint64_t was = time_skip; hw.screen = 60; power_times(30, 300, 8); power_init(memo); power_light(20); CHECK(hw.screen == 20, "%d", hw.screen); power_light(35); CHECK(hw.screen == 35);
+    time_skip += 21000; power_update(USE_PAUSED); CHECK(hw.screen == 8 && power_screen_dim(), "%d", hw.screen); power_light(10); CHECK(hw.screen <= 10 && hw.screen >= 4 && power_screen_dim(), "%d", hw.screen); power_touch(); CHECK(hw.screen == 10 && !power_screen_dim());
+    time_skip += 31000; power_update(USE_PAUSED); CHECK(hw.screen == 0); power_light(25); CHECK(hw.screen == 0 && power_screen_off()); power_wake(false); CHECK(hw.screen == 25); /* nothing lights up by itself */
+    power_dark(); power_wake(true); CHECK(hw.screen == 1); power_light(30); CHECK(hw.screen == 1); power_show(); CHECK(hw.screen == 30, "%d", hw.screen);
+    power_light(0); CHECK(hw.screen == 60 && !file_exists(memo)); power_light(100); CHECK(hw.screen == 60, "%d", hw.screen); power_light(90); CHECK(hw.screen == 60); /* never brighter than it is set */
+    power_light(15); power_restore(); CHECK(hw.screen == 60 && !file_exists(memo)); power_light(15); CHECK(hw.screen == 15); /* back after a look elsewhere */
+    /* The program ended without a goodbye: the next one doesn't take the light of the night for what the Disc is set to. */
+    { char *kept = read_file(memo, 80, NULL); CHECK(kept); hw.screen = 80; power_init(memo); CHECK(hw.screen == 80 && !file_exists(memo), "%d", hw.screen); if (kept) write_file(memo, kept, strlen(kept)); free(kept); hw.screen = 15; } /* made brighter on the Disc since */
+    CHECK(file_exists(memo)); power_init(memo); CHECK(hw.screen == 60 && !file_exists(memo), "%d", hw.screen); power_light(15); power_light(0); CHECK(hw.screen == 60);
+    static const char *const bad[] = {"", "x", "%s", "%s 0", "%s -5", "%s 101", "%s 99999999999", "lain 30"}; char id[40]; boot_name(id); CHECK(id[0]); for (size_t i = 0; i < ARRAY_LEN(bad); ++i) { char is[90]; snprintf(is, sizeof(is), bad[i], id); write_file(memo, is, strlen(is)); hw.screen = 45; power_init(memo); CHECK(hw.screen == 45, "%zu: %d", i, hw.screen); power_light(15); power_light(0); CHECK(hw.screen == 45); }
+    hw.screen = 5; power_init(memo); power_light(20); CHECK(hw.screen == 5); power_restore(); power_init("/proc/tidak/bisa"); power_light(20); power_restore(); hw.screen = 60; time_skip = was;
 }
 
 /* What was chosen for the sound of each pair of headphones, and where music came from lately. */
@@ -956,6 +1052,36 @@ static char music_folder[300]; static int folders_until;
 static void pull_out(void) { if (--folders_until) return; char away[330]; snprintf(away, sizeof(away), "%s-lepas", music_folder); CHECK(rename(music_folder, away) == 0 && mkdir(music_folder, 0700) == 0); }
 
 /* What came onto the card last comes first, but an album stays an album: its songs in their own order. */
+/* Songs that are still on the card never leave the collection because a folder couldn't be read for once. */
+static void test_unread(const char *root)
+{
+    char m[300], p[400]; snprintf(m, sizeof(m), "%s/baca", root); atomic_bool stop = false; atomic_int found = 0;
+    static const char *const dirs[] = {"Satu", "Dua", "Dua/Dalam"}; for (int d = 0; d < 3; ++d) { snprintf(p, sizeof(p), "%s/%s", m, dirs[d]); make_dirs(p); for (int i = 0; i < 4; ++i) { char name[60], tags[100]; snprintf(name, sizeof(name), "%s/%d lagu.flac", dirs[d], i); snprintf(tags, sizeof(tags), "FAKE\nms=9000\ntitle=T%d%d\nalbum=A%d\nartist=X\n", d, i, d); put(m, name, tags); } } put(m, "Dua/daftar.m3u8", "0 lagu.flac\n");
+    library *all = library_scan(m, NULL, NULL, &stop); CHECK(all && all->track_count == 12 && all->list_count == 1); for (int i = 0; i < 12; ++i) all->tracks[i].added = 1000 + i;
+    static const char *const hides[] = {"2 lagu", "Dalam", "Dua", "daftar", "lagu"}; for (int i = 0; i < 5; ++i) { hw.hides = hides[i]; library *l = library_scan(m, all, &found, &stop); hw.hides = NULL; bool same = l && l->track_count == 12 && l->list_count == 1 && found == 12; for (int k = 0; same && k < 12; ++k) same = !strcmp(l->tracks[k].path, all->tracks[k].path) && l->tracks[k].added == all->tracks[k].added; CHECK(same, "%s: %d lagu, %d daftar", hides[i], l ? l->track_count : -1, l ? l->list_count : -1); library_free(l); }
+    static const char *const shuts[] = {"Satu", "Dua", "Dalam"}; for (int i = 0; i < 3; ++i) { hw.shuts = shuts[i]; library *l = library_scan(m, all, NULL, &stop); hw.shuts = NULL; CHECK(l && l->track_count == 12 && l->list_count == 1, "%s: %d lagu", shuts[i], l ? l->track_count : -1); library_free(l); }
+    /* It can't even be told whether they are there: what is known of them stays. */
+    char was[400], away[400]; snprintf(was, sizeof(was), "%s/Satu", m); snprintf(away, sizeof(away), "%s/lain", root); CHECK(rename(was, away) == 0 && symlink("Satu", was) == 0); library *l = library_scan(m, all, NULL, &stop); CHECK(l && l->track_count == 12 && !strcmp(l->tracks[0].title, all->tracks[0].title)); library_free(l); unlink(was);
+    /* Gone is gone: a folder that was taken away, a song that moved, and one whose name got other capitals is there once. */
+    l = library_scan(m, all, NULL, &stop); CHECK(l && l->track_count == 8); library_free(l); CHECK(rename(away, was) == 0); char a[500], b[500]; snprintf(a, sizeof(a), "%s/Satu/1 lagu.flac", m); snprintf(b, sizeof(b), "%s/Dua/pindah.flac", m); CHECK(rename(a, b) == 0); l = library_scan(m, all, NULL, &stop); CHECK(l && l->track_count == 12 && library_find(l, a) < 0 && library_find(l, b) >= 0); library_free(l); CHECK(rename(b, a) == 0);
+    snprintf(b, sizeof(b), "%s/Satu/1 LAGU.flac", m); CHECK(rename(a, b) == 0 && symlink("1 LAGU.flac", a) == 0); l = library_scan(m, all, NULL, &stop); CHECK(l && l->track_count == 12 && library_find(l, a) < 0 && library_find(l, b) >= 0, "%d", l ? l->track_count : -1); library_free(l); unlink(a); CHECK(link(b, a) == 0); hw.hides = "1 lagu"; l = library_scan(m, all, NULL, &stop); hw.hides = NULL; CHECK(l && l->track_count == 12 && library_find(l, b) >= 0 && library_find(l, a) < 0, "%d: dua kali", l ? l->track_count : -1); library_free(l); library_free(all);
+    /* The same with letters that only a card knows the capitals of. */
+    static const char *const names[][2] = {{"\xC3\xA9lan", "\xC3\x89lan"}, {"\xD0\xBC\xD1\x83\xD0\xB7\xD1\x8B\xD0\xBA\xD0\xB0", "\xD0\x9C\xD1\x83\xD0\xB7\xD1\x8B\xD0\xBA\xD0\xB0"}};
+    for (int i = 0; i < 2; ++i) {
+        snprintf(m, sizeof(m), "%s/huruf%d", root, i); snprintf(a, sizeof(a), "%s/%s", m, names[i][0]); snprintf(b, sizeof(b), "%s/%s", m, names[i][1]); make_dirs(a); put(a, "1.flac", "FAKE\nms=9000\ntitle=satu\nalbum=S\nartist=X\n"); put(a, "2.flac", "FAKE\nms=9000\ntitle=dua lagi\nalbum=S\nartist=X\n"); put(a, "d.m3u8", "1.flac\n");
+        all = library_scan(m, NULL, NULL, &stop); CHECK(all && all->track_count == 2 && all->list_count == 1); all->tracks[0].added = 1000; all->tracks[1].added = 2000; CHECK(rename(a, b) == 0 && symlink(names[i][1], a) == 0);
+        l = library_scan(m, all, NULL, &stop); CHECK(l && l->track_count == 2 && l->list_count == 1, "%d lagu, %d daftar", l ? l->track_count : -1, l ? l->list_count : -1); CHECK(l && l->tracks[0].added + l->tracks[1].added == 3000 && strstr(l->tracks[0].path, names[i][1])); library_free(l); library_free(all);
+    }
+}
+
+/* One album stays one album, whatever some of its songs don't say, and two of the same name stay two. */
+static void test_same_name(const char *root)
+{
+    char m[300], p[400]; snprintf(m, sizeof(m), "%s/nama", root); atomic_bool stop = false; static const struct { const char *file, *artist; } songs[] = {{"a/1.flac", "Xenia"}, {"b/1.flac", ""}, {"b/2.flac", "Xenia"}, {"c/1.flac", "Abba"}, {"c/2.flac", ""}, {"d/1.flac", ""}, {"d/2.flac", ""}, {"e/1.flac", "Queen"}, {"f/1.flac", "Xenia"}, {"f/2.flac", ""}};
+    for (size_t i = 0; i < ARRAY_LEN(songs); ++i) { char tags[200]; snprintf(p, sizeof(p), "%s/%.1s", m, songs[i].file); make_dirs(p); snprintf(tags, sizeof(tags), "FAKE\nms=9000\ntitle=%s\nalbum=Greatest Hits\nalbum_artist=%s\n", songs[i].file, songs[i].artist); put(m, songs[i].file, tags); }
+    library *l = library_scan(m, NULL, NULL, &stop); CHECK(l && l->track_count == 10 && l->album_count == 4, "%d album", l ? l->album_count : -1); int xenia = 0; for (int i = 0; l && i < 10; ++i) for (int k = 0; k < 10; ++k) { char d = path_name(l->tracks[i].path)[-2], e = path_name(l->tracks[k].path)[-2]; bool x = strchr("abf", d) != NULL, y = strchr("abf", e) != NULL; bool one = l->tracks[i].group == l->tracks[k].group; CHECK(one == (d == e || (x && y)), "%c %c", d, e); xenia += x && y && one; } CHECK(xenia == 25); library_free(l);
+}
+
 static void test_newest(const char *root)
 {
     enum { DAY = 86400, HOUR = 3600 }; const long long t = 1790000000;
@@ -1186,15 +1312,18 @@ int main(int argc, char **argv)
     test_words();
     test_text();
     test_language();
-    test_tags(root, argc > 1 ? argv[1] : NULL);
+    test_orders(root); test_tags(root, argc > 1 ? argv[1] : NULL);
     test_store(root);
     test_places(root);
     test_sounds(root);
     test_sizes();
+    test_light(root);
     test_script();
     test_joins(root);
     test_dates();
     test_library(root);
+    test_unread(root);
+    test_same_name(root);
     test_newest(root);
     test_plays(root);
     test_folders(root);

@@ -14,7 +14,7 @@ Halaman ini menjelaskan apa saja yang dibaca, disimpan, dan dikirim Rimakata, se
 | Judul, artis, album, dan durasi lagu yang diputar serta sampai 5 lagu berikutnya di antrean | Saat layar lirik atau kartu lirik dibuka dan lirik sinkron lagu itu belum ada di kartu |
 | Judul, artis, album, dan durasi tiap lagu dari album, playlist, atau koleksi yang kamu pilih, kecuali yang liriknya sudah ada | Setelah kamu mengetuk **Unduh lirik**, lalu **Mulai** (sejak 1.8.0) |
 | Permintaan daftar rilis dan file aplikasinya, tanpa data apa pun tentangmu atau lagumu | Saat kamu mengetuk **Cek pembaruan** atau **Perbarui** (sejak 1.6.0) |
-| Nama dan versi aplikasi (`Rimakata/1.9.0`) | Bersama semua permintaan di atas |
+| Nama dan versi aplikasi (`Rimakata/1.10.0`) | Bersama semua permintaan di atas |
 
 Seperti semua server, yang dihubungi juga melihat alamat internetmu. Permintaannya lewat HTTPS dan sertifikat servernya diperiksa. Kalau server lirik meminta waktu istirahat, Rimakata menurutinya. Tidak ada laporan atau statistik yang dikirim; `laporan.txt` dan `jejak.txt` hanya ada di kartumu sampai kamu sendiri membagikannya.
 
@@ -46,7 +46,7 @@ Mengetuknya sekali lagi langsung mematikannya. Pencarian yang sedang berjalan ik
 | `/usr/data/fiio/db/sysconfig.db` | Bahasa, mode, equalizer, balance, batas volume, fungsi tombol, mati otomatis |
 | `/usr/data/fiio/db/song.db` | Favorit, playlist, dan kurva equalizer |
 | `/usr/data/fiio/db/theme.db` | Susunan layar kunci bawaan, tanpa gambarnya. Hanya untuk `laporan.txt` |
-| Zona waktu Disc | Jam dan tanggal di layar kunci |
+| Zona waktu Disc | Jam dan tanggal di layar kunci, dan jam mulainya mode malam |
 | Ukuran dan sisa ruang kartu TF dan memori Disc | Halaman **Penyimpanan** (sejak 1.9.0). Isi kartunya tidak dibaca untuk ini |
 | Lagu, sampul, lirik, dan playlist di kartu TF | Memutar dan menampilkannya |
 
@@ -58,7 +58,7 @@ File Wi-Fi itu memang berisi sandi, jadi begini perlakuannya:
 ## Yang disimpan
 | Tempat | Isi |
 |---|---|
-| `/usr/data/rimakata` di memori Disc | Lagu dan posisi terakhir, pilihan di Pengaturan, kapasitas baterai yang terukur, alamat headphone Bluetooth terakhir, daftar koleksi, berapa kali tiap lagu kamu dengarkan, 20 daftar yang terakhir kamu putar, equalizer dan crossfeed untuk tiap headphone dan DAC, tempat terakhir di lagu yang lebih dari 20 menit, jam yang terakhir disebut server, antrean yang kamu ubah sendiri, geseran waktu lirik, lirik unduhan tanpa waktu, jaringan Wi-Fi yang ditambahkan di Rimakata, versi yang terakhir dibuka, dan dua tanda: kunjungan yang belum ditutup, dan chip Bluetooth yang perlu dinyalakan dengan cara lama |
+| `/usr/data/rimakata` di memori Disc | Lagu dan posisi terakhir, pilihan di Pengaturan, kapasitas baterai yang terukur, alamat headphone Bluetooth terakhir, daftar koleksi, berapa kali tiap lagu kamu dengarkan, 20 daftar yang terakhir kamu putar, equalizer dan crossfeed untuk tiap headphone dan DAC, tempat terakhir di lagu yang lebih dari 20 menit, jam yang terakhir disebut server, antrean yang kamu ubah sendiri, geseran waktu lirik, lirik unduhan tanpa waktu, jaringan Wi-Fi yang ditambahkan di Rimakata, versi yang terakhir dibuka, kecerahan layar biasa selama mode malam meredupkannya, dan tiga tanda: kunjungan yang belum ditutup, setelan yang gagal dibaca, dan chip Bluetooth yang perlu dinyalakan dengan cara lama |
 | `apps/rimakata` di kartu TF | Playlist, sampul yang diperkecil, `laporan.txt`, dan `jejak.txt` |
 | Di samping lagu | Lirik unduhan yang sinkron (`.lrc`) |
 

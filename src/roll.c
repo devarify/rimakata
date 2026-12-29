@@ -9,6 +9,7 @@
 #include "util.h"
 
 #define ROWS 8 /* one more than can be seen at once */
+static int row_high = 62; /* or as much as larger letters need */
 #define FOOT 104
 #define MOST_RIGHT(lead) ((lead) ? 120 : 160) /* what stands on the right may take this much from the name */
 
@@ -36,13 +37,13 @@ static struct {
 
 static int row_top(int i)
 {
-    return spec.head + i * ROW_HEIGHT;
+    return spec.head + i * row_high;
 }
 
 /* Rows follow the round edge: near the top and the bottom they get narrower, so nothing is cut off. */
 static void curve(int slot, bool again)
 {
-    int y = row_top(rows[slot].shows) - lv_obj_get_scroll_y(box_) + ROW_HEIGHT / 2, far = abs(y - 180) + 19;
+    int y = row_top(rows[slot].shows) - lv_obj_get_scroll_y(box_) + row_high / 2, far = abs(y - 180) + (tall(F18B) + tall(F16)) / 2 - 3;
     int inset = far >= 178 ? 110 : (int)(182 - sqrt(180.0 * 180 - far * far));
     inset = inset < 28 ? 28 : inset > 110 ? 110 : inset;
     if (inset == rows[slot].inset && !again)
@@ -91,10 +92,13 @@ static void fill(int slot, int i)
     int x = lead ? 68 : 14;
     rows[slot].text_x = x;
     rows[slot].right_w = *right ? size.x + 22 : 12;
-    lv_obj_set_pos(rows[slot].title, (lv_coord_t)x, r.sub[0] ? 8 : 18);
+    lv_obj_set_pos(rows[slot].title, (lv_coord_t)x, (lv_coord_t)(r.sub[0] ? 8 : (row_high - tall(F18B)) / 2 - 1));
+    int most = 360 - 2 * 28 - x - rows[slot].right_w;
+    lv_obj_set_style_text_font(rows[slot].title, r.own ? font_that_fits(F18B, r.title, most) : font(F18B), 0);
+    lv_obj_set_style_text_font(rows[slot].sub, r.own ? font_that_fits(F16, r.sub, most) : font(F16), 0);
     lv_obj_set_style_text_color(rows[slot].title, rgb(ink), 0);
     set_words(rows[slot].title, r.title);
-    lv_obj_set_pos(rows[slot].sub, (lv_coord_t)x, 33);
+    lv_obj_set_pos(rows[slot].sub, (lv_coord_t)x, (lv_coord_t)(9 + tall(F18B)));
     lv_obj_set_style_text_color(rows[slot].sub, rgb(colors.dim), 0);
     set_words(rows[slot].sub, r.sub);
     curve(slot, true);
@@ -102,7 +106,7 @@ static void fill(int slot, int i)
 
 static void settle(void)
 {
-    int y = lv_obj_get_scroll_y(box_), first = (y - spec.head) / ROW_HEIGHT;
+    int y = lv_obj_get_scroll_y(box_), first = (y - spec.head) / row_high;
     if (first > spec.count - ROWS + 1)
         first = spec.count - ROWS + 1;
     if (first < 0)
@@ -165,7 +169,7 @@ static void put_down(void)
 
 static void take_up(int y)
 {
-    int i = (y + lv_obj_get_scroll_y(box_) - spec.head) / ROW_HEIGHT, slot = i % ROWS;
+    int i = (y + lv_obj_get_scroll_y(box_) - spec.head) / row_high, slot = i % ROWS;
     if (y + lv_obj_get_scroll_y(box_) < spec.head || i >= spec.count || rows[slot].shows != i || rows[slot].inset > 56)
         return;
     static roll_row r;
@@ -173,9 +177,9 @@ static void take_up(int y)
     spec.describe(i, &r);
     held.from = held.at = i;
     held.scrolled = now_ms();
-    held.obj = filled(lv_obj_get_parent(box_), 28, y - ROW_HEIGHT / 2, 304, ROW_HEIGHT, 14, SURFACE);
+    held.obj = filled(lv_obj_get_parent(box_), 28, y - row_high / 2, 304, row_high, 14, SURFACE);
     lv_obj_clear_flag(held.obj, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_t *title = words(held.obj, 68, r.sub[0] ? 8 : 18, 180, 1, F18B, colors.ink, r.title), *sub = words(held.obj, 68, 33, 180, 1, F16, colors.dim, r.sub);
+    lv_obj_t *title = words(held.obj, 68, r.sub[0] ? 8 : (row_high - tall(F18B)) / 2 - 1, 180, 1, F18B, colors.ink, r.title), *sub = words(held.obj, 68, 9 + tall(F18B), 180, 1, F16, colors.dim, r.sub);
     lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_LEFT, 0);
     lv_obj_set_style_text_align(sub, LV_TEXT_ALIGN_LEFT, 0);
     lv_obj_align(icon(held.obj, r.right, I26, colors.accent), LV_ALIGN_RIGHT_MID, -12, 0);
@@ -196,9 +200,9 @@ static void take_along(int y)
             lv_obj_scroll_to_y(box_, (lv_coord_t)to, LV_ANIM_OFF);
         scroll = to;
     }
-    int top = y - ROW_HEIGHT / 2;
-    lv_obj_set_y(held.obj, (lv_coord_t)(top < 30 ? 30 : top > 268 ? 268 : top));
-    int at = (y + scroll - spec.head) / ROW_HEIGHT;
+    int top = y - row_high / 2;
+    lv_obj_set_y(held.obj, (lv_coord_t)(top < 30 ? 30 : top > 330 - row_high ? 330 - row_high : top));
+    int at = (y + scroll - spec.head) / row_high;
     at = at < 0 ? 0 : at >= spec.count ? spec.count - 1 : at;
     if (at != held.at) {
         held.at = at;
@@ -256,10 +260,13 @@ static void edge_event(lv_event_t *e)
     i = i < 0 ? 0 : i >= spec.count ? spec.count - 1 : i;
     lv_obj_scroll_to_y(box_, (lv_coord_t)(row_top(i) - 150), LV_ANIM_OFF);
     char s[8];
-    library_letter(spec.name(i), s);
+    if (spec.years)
+        snprintf(s, sizeof(s), "%s", spec.name(i));
+    else
+        library_letter(spec.name(i), s);
     if (!letter) {
         letter = filled(lv_obj_get_parent(box_), 140, 140, 80, 80, 40, colors.accent);
-        lv_obj_center(words(letter, 0, 0, 80, 1, F40X, 0x000000, s));
+        lv_obj_center(words(letter, 0, 0, 80, 1, spec.years ? F25X : F40X, 0x000000, s));
     }
     set_words(lv_obj_get_child(letter, 0), s);
 }
@@ -267,6 +274,7 @@ static void edge_event(lv_event_t *e)
 lv_obj_t *roll_create(lv_obj_t *page, const roll_spec *what, int scroll)
 {
     spec = *what;
+    row_high = tall(F18B) + tall(F16) + 17;
     on_letters = false;
     held.from = -1;
     held.obj = NULL;
@@ -277,7 +285,7 @@ lv_obj_t *roll_create(lv_obj_t *page, const roll_spec *what, int scroll)
     lv_obj_set_scrollbar_mode(box_, LV_SCROLLBAR_MODE_OFF);
     box(box_, 0, row_top(spec.count), 1, FOOT); /* makes room to scroll */
     for (int k = 0; k < ROWS; ++k) {
-        lv_obj_t *o = rows[k].obj = box(box_, 28, 0, 304, ROW_HEIGHT);
+        lv_obj_t *o = rows[k].obj = box(box_, 28, 0, 304, row_high);
         rows[k].shows = -1;
         lv_obj_set_style_radius(o, 14, 0);
         lv_obj_set_style_bg_color(o, rgb(colors.ink), LV_STATE_PRESSED);
@@ -287,7 +295,7 @@ lv_obj_t *roll_create(lv_obj_t *page, const roll_spec *what, int scroll)
         rows[k].symbol = icon(o, "", I34, colors.accent);
         lv_obj_align(rows[k].symbol, LV_ALIGN_LEFT_MID, 13, 0);
         rows[k].art = (picture){0};
-        picture_create(&rows[k].art, o, 6, 5);
+        picture_create(&rows[k].art, o, 6, (row_high - COVER_THUMB) / 2);
         rows[k].title = words(o, 0, 0, 200, 1, F18B, colors.ink, "");
         rows[k].sub = words(o, 0, 0, 200, 1, F16, colors.dim, "");
         lv_obj_set_style_text_align(rows[k].title, LV_TEXT_ALIGN_LEFT, 0);
@@ -323,6 +331,11 @@ void roll_close(void)
     on_letters = false;
     held.from = -1; /* it goes with the page */
     held.obj = NULL;
+}
+
+lv_obj_t *roll_part(void)
+{
+    return box_;
 }
 
 bool roll_open(void)
@@ -367,7 +380,7 @@ void roll_pictures(const cover_job *first)
     if (first && first->id)
         jobs[count++] = *first;
     if (box_) {
-        int y = lv_obj_get_scroll_y(box_), top = (y - spec.head) / ROW_HEIGHT;
+        int y = lv_obj_get_scroll_y(box_), top = (y - spec.head) / row_high;
         for (int i = top < 0 ? 0 : top; i < top + ROWS; ++i) {
             int k = i % ROWS;
             if (rows[k].shows == i && rows[k].id) {
@@ -384,7 +397,7 @@ void roll_pictures(const cover_job *first)
         const uint32_t *data = !c ? NULL : rows[k].round ? c->dot : c->thumb;
         if ((const uint8_t *)data == rows[k].art.image.data && !lv_obj_has_flag(rows[k].art.obj, LV_OBJ_FLAG_HIDDEN) == !!data)
             continue;
-        lv_obj_set_pos(rows[k].art.obj, rows[k].round ? 10 : 6, rows[k].round ? 9 : 5);
+        lv_obj_set_pos(rows[k].art.obj, rows[k].round ? 10 : 6, (lv_coord_t)((row_high - (rows[k].round ? COVER_DOT : COVER_THUMB)) / 2));
         picture_set(&rows[k].art, data, rows[k].round ? COVER_DOT : COVER_THUMB, true);
     }
 }

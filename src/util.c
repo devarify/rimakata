@@ -143,6 +143,24 @@ bool replace_on_card(const char *from, const char *to)
     return ok;
 }
 
+size_t whole_letters(const char *s, size_t most)
+{
+    size_t n = strnlen(s, most + 1);
+    if (n > most)
+        for (n = most; n && ((unsigned char)s[n] & 0xC0) == 0x80;)
+            --n;
+    return n;
+}
+
+void boot_name(char out[40])
+{
+    FILE *f = fopen("/proc/sys/kernel/random/boot_id", "re");
+    if (!f || fscanf(f, "%39s", out) != 1)
+        out[0] = '\0';
+    if (f)
+        fclose(f);
+}
+
 long process_age_ms(int pid)
 {
     char path[40], text[600];
@@ -426,6 +444,8 @@ int run_script(const char *script, const char *command, const char *argument, ch
     for (int i = 0; waitpid(child, &status, WNOHANG) == 0; ++i) {
         if (i == 150)
             kill(-child, SIGKILL);
+        if (i == 200) /* the kernel holds it, for a card that doesn't answer for example: nobody can end it, and nobody waits for that */
+            return -1;
         usleep(20000);
     }
     return closed && WIFEXITED(status) ? WEXITSTATUS(status) : -1;

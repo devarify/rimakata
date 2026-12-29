@@ -293,17 +293,24 @@ static void draw_block(jpeg *j, const part *p, const int *c, uint8_t *out)
         return;
     }
     const int32_t (*across)[8] = (const int32_t (*)[8])j->wave[step(nx)], (*down)[8] = (const int32_t (*)[8])j->wave[step(ny)];
+    int wide = 1, high = 1; /* most blocks have only a few slow waves; the others add nothing */
     for (int v = 0; v < ny; ++v)
+        for (int u = 0; u < nx; ++u)
+            if (c[v * 8 + u]) {
+                high = v + 1;
+                wide = u >= wide ? u + 1 : wide;
+            }
+    for (int v = 0; v < high; ++v)
         for (int x = 0; x < nx; ++x) {
             int sum = 0;
-            for (int u = 0; u < nx; ++u)
+            for (int u = 0; u < wide; ++u)
                 sum += c[v * 8 + u] * across[x][u];
             rows[v][x] = sum >> 8;
         }
     for (int y = 0; y < ny; ++y, out += width)
         for (int x = 0; x < nx; ++x) {
             int sum = (128 << 14) + (1 << 13);
-            for (int v = 0; v < ny; ++v)
+            for (int v = 0; v < high; ++v)
                 sum += rows[v][x] * down[y][v];
             out[x] = clamp(sum >> 14);
         }
@@ -438,13 +445,26 @@ static uint8_t *to_rgb(jpeg *j, int *w, int *h)
         return NULL;
     bool plain = j->parts_count == 3 && (j->adobe_rgb || (j->parts[0].id == 'R' && j->parts[1].id == 'G' && j->parts[2].id == 'B'));
     int box = 8 / j->shrink;
-    for (int y = 0; y < *h; ++y)
-        for (int x = 0; x < *w; ++x, o += 3) {
-            int c[3] = {128, 128, 128};
-            for (int i = 0; i < j->parts_count; ++i) {
-                const part *p = &j->parts[i];
-                int u = x * p->h * p->nx / (j->wide * box), v = y * p->v * p->ny / (j->high * box);
-                c[i] = p->pixels[(size_t)v * (size_t)(p->across * p->nx) + (size_t)u];
+    uint16_t *from = malloc((size_t)*w * 3 * sizeof(*from)); /* which column of each part a pixel takes */
+    if (!from) {
+        free(out);
+        return NULL;
+    }
+    for (int i = 0; i < j->parts_count; ++i)
+        for (int x = 0; x < *w; ++x)
+            from[x * 3 + i] = (uint16_t)(x * j->parts[i].h * j->parts[i].nx / (j->wide * box));
+    for (int y = 0; y < *h; ++y) {
+        const uint8_t *row[3] = {0};
+        for (int i = 0; i < j->parts_count; ++i) {
+            const part *p = &j->parts[i];
+            row[i] = p->pixels + (size_t)(y * p->v * p->ny / (j->high * box)) * (size_t)(p->across * p->nx);
+        }
+        const uint16_t *u = from;
+        for (int x = 0; x < *w; ++x, o += 3, u += 3) {
+            int c[3] = {row[0][u[0]], 128, 128};
+            if (row[2]) {
+                c[1] = row[1][u[1]];
+                c[2] = row[2][u[2]];
             }
             if (plain) {
                 for (int i = 0; i < 3; ++i)
@@ -456,6 +476,8 @@ static uint8_t *to_rgb(jpeg *j, int *w, int *h)
             o[1] = clamp((l - 22554 * b - 46802 * r) >> 16);
             o[2] = clamp((l + 116130 * b) >> 16);
         }
+    }
+    free(from);
     return out;
 }
 

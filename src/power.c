@@ -1,7 +1,9 @@
 #include "power.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "disc_hw.h"
 #include "util.h"
@@ -9,21 +11,58 @@
 #define TOUCH_REST_MS 60000
 
 static enum { LIGHT_ON, LIGHT_DIM, LIGHT_OFF } light;
-static unsigned int full = 60;
+static unsigned int full = 60, set = 60; /* now, and what the Disc is set to */
+static char memo[600];
 static uint64_t touched, off_since;
 static bool touch_asleep, waits, rests, finger; /* rests: no touch is to wake the screen; finger: one lies on the glass */
 static int most_s = 30, lyrics_s = 300, lock_s = 8;
 
-void power_init(void)
+void power_init(const char *file)
 {
     unsigned int now = 0;
+    int before = 0; /* there is one only when the program ended without power_restore */
+    char *left = read_file(file, 80, NULL), id[40], whose[40];
+    boot_name(id);
+    if (!left || !*id || sscanf(left, "%39s %d", whose, &before) != 2 || strcmp(whose, id))
+        before = 0;
+    free(left);
+    unlink(file);
+    snprintf(memo, sizeof(memo), "%s", file);
     light = LIGHT_ON;
     touched = now_ms();
     touch_asleep = finger = false;
-    if (disc_hw_backlight_get(&now) == 0 && now > 0)
+    bool known = disc_hw_backlight_get(&now) == 0 && now > 0;
+    if (before > 0 && before <= 100 && (!known || now < (unsigned int)before)) /* brighter than that it was made on the Disc since */
+        disc_hw_screen_set(full = (unsigned int)before);
+    else if (known)
         full = now;
     else
         disc_hw_screen_set(full);
+    set = full;
+}
+
+static unsigned int dimmed(void)
+{
+    unsigned int low = full / 4 < 4 ? 4 : full / 4;
+    return low < full ? low : full;
+}
+
+void power_light(int percent)
+{
+    unsigned int want = percent > 0 && (unsigned int)percent < set ? (unsigned int)percent : set;
+    if (want == full)
+        return;
+    if (full == set) {
+        char text[80], id[40];
+        boot_name(id);
+        int n = snprintf(text, sizeof(text), "%s %u\n", id, set);
+        write_file(memo, text, (size_t)n);
+    }
+    full = want;
+    if (light != LIGHT_OFF && !waits)
+        disc_hw_backlight_set(light == LIGHT_DIM ? dimmed() : full);
+    if (full == set)
+        unlink(memo);
 }
 
 void power_times(int most, int lyrics, int lock)
@@ -126,9 +165,8 @@ int power_update(screen_use use)
     }
     if (idle >= dim) {
         if (light == LIGHT_ON) {
-            unsigned int low = full / 4 < 4 ? 4 : full / 4;
-            if (low < full)
-                disc_hw_backlight_set(low);
+            if (dimmed() < full)
+                disc_hw_backlight_set(dimmed());
             light = LIGHT_DIM;
         }
         return dark - idle > 60000 ? 60000 : (int)(dark - idle);
@@ -170,6 +208,7 @@ bool power_screen_dim(void)
 
 void power_restore(void)
 {
+    power_light(0);
     power_wake(false);
     power_show();
 }

@@ -26,6 +26,10 @@ int lists_size(int i); /* songs found last time */
 
 /* -1 when it can't be made. An empty name gets "Playlist 1", "Playlist 2" and so on. */
 int lists_create(const char *name);
+/* Its new number: they are sorted by name. The same number and nothing written for the name it has, or for an empty one. */
+#define LISTS_FAILED -1
+#define LISTS_TAKEN -2
+int lists_rename(int i, const char *name);
 bool lists_add(int i, const char *song);
 /* The ones of these songs that aren't in it yet. How many that were, or -1 when it can't be changed. */
 int lists_add_all(int i, const library *lib, const int *tracks, int count);

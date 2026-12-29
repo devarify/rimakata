@@ -23,6 +23,16 @@
 #pragma GCC diagnostic ignored "-Wsign-compare"
 #define STB_IMAGE_IMPLEMENTATION
 #define STB_IMAGE_STATIC
+/* A small file can say that it is a small picture and still unpack to hundreds of megabytes. One that
+ * may be read as a whole (see ENOUGH) never needs so much at once: eight bytes a pixel. */
+#define PICTURE_MOST (20u << 20)
+static void *picture_room(void *old, size_t size)
+{
+    return size > PICTURE_MOST ? NULL : realloc(old, size);
+}
+#define STBI_MALLOC(size) picture_room(NULL, size)
+#define STBI_REALLOC(old, size) picture_room(old, size)
+#define STBI_FREE(old) free(old)
 #define STBI_NO_STDIO
 #define STBI_ONLY_JPEG
 #define STBI_ONLY_PNG
@@ -117,30 +127,50 @@ enum { SMALL = 56 }; /* what lists need, kept apart so a long list opens fast */
 static void square(const uint8_t *in, int w, int h, uint8_t *out, int size)
 {
     int side = w < h ? w : h, left = (w - side) / 2, top = (h - side) / 2;
-    for (int y = 0; y < size; ++y)
-        for (int x = 0; x < size; ++x, out += 3) {
-            if (side >= size) {
-                int x0 = x * side / size, x1 = (x + 1) * side / size, y0 = y * side / size, y1 = (y + 1) * side / size;
-                uint32_t sum[3] = {0}, area = (uint32_t)((x1 - x0) * (y1 - y0));
-                for (int v = y0; v < y1; ++v)
-                    for (int u = x0; u < x1; ++u)
-                        for (int c = 0; c < 3; ++c)
-                            sum[c] += in[((top + v) * w + left + u) * 3 + c];
-                for (int c = 0; c < 3; ++c)
-                    out[c] = (uint8_t)(sum[c] / area);
-                continue;
+    if (side == size) { /* already right: the covers that are kept are */
+        for (int y = 0; y < size; ++y)
+            memcpy(out + y * size * 3, in + ((top + y) * w + left) * 3, (size_t)size * 3);
+        return;
+    }
+    int at[COVER_FULL + 1]; /* where each column begins, or its place times 256 */
+    in += (top * w + left) * 3;
+    if (side > size) {
+        for (int x = 0; x <= size; ++x)
+            at[x] = x * side / size;
+        for (int y = 0; y < size; ++y) {
+            const uint8_t *from = in + at[y] * w * 3;
+            int rows = at[y + 1] - at[y];
+            for (int x = 0; x < size; ++x, out += 3) {
+                int wide = at[x + 1] - at[x];
+                uint32_t r = 0, g = 0, b = 0, area = (uint32_t)(wide * rows);
+                for (int v = 0; v < rows; ++v)
+                    for (const uint8_t *p = from + (v * w + at[x]) * 3, *end = p + wide * 3; p < end; p += 3) {
+                        r += p[0];
+                        g += p[1];
+                        b += p[2];
+                    }
+                out[0] = (uint8_t)(r / area);
+                out[1] = (uint8_t)(g / area);
+                out[2] = (uint8_t)(b / area);
             }
-            int u = (2 * x + 1) * side * 128 / size - 128, v = (2 * y + 1) * side * 128 / size - 128;
-            u = u < 0 ? 0 : u;
-            v = v < 0 ? 0 : v;
-            int x0 = u >> 8, y0 = v >> 8, fx = u & 255, fy = v & 255, x1 = x0 + 1 < side ? x0 + 1 : x0, y1 = y0 + 1 < side ? y0 + 1 : y0;
+        }
+        return;
+    }
+    for (int x = 0; x < size; ++x) {
+        int u = (2 * x + 1) * side * 128 / size - 128;
+        at[x] = u < 0 ? 0 : u;
+    }
+    for (int y = 0; y < size; ++y) {
+        int y0 = at[y] >> 8, fy = at[y] & 255;
+        const uint8_t *over = in + y0 * w * 3, *under = y0 + 1 < side ? over + w * 3 : over;
+        for (int x = 0; x < size; ++x, out += 3) {
+            int x0 = (at[x] >> 8) * 3, fx = at[x] & 255, x1 = x0 + 3 < side * 3 ? x0 + 3 : x0;
             for (int c = 0; c < 3; ++c) {
-#define AT(px, py) in[((top + (py)) * w + left + (px)) * 3 + c]
-                int a = AT(x0, y0) * (256 - fx) + AT(x1, y0) * fx, b = AT(x0, y1) * (256 - fx) + AT(x1, y1) * fx;
-#undef AT
+                int a = over[x0 + c] * (256 - fx) + over[x1 + c] * fx, b = under[x0 + c] * (256 - fx) + under[x1 + c] * fx;
                 out[c] = (uint8_t)((a * (256 - fy) + b * fy) >> 16);
             }
         }
+    }
 }
 
 /* When memory runs out, the whole Disc stands still, and its watchdog starts it again. So nothing here may come near that:
@@ -294,14 +324,11 @@ static uint32_t *fade(const uint8_t *rgb, uint32_t ground, bool photo)
     uint32_t *out = malloc(COVER_FULL * COVER_FULL * 4);
     for (int y = 0; out && y < COVER_FULL; ++y) {
         double t = photo ? smooth(125, 208, y) : fmax(0.6 * (1 - smooth(10, 105, y)), smooth(50, 190, y) * 0.97);
-        int k = (int)(t * 256);
-        for (int x = 0; x < COVER_FULL; ++x) {
-            const uint8_t *p = rgb + (y * COVER_FULL + x) * 3;
-            uint32_t v = 255;
-            for (int c = 0; c < 3; ++c)
-                v = v << 8 | (uint32_t)((p[c] * (256 - k) + (int)(ground >> (16 - c * 8) & 255) * k) >> 8);
-            out[y * COVER_FULL + x] = v;
-        }
+        uint32_t k = (uint32_t)(t * 256), r = (ground >> 16 & 255) * k, g = (ground >> 8 & 255) * k, b = (ground & 255) * k;
+        const uint8_t *p = rgb + y * COVER_FULL * 3;
+        uint32_t *o = out + y * COVER_FULL;
+        for (int x = 0; x < COVER_FULL; ++x, p += 3)
+            o[x] = 0xFF000000 | (p[0] * (256 - k) + r) >> 8 << 16 | (p[1] * (256 - k) + g) >> 8 << 8 | (p[2] * (256 - k) + b) >> 8;
     }
     return out;
 }
@@ -599,17 +626,18 @@ static uint32_t *out_of_focus(const uint8_t *few)
             int spot = from[y] + j;
             row[j] = wide[spot < 0 ? 0 : spot >= SPOTS ? SPOTS - 1 : spot];
         }
+        const uint16_t *a = row[0], *b = row[1], *c = row[2], *d = row[3];
+        uint32_t s0 = (uint32_t)share[y][0], s1 = (uint32_t)share[y][1], s2 = (uint32_t)share[y][2], s3 = (uint32_t)share[y][3], *o = out + y * COVER_FULL;
+        int high = (y - half) * (y - half);
         for (int x = 0; x < COVER_FULL; ++x) {
-            int away = ((x - half) * (x - half) + (y - half) * (y - half)) * 256 / (half * half);
-            uint32_t light = 256 - (uint32_t)((away > 256 ? 256 : away) * (away > 256 ? 256 : away) * 120 >> 16), v = 255;
+            int away = ((x - half) * (x - half) + high) * 256 / (half * half);
+            away = away > 256 ? 256 : away;
+            uint32_t light = 256 - (uint32_t)(away * away * 120 >> 16);
             noise = noise * 1664525u + 1013904223u;
-            for (int k = 0; k < 3; ++k) {
-                uint32_t sum = 0;
-                for (int j = 0; j < 4; ++j)
-                    sum += (uint32_t)share[y][j] * row[j][x * 3 + k];
-                v = v << 8 | (sum * light + (noise >> 8)) >> 24;
-            }
-            out[y * COVER_FULL + x] = v;
+            uint32_t grain = noise >> 8, r = s0 * a[0] + s1 * b[0] + s2 * c[0] + s3 * d[0], g = s0 * a[1] + s1 * b[1] + s2 * c[1] + s3 * d[1];
+            uint32_t bl = s0 * a[2] + s1 * b[2] + s2 * c[2] + s3 * d[2];
+            a += 3, b += 3, c += 3, d += 3;
+            *o++ = 0xFF000000 | (r * light + grain) >> 24 << 16 | (g * light + grain) >> 24 << 8 | (bl * light + grain) >> 24;
         }
     }
     free(wide);

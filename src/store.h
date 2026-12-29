@@ -32,6 +32,9 @@ typedef struct {
     int dark_after, lyrics_dark; /* seconds until the screen goes dark; on lyrics 0 is never */
     int lyrics_back;  /* what is behind the lyrics, one of BACK_ or BACK_COLOR + a theme */
     int lyrics_size;  /* of their letters, 0 to LYRICS_SIZES - 1 */
+    bool menu_large;  /* larger letters in the menus */
+    int album_sort, song_sort; /* a sort_by */
+    int night, night_from, night_to, night_light; /* 0 off, 1 by the clock, 2 always; two hours that differ; percent, 0 when none was chosen yet */
     int battery_mah;  /* as measured, or 0 */
     bool carry_on;    /* songs like the last one follow when the queue is over; on at first */
     int repeat;       /* 0 off, 1 all, 2 one */

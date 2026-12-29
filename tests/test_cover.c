@@ -140,6 +140,16 @@ static void test_scene(void)
     printf("  sampul buram: beda titik bersebelahan paling besar %d, kontras paling rendah %.1f\n", worst, least);
 }
 
+/* A small file that says it is a small picture, and unpacks to fifty megabytes. */
+static void test_swollen(void)
+{
+    enum { ROUNDS = 200000 }; static uint8_t z[ROUNDS * 13 / 8 + 100]; size_t bit = 0; uint8_t head[] = {0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 1, 0xF4, 0, 0, 1, 0xF4, 8, 2, 0, 0, 0, 0, 0, 0, 0};
+    #define BITS(v, n) for (int b = (n) - 1; b >= 0; --b, ++bit) if ((v) >> b & 1) z[bit / 8] |= (uint8_t)(1 << bit % 8)
+    z[0] = 0x78; z[1] = 0x01; bit = 16; BITS(1, 1); BITS(2, 2); BITS(0x30, 8); for (int i = 0; i < ROUNDS; ++i) { BITS(0xC5, 8); BITS(0, 5); } BITS(0, 7); size_t n = bit / 8 + 5; uint8_t part[8] = {(uint8_t)(n >> 24), (uint8_t)(n >> 16), (uint8_t)(n >> 8), (uint8_t)n, 'I', 'D', 'A', 'T'}, end[] = {0, 0, 0, 0, 0, 0, 0, 0, 'I', 'E', 'N', 'D', 0, 0, 0, 0};
+    unlink(at("album/cover.jpg")); FILE *f = fopen(at("album/cover.png"), "wb"); fwrite(head, 1, sizeof(head), f); fwrite(part, 1, 8, f); fwrite(z, 1, n, f); fwrite(end, 1, sizeof(end), f); fclose(f); setenv("RIMAKATA_MEMORY", "2000", 1);
+    f = fopen("/proc/self/clear_refs", "w"); if (f) { fputs("5", f); fclose(f); } long before = status("VmRSS:"); cover *c = cover_make(at("album/lagu.flac"), 4242, at("simpan"), true); long peak = status("VmHWM:") - before; printf("  gambar yang membengkak: %zu KB, puncak %.1f MB\n", n >> 10, (double)peak / 1024); CHECK(c && c->full && peak < 34 << 10, "%ld KB", peak); cover_free(c); unsetenv("RIMAKATA_MEMORY"); unlink(at("album/cover.png"));
+}
+
 static void test_broken(const char *folder)
 {
     static const char *const all[] = {"420-300.jpg", "444-500.jpg", "prog-640.jpg", "422-1500.jpg", "abu-800.jpg"}; char path[600]; srand(11); int read = 0, tried = 0;
@@ -209,7 +219,7 @@ static void test_guard(void)
 int main(int argc, char **argv)
 {
     if (argc < 3 || !mkdtemp(root)) return 2;
-    if (!strcmp(argv[2], "baca")) { test_right(argv[1]); test_memory(argv[1]); test_place(argv[1]); test_scene(); }
+    if (!strcmp(argv[2], "baca")) { test_right(argv[1]); test_memory(argv[1]); test_swollen(); test_place(argv[1]); test_scene(); }
     else if (!strcmp(argv[2], "rusak")) test_broken(argv[1]);
     else test_guard();
     char cmd[100]; snprintf(cmd, sizeof(cmd), "rm -rf '%s'", root); if (system(cmd)) return 2;

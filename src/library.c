@@ -2,6 +2,8 @@
 
 #include <ctype.h>
 #include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,7 +17,7 @@
 #define MAX_TRACKS 20000
 #define MAX_DEPTH 8
 #define MAX_LISTS 200
-#define INDEX_HEADER "rimakata-index 4\n" /* up to 1.6.0 a row ends before the date the song came, and those versions leave out what is behind their end */
+#define INDEX_HEADER "rimakata-index 4\n" /* up to 1.6.0 a row ends before the date the song came, and up to 1.9.0 before the year; those versions leave out what is behind their end */
 #define ONE_VISIT 3600 /* seconds: songs of an album came together when no more than this lies between one and the next */
 
 static const char *const audio_ext[] = {"flac", "mp3", "wav", "m4a", "aac", "ogg", "opus", "ape", "wma", "aif", "aiff", "dsf", "dff"};
@@ -102,17 +104,20 @@ int library_find(const library *lib, const char *path)
     return -1;
 }
 
-/* Songs belong together when the album name matches and the album artist (or folder) does too. */
+static int compare_folder(const track *a, const track *b)
+{
+    size_t x = (size_t)(path_name(a->path) - a->path), y = (size_t)(path_name(b->path) - b->path);
+    int c = strncmp(a->path, b->path, x < y ? x : y);
+    return c ? c : x < y ? -1 : x > y;
+}
+
+/* Songs belong together when the album name matches and the album artist does too, or the folder where nobody says one. */
 static int compare_album(const track *a, const track *b)
 {
     int c = strcasecmp(a->album, b->album);
-    if (c)
-        return c;
-    if (a->album_artist[0] && b->album_artist[0])
-        return strcasecmp(a->album_artist, b->album_artist);
-    size_t x = (size_t)(path_name(a->path) - a->path), y = (size_t)(path_name(b->path) - b->path);
-    c = strncmp(a->path, b->path, x < y ? x : y);
-    return c ? c : x < y ? -1 : x > y;
+    if (!c && a->owner && b->owner)
+        return strcasecmp(a->owner, b->owner);
+    return c ? c : a->owner || b->owner ? !a->owner - !b->owner : compare_folder(a, b);
 }
 
 static int compare_track(const void *pa, const void *pb)
@@ -124,6 +129,40 @@ static int compare_track(const void *pa, const void *pb)
     if (!c)
         c = a->track - b->track;
     return c ? c : strcmp(a->path, b->path);
+}
+
+/* A song that doesn't say whose album it is belongs to the one next to it in the folder that does. The songs are sorted: of each
+ * album those come first that say it. True when they have to be sorted again. */
+static bool find_owners(track *tracks, int count)
+{
+    bool found = false;
+    for (int first = 0, i = 0; i < count; ++i) {
+        if (strcasecmp(tracks[first].album, tracks[i].album))
+            first = i;
+        if (tracks[i].owner)
+            continue;
+        const char *owner = NULL;
+        if (i > first && !tracks[i - 1].album_artist[0] && !compare_folder(&tracks[i - 1], &tracks[i]))
+            owner = tracks[i - 1].owner; /* asked already */
+        else
+            for (int k = first; k < i && !owner; ++k)
+                if (tracks[k].album_artist[0] && !compare_folder(&tracks[k], &tracks[i]))
+                    owner = tracks[k].album_artist;
+        found |= owner != NULL;
+        tracks[i].owner = owner;
+    }
+    return found;
+}
+
+static void sort_albums(track *tracks, int count)
+{
+    for (int i = 0; i < count; ++i)
+        tracks[i].owner = tracks[i].album_artist[0] ? tracks[i].album_artist : NULL;
+    if (!count)
+        return;
+    qsort(tracks, (size_t)count, sizeof(*tracks), compare_track);
+    if (find_owners(tracks, count))
+        qsort(tracks, (size_t)count, sizeof(*tracks), compare_track);
 }
 
 static library *finish(track *tracks, int count, char **lists, int list_count)
@@ -141,8 +180,7 @@ static library *finish(track *tracks, int count, char **lists, int list_count)
         free(lib);
         return NULL;
     }
-    if (count)
-        qsort(tracks, (size_t)count, sizeof(*tracks), compare_track);
+    sort_albums(tracks, count);
     int groups = 0;
     for (int i = 0; i < count; ++i) {
         if (i == 0 || compare_album(&tracks[i - 1], &tracks[i]))
@@ -211,10 +249,11 @@ groups library_groups(const library *lib, group_kind kind)
             if (!*name && (parts || rest))
                 continue;
             if (count == room) {
-                entry *more = realloc(all, sizeof(*all) * (size_t)(room *= 2));
+                entry *more = realloc(all, sizeof(*all) * (size_t)room * 2);
                 if (!more)
                     break;
                 all = more;
+                room *= 2;
             }
             if ((all[count].name = text_dup(name)))
                 all[count++].track = i;
@@ -256,24 +295,6 @@ void groups_free(groups *g)
     *g = (groups){0};
 }
 
-static const library *title_context;
-static int compare_title(const void *pa, const void *pb)
-{
-    int a = *(const int *)pa, b = *(const int *)pb;
-    int c = library_compare_names(title_context->tracks[a].title, title_context->tracks[b].title);
-    return c ? c : a - b;
-}
-
-int *library_by_title(const library *lib)
-{
-    int *out = malloc(sizeof(int) * (size_t)(lib->track_count ? lib->track_count : 1));
-    for (int i = 0; out && i < lib->track_count; ++i)
-        out[i] = i;
-    title_context = lib; /* only the UI asks */
-    if (out)
-        qsort(out, (size_t)lib->track_count, sizeof(int), compare_title);
-    return out;
-}
 
 typedef struct {
     int64_t came, album_came;
@@ -317,6 +338,68 @@ int *library_newest(const library *lib, int most, int *count)
     return out;
 }
 
+typedef struct {
+    int64_t late;           /* the later, the nearer to the top */
+    const char *text, *name; /* what counts next */
+    int place;
+} sortable;
+
+static int compare_sortable(const void *pa, const void *pb)
+{
+    const sortable *a = pa, *b = pb;
+    int c = (a->late < b->late) - (a->late > b->late);
+    if (!c)
+        c = library_compare_names(a->text, b->text);
+    if (!c)
+        c = library_compare_names(a->name, b->name);
+    return c ? c : a->place - b->place;
+}
+
+static int *sorted(sortable *all, int count)
+{
+    int *out = all ? malloc(sizeof(int) * (size_t)(count + 1)) : NULL;
+    if (out && count)
+        qsort(all, (size_t)count, sizeof(*all), compare_sortable);
+    for (int i = 0; out && i < count; ++i)
+        out[i] = all[i].place;
+    free(all);
+    return out;
+}
+
+static const char *artist_of(const track *t)
+{
+    return *t->artist ? t->artist : t->album_artist;
+}
+
+int *library_songs_by(const library *lib, sort_by what)
+{
+    int count = lib->track_count;
+    if (what == SORT_NEWEST)
+        return library_newest(lib, count, &count);
+    sortable *all = malloc(sizeof(*all) * (size_t)(count + 1));
+    for (int i = 0; all && i < count; ++i) {
+        const track *t = &lib->tracks[i];
+        all[i] = (sortable){.late = what == SORT_YEAR && t->year > 0 ? t->year : 0, .text = what == SORT_NAME ? t->title : what == SORT_ARTIST ? artist_of(t) : "", .name = "", .place = i};
+    }
+    return sorted(all, count);
+}
+
+int *library_albums_by(const library *lib, sort_by what)
+{
+    sortable *all = malloc(sizeof(*all) * (size_t)(lib->album_count + 1));
+    for (int i = 0; all && i < lib->album_count; ++i) {
+        const track *t = &lib->tracks[lib->albums[i].first];
+        all[i] = (sortable){.text = "", .name = t->album, .place = i};
+        for (int k = 0; k < lib->albums[i].count; ++k) {
+            int64_t late = what == SORT_YEAR ? t[k].year : what == SORT_NEWEST ? t[k].added : 0;
+            all[i].late = late > all[i].late ? late : all[i].late; /* songs of a collection have years of their own */
+            if (what == SORT_ARTIST && !*all[i].text)
+                all[i].text = *t[k].album_artist ? t[k].album_artist : t[k].artist;
+        }
+    }
+    return sorted(all, lib->album_count);
+}
+
 /* ---- scan ---- */
 
 typedef struct {
@@ -326,6 +409,7 @@ typedef struct {
     int count, room;
     const library *known;
     int *by_path; /* known tracks sorted by path */
+    bool *seen;   /* of each known track: it is there */
     int met;      /* how many of them are still there */
     atomic_int *found;
     atomic_bool *stop;
@@ -372,17 +456,44 @@ static bool add(scan *s, const track *t)
     return true;
 }
 
+/* A card doesn't care about capitals, in any alphabet. What they are outside of ASCII only the kernel knows, so any such letters
+ * may be the same here, and whoever asks also looks at the size and the date. */
+static bool alike(const char *a, const char *b)
+{
+    while (*a || *b) {
+        if (*a & 0x80 && *b & 0x80) {
+            while (*a & 0x80)
+                ++a;
+            while (*b & 0x80)
+                ++b;
+        } else if (tolower((unsigned char)*a++) != tolower((unsigned char)*b++))
+            return false;
+    }
+    return true;
+}
+
 /* The same file in another folder, or NULL. A copy next to it is another song. A card doesn't care about capitals: with others
  * the old path still leads to this file. */
 static const track *moved_track(const scan *s, const char *path, const track *t)
 {
     for (int i = 0; s->known && i < s->known->track_count; ++i) {
         const track *k = &s->known->tracks[i];
-        if (k->size == t->size && k->mtime == t->mtime && !strcasecmp(path_name(k->path), path_name(path)) &&
-            (!strcasecmp(k->path, path) || !file_exists(k->path)))
+        if (k->size == t->size && k->mtime == t->mtime && alike(path_name(k->path), path_name(path)) &&
+            (alike(k->path, path) || !file_exists(k->path)))
             return k;
     }
     return NULL;
+}
+
+/* It opens and gives something: whatever isn't found in it will not be there the next time either. */
+static bool can_read(const char *path)
+{
+    char some[512];
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    ssize_t n = fd < 0 ? -1 : read(fd, some, sizeof(some));
+    if (fd >= 0)
+        close(fd);
+    return n >= 0;
 }
 
 static void add_file(scan *s, const char *path, const struct stat *st)
@@ -392,6 +503,8 @@ static void add_file(scan *s, const char *path, const struct stat *st)
     t.added = was && was->added ? was->added : st->st_ctime > 0 ? st->st_ctime : st->st_mtime; /* on a card this is when it was written there */
     t.group = !was; /* new here; finish() writes the album over it */
     s->met += was != NULL;
+    if (was && s->seen)
+        s->seen[was - s->known->tracks] = true;
     if (old && old->size == t.size && old->mtime == t.mtime) {
         t.title = text_dup(old->title);
         t.artist = text_dup(old->artist);
@@ -399,6 +512,10 @@ static void add_file(scan *s, const char *path, const struct stat *st)
         t.album_artist = text_dup(old->album_artist);
         t.genre = text_dup(old->genre);
         t.disc = old->disc;
+        if ((t.year = old->year) < 0) { /* from before 1.10.0. What else is known stays, even if the card gives an error now; then it is asked again */
+            track_info info;
+            t.year = tags_read(path, &info) ? info.year : can_read(path) ? 0 : -1;
+        }
         t.track = old->track;
         t.duration_ms = old->duration_ms;
     } else {
@@ -416,6 +533,7 @@ static void add_file(scan *s, const char *path, const struct stat *st)
         t.album_artist = text_dup(info.album_artist);
         t.genre = text_dup(info.genre);
         t.disc = info.disc;
+        t.year = info.year;
         t.track = info.track;
         t.duration_ms = info.duration_ms;
     }
@@ -457,6 +575,61 @@ static void walk(scan *s, const char *dir, int depth)
     closedir(d);
 }
 
+static bool has_song(const scan *s, int count, const char *path, const struct stat *st)
+{
+    for (int i = 0; i < count; ++i)
+        if (s->tracks[i].size == st->st_size && s->tracks[i].mtime == st->st_mtime && alike(s->tracks[i].path, path))
+            return true;
+    return false;
+}
+
+/* st: NULL if the card gives no answer */
+static bool has_list(const scan *s, int count, const char *path, const struct stat *st)
+{
+    struct stat other;
+    for (int i = 0; i < count; ++i)
+        if (!strcasecmp(s->lists[i], path) ||
+            (st && alike(s->lists[i], path) && lstat(s->lists[i], &other) == 0 && other.st_size == st->st_size && other.st_mtime == st->st_mtime))
+            return true;
+    return false;
+}
+
+/* 1: it is there, 0: it isn't, -1: the card gives no answer. */
+static int on_card(const char *path, struct stat *st)
+{
+    if (lstat(path, st) == 0)
+        return S_ISREG(st->st_mode);
+    return errno == ENOENT || errno == ENOTDIR ? 0 : -1;
+}
+
+/* When a part of a card can't be read, the kernel says nothing: a folder just seems to have less in it. So nothing that was known
+ * is taken for gone before it was asked for by its name, and what can't be told stays as it was. */
+static void look_again(scan *s)
+{
+    int count = s->count, back = 0;
+    for (int i = 0; i < s->known->track_count && !*s->stop && s->count < MAX_TRACKS; ++i) {
+        const track *k = &s->known->tracks[i];
+        struct stat st;
+        int there = s->seen[i] ? 0 : on_card(k->path, &st);
+        if (there < 0)
+            st = (struct stat){.st_mode = S_IFREG, .st_size = (off_t)k->size, .st_mtime = (time_t)k->mtime};
+        if (!there || has_song(s, count, k->path, &st)) /* a name with other capitals leads to the same file on a card */
+            continue;
+        add_file(s, k->path, &st);
+        ++back;
+    }
+    for (int i = 0, lists = s->list_count; i < s->known->list_count && !*s->stop; ++i) {
+        struct stat st;
+        int there = has_list(s, lists, s->known->lists[i], NULL) ? 0 : on_card(s->known->lists[i], &st);
+        if (there && !(there > 0 && has_list(s, lists, s->known->lists[i], &st))) {
+            add_list(s, s->known->lists[i]);
+            ++back;
+        }
+    }
+    if (back)
+        note("the card left out %d files that are there", back);
+}
+
 static int *sort_by_path(const library *lib)
 {
     int *order = malloc(sizeof(int) * (size_t)(lib->track_count + 1));
@@ -485,11 +658,15 @@ library *library_scan(const char *root, const library *known, atomic_int *found,
     scan s = {.known = known, .found = found, .stop = stop};
     if (known && known->track_count)
         s.by_path = sort_by_path(known);
+    s.seen = known ? calloc((size_t)known->track_count + 1, sizeof(bool)) : NULL;
     struct stat before = {0}, after = {0};
     stat(root, &before);
     walk(&s, root, 0);
+    if (s.seen)
+        look_again(&s);
     stat(root, &after);
     free(s.by_path);
+    free(s.seen);
     /* Some computers put the date of the original on the card. So what wasn't there the last time is newer than all that was.
      * But on another card the dates are all there is. */
     int64_t newest = 0;
@@ -515,8 +692,8 @@ bool library_save(const library *lib, const char *index_path)
     fputs(INDEX_HEADER, f);
     for (int i = 0; i < lib->track_count; ++i) {
         const track *t = &lib->tracks[i];
-        fprintf(f, "%s\t%lld\t%lld\t%d\t%d\t%d\t%s\t%s\t%s\t%s\t%s\t%lld\n", t->path, (long long)t->size, (long long)t->mtime,
-                t->disc, t->track, (int)t->duration_ms, t->title, t->artist, t->album, t->album_artist, t->genre, (long long)t->added);
+        fprintf(f, "%s\t%lld\t%lld\t%d\t%d\t%d\t%s\t%s\t%s\t%s\t%s\t%lld\t%d\n", t->path, (long long)t->size, (long long)t->mtime,
+                t->disc, t->track, (int)t->duration_ms, t->title, t->artist, t->album, t->album_artist, t->genre, (long long)t->added, t->year);
     }
     for (int i = 0; i < lib->list_count; ++i)
         fprintf(f, "@%s\n", lib->lists[i]);
@@ -544,9 +721,9 @@ library *library_load(const char *index_path)
             row = end + 1;
             continue;
         }
-        char *field[12];
+        char *field[13];
         int n = 0;
-        for (char *p = row; p && n < 12; ++n) {
+        for (char *p = row; p && n < 13; ++n) {
             field[n] = p;
             if ((p = strchr(p, '\t')))
                 *p++ = '\0';
@@ -558,7 +735,7 @@ library *library_load(const char *index_path)
             track t = {.path = text_dup(field[0]), .size = atoll(field[1]), .mtime = atoll(field[2]),
                        .disc = atoi(field[3]), .track = atoi(field[4]), .duration_ms = atoi(field[5]),
                        .title = text_dup(clean[0]), .artist = text_dup(clean[1]),
-                       .album = text_dup(clean[2]), .album_artist = text_dup(clean[3]), .genre = text_dup(clean[4]), .added = n > 11 ? atoll(field[11]) : 0};
+                       .album = text_dup(clean[2]), .album_artist = text_dup(clean[3]), .genre = text_dup(clean[4]), .added = n > 11 ? atoll(field[11]) : 0, .year = n > 12 ? atoi(field[12]) : -1};
             if (t.duration_ms < 0)
                 t.duration_ms = 0;
             if (t.added < 0)

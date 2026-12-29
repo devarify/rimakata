@@ -8,7 +8,10 @@
  * USE_LOCKED: a touch woke it, but nobody opened it. It soon goes dark again, and then only the power key wakes it. */
 typedef enum { USE_PAUSED, USE_PLAYING, USE_SLOW, USE_READING, USE_PHOTO, USE_LOCKED } screen_use;
 
-void power_init(void);
+/* memo: a file that keeps the light the Disc is set to while there is less. It counts until the Disc is switched off. */
+void power_init(const char *memo);
+/* Less light than the Disc is set to, in percent like that; 0: as it is set. A dark screen stays dark. */
+void power_light(int percent);
 /* Seconds until the screen goes dark: on most pages, on lyrics that move (0: never), and while it is locked. */
 void power_times(int most, int lyrics, int lock);
 /* Dims and switches off when nothing was touched for a while. Returns ms until it wants to be asked again. */
@@ -27,7 +30,7 @@ bool power_screen_off(void);
 /* When it last went dark. */
 uint64_t power_dark_since(void);
 bool power_screen_dim(void);
-/* Full light again, for leaving the app. */
+/* The light the Disc is set to again, for leaving the app. */
 void power_restore(void);
 
 #endif

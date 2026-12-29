@@ -102,8 +102,8 @@ static void show(bt_state state, bt_problem problem, const char *linked)
     tell();
 }
 
-/* Rows of "address, tab, paired or -, tab, name". */
-static void list(const char *command, int limit_ms)
+/* Rows of "address, tab, paired or -, tab, name". With keep, new ones that were found stay in the list. */
+static void list(const char *command, int limit_ms, bool keep)
 {
     static char out[8000];
     static bt_status fresh;
@@ -122,6 +122,13 @@ static void list(const char *command, int limit_ms)
         snprintf(d->address, sizeof(d->address), "%s", row);
         text_clean(d->name, sizeof(d->name), *name ? name : row);
         d->paired = !strncmp(paired, "paired", 6);
+    }
+    for (int i = 0; keep && i < now.count && fresh.count < (int)ARRAY_LEN(fresh.list); ++i) { /* only this thread writes the list */
+        bool there = now.list[i].paired;
+        for (int k = 0; !there && k < fresh.count; ++k)
+            there = !strcasecmp(fresh.list[k].address, now.list[i].address);
+        if (!there)
+            fresh.list[fresh.count++] = now.list[i];
     }
     pthread_mutex_lock(&lock);
     now.count = fresh.count;
@@ -168,7 +175,7 @@ static void switch_radio(void)
     out[strcspn(out, "\n")] = '\0';
     guard_soon("bluetooth: on %d in %d ms, %.120s", code, (int)(now_ms() - from), out);
     if (my.on)
-        list("list", 8000);
+        list("list", 8000, false);
     else {
         turn_off();
         pthread_mutex_lock(&lock);
@@ -209,7 +216,7 @@ static void join(const char *address, bool by_itself)
         snprintf(my.avoid, sizeof(my.avoid), "%s", to);
     }
     if (!given_up)
-        list("list", 8000); /* new ones are known now */
+        list("list", 8000, code != 0); /* new ones are known now, and what didn't answer can be tried once more */
     if (code == 0) {
         tell();
         return;
@@ -308,7 +315,7 @@ static void *work(void *unused)
             join(address, true);
         } else if (scan) {
             show(BT_SCANNING, BT_FINE, NULL);
-            list("scan", 25000);
+            list("scan", 25000, false);
             show(my.linked[0] ? BT_CONNECTED : BT_READY, BT_FINE, NULL);
         } else if (idle)
             look();

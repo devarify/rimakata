@@ -2,6 +2,7 @@
 
 #include <asoundlib.h>
 #include <dirent.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -13,6 +14,7 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/vfs.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -72,7 +74,14 @@ int disc_hw_battery_current_raw(int *c) { *c = -120; return 0; }
 int disc_hw_battery_voltage_uv(int *v) { *v = 3900000; return 0; }
 int disc_hw_battery_temperature_decic(int *t) { *t = 301; return 0; }
 
-DIR *opendir(const char *path) { if (hw.on_folder) hw.on_folder(); int fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC); return fd < 0 ? NULL : fdopendir(fd); }
+DIR *opendir(const char *path) { if (hw.on_folder) hw.on_folder(); if (hw.shuts && strstr(path, hw.shuts)) { errno = EIO; return NULL; } int fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC); return fd < 0 ? NULL : fdopendir(fd); }
+/* The kernel gives no error for it: the folder just seems to end, or to have less in it. */
+struct dirent *readdir(DIR *d)
+{
+    static struct dirent *(*real)(DIR *); if (!real) *(void **)&real = dlsym(RTLD_NEXT, sizeof(void *) == 4 ? "readdir64" : "readdir");
+    struct dirent *e; do e = real(d); while (e && hw.hides && strstr(e->d_name, hw.hides)); return e;
+}
+pid_t waitpid(pid_t p, int *status, int how) { if (hw.child_stays && how == WNOHANG) return 0; return (pid_t)syscall(SYS_wait4, p, status, how, NULL); }
 
 /* Only the trace waits like this for the card. */
 int fdatasync(int fd) { usleep((useconds_t)hw.card_ms * 1000); return (int)syscall(SYS_fdatasync, fd); }
@@ -93,8 +102,14 @@ static bool held(ino_t file)
     return yes;
 }
 #define THE_OLD_FILE_IS_HELD (!plan.old || held(plan.old))
+static const char *name_on_card(const char *to, char *out, size_t size)
+{
+    snprintf(out, size, "%s", to); char *name = strrchr(out, '/'); if (!hw.card_capitals || !name) return to;
+    *name = '\0'; DIR *d = opendir(out); *name = '/'; for (struct dirent *e; d && (e = readdir(d));) if (!strcasecmp(e->d_name, name + 1)) strcpy(name + 1, e->d_name); if (d) closedir(d); return out;
+}
 int rename(const char *from, const char *to)
 {
+    char real[1200]; to = name_on_card(to, real, sizeof(real));
     size_t n = strlen(from); struct stat was = {0}, is = {0}; if (n < 5 || strcmp(from + n - 5, ".baru")) return (int)syscall(SYS_rename, from, to);
     bool the_one_before_is_on_the_card = !plan.now; stat(to, &was); stat(from, &is); int r = (int)syscall(SYS_rename, from, to); if (r) return r;
     hw.put_in_place++; RULE(wholly_on_the_card(&is));

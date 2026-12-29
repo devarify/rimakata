@@ -1,6 +1,7 @@
 #include "draw.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "util.h"
@@ -11,6 +12,9 @@ palette plain_colors = {0x000000, 0xFFFFFF, 0xBBADB3, 0xFF86A5, 0x3B0D22};
 uint32_t surface_color = 0x241B20, raised_color = 0x3A2D34;
 palette colors = {0x000000, 0xFFFFFF, 0xBBADB3, 0xFF86A5, 0x3B0D22};
 static lv_font_t *fonts[F_COUNT], *others[F_COUNT];
+static lv_font_t *larger[I16], *larger_others[I16];
+static bool larger_now, larger_known;
+static char more_letters[300];
 
 /* A grey with a little of the accent in it. */
 static uint32_t tint(uint32_t accent, double grey, double share)
@@ -55,8 +59,44 @@ void draw_init(void)
     }
 }
 
+/* Only for who wants them: opening them takes a moment. */
+static void load_larger(void)
+{
+    static const int sizes[I16] = {[F16] = 19, [F18] = 21, [F18B] = 21, [F21X] = 24, [F22X] = 25};
+    bool there = more_letters[0] && file_exists(more_letters);
+    larger_known = true;
+    for (int i = 0; i < I16; ++i) {
+        if (!sizes[i])
+            continue;
+        lv_ft_info_t f = {.name = kinds[i].name, .mem = kinds[i].from, .mem_size = (size_t)(kinds[i].to - kinds[i].from), .weight = (uint16_t)sizes[i]};
+        larger[i] = lv_ft_font_init(&f) ? f.font : NULL;
+        if (!larger[i])
+            continue;
+        larger[i]->fallback = &lv_font_montserrat_20;
+        lv_ft_info_t c = {.name = more_letters, .weight = (uint16_t)sizes[i]};
+        if (there && lv_ft_font_init(&c)) {
+            larger_others[i] = c.font;
+            larger_others[i]->fallback = &lv_font_montserrat_20;
+            larger[i]->fallback = larger_others[i];
+        }
+    }
+}
+
+void draw_larger(bool on)
+{
+    if (on && !larger_known)
+        load_larger();
+    larger_now = on;
+}
+
+bool draw_is_larger(void)
+{
+    return larger_now;
+}
+
 void draw_more_letters(const char *cjk)
 {
+    snprintf(more_letters, sizeof(more_letters), "%s", cjk);
     bool there = file_exists(cjk);
     for (int i = 0; there && i < I16; ++i) {
         lv_ft_info_t f = {.name = cjk, .weight = (uint16_t)kinds[i].size};
@@ -78,11 +118,41 @@ void draw_free(void)
             lv_ft_font_destroy(others[i]);
         fonts[i] = others[i] = NULL;
     }
+    for (int i = 0; i < I16; ++i) {
+        if (larger[i])
+            lv_ft_font_destroy(larger[i]);
+        if (larger_others[i])
+            lv_ft_font_destroy(larger_others[i]);
+        larger[i] = larger_others[i] = NULL;
+    }
+    larger_now = larger_known = false;
 }
 
 const lv_font_t *font(font_id id)
 {
+    if (larger_now && id < I16 && larger[id])
+        return larger[id];
     return fonts[id] ? fonts[id] : others[id] ? others[id] : id >= F25X ? &lv_font_montserrat_24 : &lv_font_montserrat_14;
+}
+
+int tall(font_id id)
+{
+    return lv_font_get_line_height(font(id));
+}
+
+const lv_font_t *font_that_fits(font_id id, const char *s, int w)
+{
+    const lv_font_t *f = font(id);
+    lv_point_t size;
+    if (!larger_now)
+        return f;
+    lv_txt_get_size(&size, s, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    if (size.x > w) {
+        larger_now = false;
+        f = font(id);
+        larger_now = true;
+    }
+    return f;
 }
 
 lv_color_t rgb(uint32_t c)
@@ -296,9 +366,38 @@ lv_obj_t *button(lv_obj_t *parent, int x, int y, int w, int h, action run, int a
     return o;
 }
 
+/* A finger covers about 7 mm of the glass, and that is so many pixels. */
+#define FINGER 56
+
+/* Beside a small button it is still meant, but not where another one is drawn. */
+static void feel(lv_event_t *e)
+{
+    lv_obj_t *o = lv_event_get_target(e), *parent = lv_obj_get_parent(o);
+    lv_hit_test_info_t *hit = lv_event_get_param(e);
+    if (_lv_area_is_point_on(&o->coords, hit->point, 0))
+        return;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(parent); ++i) {
+        lv_obj_t *other = lv_obj_get_child(parent, (int32_t)i);
+        bool to_press = lv_obj_has_flag(other, LV_OBJ_FLAG_CLICKABLE) && !lv_obj_has_flag(other, LV_OBJ_FLAG_HIDDEN);
+        if (other != o && to_press && (lv_obj_get_height(other) < 100 || lv_obj_check_type(other, &lv_btnmatrix_class)) &&
+            _lv_area_is_point_on(&other->coords, hit->point, 0))
+            hit->res = false;
+    }
+}
+
+static void feel_further(lv_obj_t *o, int size)
+{
+    if (size >= FINGER)
+        return;
+    lv_obj_set_ext_click_area(o, (lv_coord_t)((FINGER - size + 1) / 2));
+    lv_obj_add_flag(o, LV_OBJ_FLAG_ADV_HITTEST);
+    lv_obj_add_event_cb(o, feel, LV_EVENT_HIT_TEST, NULL);
+}
+
 lv_obj_t *icon_button(lv_obj_t *parent, int x, int y, int size, const char *symbol, font_id f, uint32_t color, action run, int arg)
 {
     lv_obj_t *o = button(parent, x, y, size, size, run, arg);
+    feel_further(o, size);
     icon(o, symbol, f, color);
     return o;
 }
@@ -313,6 +412,7 @@ lv_obj_t *solid(lv_obj_t *o, uint32_t color)
 lv_obj_t *text_button(lv_obj_t *parent, int x, int y, int w, int h, uint32_t back, uint32_t ink, const char *s, action run, int arg)
 {
     lv_obj_t *o = button(parent, x, y, w, h, run, arg);
+    feel_further(o, h);
     if (back != NO_COLOR)
         solid(o, back);
     lv_obj_center(words(o, 0, 0, w - 16, 1, F18B, ink, s));

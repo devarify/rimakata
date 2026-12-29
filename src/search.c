@@ -71,7 +71,7 @@ static bool prepare(const library *lib)
         return true;
     search_forget();
     names.at = malloc(sizeof(*names.at) * (size_t)(lib->track_count + 1));
-    names.order = library_by_title(lib);
+    names.order = library_songs_by(lib, SORT_NAME);
     bool ok = names.at && names.order;
     for (int i = 0; ok && i < lib->track_count; ++i) {
         const track *t = &lib->tracks[i];

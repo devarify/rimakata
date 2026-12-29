@@ -8,10 +8,12 @@
 typedef struct {
     char *path, *title, *artist, *album, *album_artist, *genre;
     int disc, track;
+    int year; /* 0: the song doesn't say, -1: nobody has looked yet */
     int32_t duration_ms;
     int64_t size, mtime;
     int64_t added; /* when it came onto the card, in seconds; 0: not known yet */
     int group;
+    const char *owner; /* only while the albums are put together: whose album it is; NULL when nobody says it */
 } track;
 
 typedef struct {
@@ -41,8 +43,11 @@ typedef struct {
 /* Sorted by name, the unnamed group last. A song by "A feat. B" counts for A and "A; B" for both. */
 groups library_groups(const library *lib, group_kind kind);
 void groups_free(groups *g);
-/* All songs by title; caller frees. */
-int *library_by_title(const library *lib);
+/* The year and the date begin with the latest. Who says no year or artist comes last. Songs that are the same in that stay in the order of
+ * their albums, and albums are by name then. Both return numbers; caller frees. */
+typedef enum { SORT_NAME, SORT_ARTIST, SORT_YEAR, SORT_NEWEST, SORTS } sort_by;
+int *library_songs_by(const library *lib, sort_by what);
+int *library_albums_by(const library *lib, sort_by what);
 /* What came onto the card last first, but an album that came as a whole stays in its own order; caller frees. */
 int *library_newest(const library *lib, int most, int *count);
 /* Orders names the way people look for them: letters before signs, case and a leading "The" don't matter. */

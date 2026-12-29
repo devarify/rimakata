@@ -17,11 +17,12 @@ def noon(x, y):
 os.makedirs(root, exist_ok=True)
 covers = {"Kota Selepas Hujan": rain, "Garis Pantai": sea, "Musim Kemarau": noon}
 genres = {"Senja Utara": "Pop", "Ruang Teduh": "Ambient", "Kawan Lama": "Pop", "Band": "Rock"}
+years = {"Kota Selepas Hujan": "2019", "Garis Pantai": "2023-04-01", "Musim Kemarau": "2008"}
 def song(folder, n, title, artist, album, ms, extra=""):
     d = f"{root}/{folder}"; os.makedirs(d, exist_ok=True); c = f"{root}/.{album}.png"
     if album in covers and not os.path.exists(c): png(c, 300, 260 if album == "Garis Pantai" else 300, covers[album])
     row = lambda s: struct.pack("<I", len(s.encode())) + s.encode()
-    tags = row("uji") + struct.pack("<I", 5) + b"".join(row(s) for s in (f"TITLE={title}", f"ARTIST={artist}", f"ALBUM={album}", f"TRACKNUMBER={n}", f"GENRE={genres.get(artist, '')}"))
+    tags = row("uji") + struct.pack("<I", 6) + b"".join(row(s) for s in (f"TITLE={title}", f"ARTIST={artist}", f"ALBUM={album}", f"TRACKNUMBER={n}", f"GENRE={genres.get(artist, '')}", f"DATE={years.get(album, '')}"))
     blocks = [(0, bytes(10) + (48000 << 44 | 1 << 41 | 15 << 36 | ms * 48).to_bytes(8, "big") + bytes(16)), (4, tags)]
     if album in covers:
         p = open(c, "rb").read(); blocks.append((6, struct.pack(">II", 3, 9) + b"image/png" + bytes(20) + struct.pack(">I", len(p)) + p))

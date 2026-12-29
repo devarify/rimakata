@@ -46,12 +46,7 @@ void clock_start(const char *path)
     int64_t before = 0;
     char id[40] = "", whose[40];
     long long value;
-    FILE *f = fopen("/proc/sys/kernel/random/boot_id", "re");
-    if (f) {
-        if (fscanf(f, "%39s", id) != 1)
-            id[0] = '\0';
-        fclose(f);
-    }
+    boot_name(id);
     char *data = read_file(path, 200, NULL);
     if (data && *id && sscanf(data, "%39s %lld", whose, &value) == 2 && !strcmp(whose, id) && value > 0 && likely((value + clock_awake()) / 1000))
         before = value;

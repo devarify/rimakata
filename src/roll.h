@@ -12,6 +12,7 @@ typedef struct {
     bool round;           /* people get a round picture */
     bool on, off;         /* playing now; can't be chosen */
     bool more;            /* has a menu of its own, behind the dots or a long press */
+    bool own;             /* words of the app itself: they are never cut off, larger letters step back instead */
 } roll_row;
 
 typedef struct {
@@ -23,14 +24,15 @@ typedef struct {
     void (*move)(int from, int to);
     action take;
     const char *(*name)(int i); /* for the letters while dragging along the edge; may be NULL */
+    bool years;                 /* name gives a year, which is shown as a whole */
 } roll_spec;
-
-#define ROW_HEIGHT 62
 
 /* Returns the scrolling part, so a page can put its own things in the head. */
 lv_obj_t *roll_create(lv_obj_t *page, const roll_spec *spec, int scroll);
 void roll_close(void);
 bool roll_open(void);
+/* The part that scrolls; NULL without a list. */
+lv_obj_t *roll_part(void);
 int roll_scroll(void);
 /* Puts this row in the middle. */
 void roll_show(int i);

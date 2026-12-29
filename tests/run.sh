@@ -12,7 +12,8 @@ job() {
 export PATH="$PWD/tests/alat:$PATH"
 # Yang ini mengukur waktu di awal, jadi yang lain menunggu sampai itu selesai.
 job bluetooth bash tests/bt.sh "$B/waktu-diukur"
-for i in $(seq 200); do { [ -f "$B/waktu-diukur" ] || grep -qs ^keluar "$L/bluetooth"; } && break; sleep 0.1; done
+job laju bash tests/ui.sh "$B/test_main" laju
+for i in $(seq 200); do { [ -f "$B/waktu-diukur" ] || grep -qs ^keluar "$L/bluetooth"; } && grep -qs ^keluar "$L/laju" && break; sleep 0.1; done
 # Yang terlama lebih dulu, dan pemutar di akhir, saat komputernya sudah lebih lega.
 job jaringan bash tests/net.sh "$B/test_net"
 job lirik-banyak bash tests/net.sh "$B/test_net" banyak
@@ -21,7 +22,7 @@ job pembaruan bash tests/net.sh "$B/test_update"
 job rilis bash tests/rilis.sh
 job inti "$B/test_core" tests/contoh
 for s in 1 2; do job "layar-acak-$s" bash tests/ui.sh "$B/sim" wild $s; done
-for p in panjang tempat sel privasi sumber resume silent shots power nirkabel disc share usb info layar net polos latar tidur play silang warna cari volume telinga lanjut tambahan kunci lyrics eq crossfeed browse pembuka tunggu baterai rim shareweb isi mati usai diam malam tangan kabel bantal tentang tentang2 serah serah2 jam jam2 baru sering folder urut urut2 urut3 urut4 unduh unduh2 unduh3 unduh4 kembali kembali2 kembali3 kembali4 alat sekaligus riwayat kenalan simpan simpan2 dsd huruf huruf2 huruf3 card careful moment; do job "layar-$p" bash tests/ui.sh "$B/sim" $p 0 "$SHOTS"; done
+for p in panjang tempat sel privasi sumber resume silent shots power nirkabel disc share usb info layar net polos latar tidur play silang warna cari volume telinga lanjut tambahan kunci lyrics eq crossfeed browse pembuka tunggu baterai rim shareweb isi mati usai diam malam tangan kabel bantal tentang tentang2 serah serah2 jam jam2 baru sering folder urut urut2 urut3 urut4 nama pilah redup besar1 besar2 besar3 besar4 besar5 besar6 besar7 besar8 jari dobel nyaman nyaman2 nyaman3 geser macet unduh unduh2 unduh3 unduh4 kembali kembali2 kembali3 kembali4 alat sekaligus riwayat kenalan simpan simpan2 dsd huruf huruf2 huruf3 card careful moment; do job "layar-$p" bash tests/ui.sh "$B/sim" $p 0 "$SHOTS"; done
 for p in utama buta mati tolak bandel lagi; do job "$p" bash tests/ui.sh "$B/test_main" $p; done
 for p in rusak baca jejak; do job "gambar-$p" "$B/test_cover" tests/gambar $p; done
 for p in jeda gapless dsd clocks bluetooth sigap halus usb lain sleep charge basic storm units tune bad; do job "pemutar-$p" "$B/test_player" $p; done

@@ -11,6 +11,10 @@
 uint64_t now_ms(void);
 uint64_t hash_text(const char *text);
 /* Reads at most max bytes and adds a terminating NUL. NULL when missing, too large or unreadable. */
+/* The length of what fits into `most` bytes without cutting a letter in two. */
+size_t whole_letters(const char *s, size_t most);
+/* The name the system gives to the time since it was switched on, or "". */
+void boot_name(char out[40]);
 char *read_file(const char *path, size_t max, size_t *length);
 /* Replaces the file in one step, so a power cut leaves either the old or the new content. */
 bool write_file(const char *path, const void *data, size_t length);

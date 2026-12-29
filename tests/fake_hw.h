@@ -24,8 +24,11 @@ typedef struct {
     atomic_int crash_ms;    /* the same for the last words of a crash */
     int put_in_place;       /* files that took the place of another one on the card, or were new there */
     void (*on_folder)(void); /* called before a folder is opened to be read */
+    const char *hides, *shuts; /* what has this in its name is left out when a folder is read, as when a part of the card can't be read; folders with this in their name can't be opened */
+    int child_stays;        /* a program that can't end: the kernel holds it */
     long long space[2][2];  /* bytes of the card and of the Disc's own memory: all, and what is left; -1: it can't be read, -2: no card is there, only its folder */
     atomic_int space_ms, space_asked, space_at_once; /* how long it takes to find that out, how often that was asked, and by how many at the same time */
+    int card_capitals;      /* as on a real card, a file put in the place of one whose name differs in capitals only keeps the name of that */
     int card_fails;         /* the card is gone when the entry of a new file is to be written (1), or only after that (2) */
     int key_code, key_value;
     long long frames;     /* played so far */

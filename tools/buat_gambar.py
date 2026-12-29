@@ -6,6 +6,7 @@ LISTS = {
     "pembuka": ("D1-pembuka", "D3-bt-menyala", "D4-menunggu"),
     "layar": ("67-baterai", "68-baterai-player", "05-lirik"),
     "baru": ("92-jam", "N1-penyimpanan", "L1-eq-bluetooth"),
+    "malam": ("R1-malam", "S2-depan-id", "Q1-urutkan"),
     "cara": ("M0-ganti-lagu", "M1-kembali", "M2-buka-kunci"),
     "riwayat": ("L5-beranda", "L7-riwayat", "L3-menu-album"),
     "daftar": ("02-album", "03-isi-album", "18-isi-playlist"),

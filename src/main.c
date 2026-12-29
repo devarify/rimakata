@@ -65,6 +65,48 @@ static int open_touch(void)
     return fd;
 }
 
+/* Where the finger was lately and when it went, as the kernel saw it, in ms. */
+#define TRAIL 16
+#define TRAIL_MS 80
+static struct { int64_t at; int x, y; } trail[TRAIL];
+static unsigned steps;
+static int64_t lifted;
+
+static void follow(int64_t at)
+{
+    static bool was_down;
+    if (touch.down && !was_down)
+        steps = 0;
+    was_down = touch.down;
+    if (!touch.down) {
+        lifted = at;
+        return;
+    }
+    trail[steps % TRAIL].at = at;
+    trail[steps % TRAIL].x = touch.x;
+    trail[steps++ % TRAIL].y = touch.y;
+}
+
+/* A list goes on as fast as the finger was when it went. LVGL takes the mean of what its readings differ, and between two
+ * reports of the panel that is nothing at all: after a quick stroke the list stood still at once. */
+static void let_go(lv_indev_t *finger)
+{
+    lv_point_t speed = {0, 0};
+    unsigned have = steps < TRAIL ? steps : TRAIL, n = 0;
+    while (n < have && trail[(steps - 1 - n) % TRAIL].at <= lifted && lifted - trail[(steps - 1 - n) % TRAIL].at <= TRAIL_MS)
+        ++n;
+    if (n > 1) {
+        int last = (int)((steps - 1) % TRAIL), first = (int)((steps - n) % TRAIL), ms = (int)(lifted - trail[first].at);
+        if (ms < 10)
+            ms = 10;
+        /* In pixels a picture, and turned as the picture is. */
+        speed.x = (lv_coord_t)((trail[first].x - trail[last].x) * 1000 / (ms * 60));
+        speed.y = (lv_coord_t)((trail[first].y - trail[last].y) * 1000 / (ms * 60));
+    }
+    steps = 0;
+    finger->proc.types.pointer.scroll_throw_vect = finger->proc.types.pointer.scroll_throw_vect_ori = speed;
+}
+
 /* Reads up to the next complete report, so a quick tap is never lost between two frames. */
 static bool read_report(void)
 {
@@ -78,10 +120,13 @@ static bool read_report(void)
             touch.down = e.value >= 0;
         else if (e.type == EV_KEY && e.code == BTN_TOUCH)
             touch.down = e.value != 0;
-        else if (e.type == EV_SYN && e.code == SYN_REPORT)
+        else if (e.type == EV_SYN && e.code == SYN_REPORT) {
+            follow((int64_t)e.time.tv_sec * 1000 + e.time.tv_usec / 1000);
             return true;
-        else if (e.type == EV_SYN && e.code == SYN_DROPPED)
+        } else if (e.type == EV_SYN && e.code == SYN_DROPPED) {
             touch.down = false;
+            steps = 0;
+        }
     }
     return false;
 }
@@ -94,6 +139,7 @@ static int clamp(int v)
 static void read_touch(lv_indev_drv_t *driver, lv_indev_data_t *data)
 {
     (void)driver;
+    static bool was_down;
     bool more = read_report();
     if (power_touch_sleeps()) /* left over from before, and it doesn't tell when a finger goes */
         touch.down = false;
@@ -106,6 +152,18 @@ static void read_touch(lv_indev_drv_t *driver, lv_indev_data_t *data)
     data->point.y = (lv_coord_t)y;
     data->state = down && pass ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
     data->continue_reading = more;
+    if (was_down && data->state == LV_INDEV_STATE_RELEASED)
+        let_go(lv_indev_get_act());
+    was_down = data->state == LV_INDEV_STATE_PRESSED;
+}
+
+/* A picture was drawn, and with it the panel was waited for. */
+static bool drawn;
+
+static void on_picture(lv_disp_drv_t *driver, uint32_t ms, uint32_t pixels_drawn)
+{
+    (void)driver, (void)ms, (void)pixels_drawn;
+    drawn = true;
 }
 
 static void read_keys(int *fd)
@@ -139,9 +197,15 @@ static void loop(void)
         lv_tick_inc((uint32_t)(now - before));
         before = now;
         int wait = ui_step();
-        lv_timer_handler();
+        drawn = false;
+        uint32_t due = lv_timer_handler();
         if (ui_busy())
             wait = 8;
+        /* Who sleeps after a picture, or with one waiting, misses the next turn of the panel, and what moves gets half as many. */
+        if (drawn)
+            wait = 0;
+        else if (lv_disp_get_default()->inv_p && due < (uint32_t)wait)
+            wait = (int)due;
         struct pollfd fds[] = {{.fd = ui_wake_fd(), .events = POLLIN}, {.fd = touch_fd, .events = POLLIN}, {.fd = keys, .events = POLLIN}};
         poll(fds, 3, wait);
     }
@@ -314,11 +378,17 @@ int main(int argc, char **argv)
         display.hor_res = display.ver_res = SIZE;
         display.rotated = LV_DISP_ROT_180;
         display.sw_rotate = 1;
-        lv_disp_drv_register(&display);
+        display.monitor_cb = on_picture;
+        lv_disp_t *disp = lv_disp_drv_register(&display);
         lv_indev_drv_init(&pointer);
         pointer.type = LV_INDEV_TYPE_POINTER;
         pointer.read_cb = read_touch;
-        lv_indev_drv_register(&pointer);
+        pointer.scroll_throw = 5; /* percent of its speed that a list loses with each picture */
+        lv_indev_t *finger = lv_indev_drv_register(&pointer);
+        /* The panel sets the pace, about 60 a second. Shorter than that, so nothing is still a millisecond too early then. */
+        lv_timer_set_period(_lv_disp_get_refr_timer(disp), 10);
+        lv_timer_set_period(finger->driver->read_timer, 10);
+        lv_timer_set_period(lv_anim_get_timer(), 10);
 
         static const http_server server = {.host = "lrclib.net", .port = "443", .base = "/api"};
         static const http_server spare = {.host = "api.lrcmux.dev", .port = "443", .base = "/compat/lrclib/api"};

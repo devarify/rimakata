@@ -4,7 +4,7 @@ Rimakata adalah pemutar musik dengan lirik berjalan. Aplikasinya disimpan di kar
 
 ![Beranda, layar putar, dan lirik](gambar/layar.png)
 
-> **Versi 1.9.0.** Jangan memakai 1.1.0, karena Disc bisa memulai ulang. Memutar lagu, lirik lewat Wi-Fi, unduh banyak lirik sekaligus, headphone Bluetooth yang menyambung ulang sendiri, USB Audio, pengisian baterai, pencarian, lagu tanpa jeda, kunci layar, pembukaan yang cepat, dan memperbarui langsung dari Disc sudah berjalan di Disc sungguhan. Jam dan tanggal di layar kunci, sisa ruang kartu, suara untuk tiap headphone, Terakhir diputar, musik yang lanjut sendiri setelah Bluetooth sempat putus, mengatur urutan, lagu panjang, folder, crossfeed, DSD, playlist yang terisi sendiri, ukuran lirik, Disc yang mati sendiri setelah timer tidur atau setelah lama tidak dipakai, volume per satu angka, pilihan lama layar, latar lirik, lirik tanpa waktu, sumber lirik cadangan, tanda petir baterai, kembalinya DAC setelah **Isi baterai**, lanjut otomatis, dan timer tidur baru lulus di simulator, belum dipastikan di Disc. Cadangkan isi kartu TF dulu, dan mulai mendengarkan dengan volume rendah. Aplikasi pihak ketiga di Disc berjalan dengan akses penuh ke sistem, jadi pasang hanya dari sumber yang kamu percaya.
+> **Versi 1.10.0.** Jangan memakai 1.1.0, karena Disc bisa memulai ulang. Memutar lagu, lirik lewat Wi-Fi, unduh banyak lirik sekaligus, headphone Bluetooth yang menyambung ulang sendiri, USB Audio, pengisian baterai, pencarian, lagu tanpa jeda, kunci layar, pembukaan yang cepat, dan memperbarui langsung dari Disc sudah berjalan di Disc sungguhan. Mode malam, huruf menu yang besar, urutan lagu dan album, ganti nama playlist, jam dan tanggal di layar kunci, sisa ruang kartu, suara untuk tiap headphone, Terakhir diputar, musik yang lanjut sendiri setelah Bluetooth sempat putus, mengatur urutan, lagu panjang, folder, crossfeed, DSD, playlist yang terisi sendiri, ukuran lirik, Disc yang mati sendiri setelah timer tidur atau setelah lama tidak dipakai, volume per satu angka, pilihan lama layar, latar lirik, lirik tanpa waktu, sumber lirik cadangan, tanda petir baterai, kembalinya DAC setelah **Isi baterai**, lanjut otomatis, dan timer tidur baru lulus di simulator, belum dipastikan di Disc. Cadangkan isi kartu TF dulu, dan mulai mendengarkan dengan volume rendah. Aplikasi pihak ketiga di Disc berjalan dengan akses penuh ke sistem, jadi pasang hanya dari sumber yang kamu percaya.
 
 ## Siapkan
 - Snowsky Disc dengan firmware terbaru. Pastikan ada menu **Settings → App management**. Kalau belum ada, [perbarui firmware](https://www.fiio.com/newsinfo/1111807.html) dulu. Aplikasi sejenis, Disc Albums, meminta V2.73 ke atas.
@@ -148,12 +148,16 @@ Pertanyaan volume dan pengingat bisa dimatikan di **Pengaturan → Jaga telinga*
 | Mengatur layar kunci | **Pengaturan → Layar**: **Kunci layar** untuk menyalakan atau mematikannya, **Lama layar kunci**, dan **Mulai mengunci** |
 | Mengganti warna di belakang lirik | `•••` → **Latar lirik** di layar lirik, atau **Pengaturan → Layar** |
 | Huruf lirik lebih besar | `•••` → **Ukuran lirik** di layar lirik, atau **Pengaturan → Layar** |
+| Tulisan di menu lebih besar | **Pengaturan → Layar → Huruf menu → Besar** |
+| Layar tidak menyilaukan di malam hari | **Pengaturan → Layar → Mode malam**, lalu **Menurut jam** atau **Selalu**. Kecerahannya kamu pilih sendiri. **Menurut jam** baru bekerja setelah jamnya diketahui, lihat baris berikut |
 | Melihat jam dan tanggal di layar kunci | Pakai Wi-Fi sekali setelah Disc dinyalakan: buka lirik lagu yang belum punya lirik di kartu, atau ketuk **Cek pembaruan**. Jam Disc sendiri bisa kembali ke tahun 2020 begitu dinyalakan, jadi Rimakata membaca jam dari jawaban server |
 | Mengetahui sisa ruang kartu | **Pengaturan → Penyimpanan**. Di sana juga terlihat berapa yang dipakai musik, dan sisa memori Disc |
 | Kembali ke yang tadi didengarkan | Ketuk ikon jam di puncak beranda: 20 album, playlist, atau folder yang terakhir kamu putar |
 | Memutar satu album setelah lagu ini, atau memasukkannya ke playlist | Buka albumnya, ketuk `•••` di atas daftar lagunya, lalu **Putar setelah ini** atau **Tambah ke playlist**. Berlaku juga untuk artis, folder, dan playlist |
 | Mencari lagu yang baru disalin, atau yang sering didengar | **Playlist → Baru ditambahkan** dan **Playlist → Sering diputar**. Keduanya terisi sendiri |
 | Mengatur antrean | Di layar putar, buka antrean, lalu ketuk ikon dua panah di bawahnya. Tarik gagang di kanan, atau ketuk ikon minus untuk mengeluarkan lagu |
+| Mengurutkan album atau lagu menurut artis, tahun, atau yang terbaru | Buka **Album** atau **Lagu**, lalu ketuk tulisan kecil di bawah judulnya |
+| Mengganti nama playlist | Buka playlist buatanmu, ketuk `•••` di atas daftar, lalu **Ganti nama** |
 | Mengatur urutan playlist | Buka playlist buatanmu, ketuk `•••` di atas daftar, lalu **Atur urutan** |
 | Mencari lagu menurut folder di kartu | **Lagu**, lalu ikon folder di samping tombol putar. Tombol putar di sana memutar semua isinya, juga folder di dalamnya |
 | Meneruskan konser atau podcast | Pilih lagi lagunya. Yang lebih dari 20 menit berlanjut dari tempat terakhir, dan di layar putar ada tombol mundur dan maju 15 detik. Untuk memulainya dari awal, geser garis waktunya ke ujung kiri |
@@ -174,7 +178,7 @@ Pertanyaan volume dan pengingat bisa dimatikan di **Pengaturan → Jaga telinga*
 | Geser ke bawah di layar putar | Kembali ke daftar |
 | Geser kanan di daftar | Kembali |
 | Geser kiri di daftar | Buka layar putar |
-| Ketuk `•••` di atas daftar lagu | Untuk seluruh isinya: putar setelah ini, tambah ke playlist, dan unduh lirik. Di playlist buatanmu ada juga atur urutan dan hapus playlist |
+| Ketuk `•••` di atas daftar lagu | Untuk seluruh isinya: putar setelah ini, tambah ke playlist, dan unduh lirik. Di playlist buatanmu ada juga atur urutan, ganti nama, dan hapus playlist |
 | Ketuk ikon jam di puncak beranda | Terakhir diputar |
 | Ketuk `•••`, atau tahan sebuah lagu | Menu lagu: suka, tambah ke playlist, buka album atau artis, info lagu, bagikan. Dari daftar ada juga putar setelah ini; dari layar putar atau lirik ada timer tidur, volume, equalizer, dan pilih file lirik |
 | Ketuk kaca pembesar di beranda | Cari lagu dari judul, artis, atau album. Cukup sebagian kata, spasi boleh dilewat. Tahan tombol hapus untuk mengosongkan |
