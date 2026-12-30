@@ -222,11 +222,11 @@ static void *scan_run(void *known)
 /* ---- finger ---- */
 
 static struct {
-    bool down, swallowed; /* swallowed: this touch only woke the screen */
+    bool down, swallowed; /* swallowed: this touch only woke the screen, or came too late for its page */
     int x, y, from_x, from_y;
     uint64_t since, last;
     int dx, dy;
-    bool swiped; /* a finished stroke waits for ui_step */
+    bool swiped; /* a finished stroke waits for take_stroke */
     bool seeking; /* on the progress bar */
     bool on_volume;
     bool on_dim;  /* the screen was dim: who touches it then may only want to see it, so nothing is sought */
@@ -244,6 +244,9 @@ static bool hand_rests(void)
 }
 
 static void use(void);
+
+static bool too_early(int x, int y);
+static void take_stroke(void);
 
 /* The dark screen comes back, and it comes back locked, unless it has only just gone dark. */
 static void light_up(const char *who)
@@ -272,9 +275,10 @@ bool ui_touch(bool down, int x, int y)
                 power_touch();
         }
         if (!hand.down) { /* what still lies on it when it goes dark is no new touch */
+            take_stroke(); /* both may have waited while the app was busy */
             if (!lit)
                 light_up("a touch");
-            hand.swallowed = !lit;
+            hand.swallowed = !lit || too_early(x, y);
             hand.on_dim = dim;
             hand.from_x = x;
             hand.from_y = y;
@@ -317,7 +321,7 @@ static bool flicked(void)
 
 static lv_obj_t *page;
 static struct {
-    lv_obj_t *now, *left, *bar, *knob, *shift, *text, *password, *play, *mini_play, *ring, *level, *hint, *clock, *day;
+    lv_obj_t *now, *left, *bar, *knob, *shift, *text, *password, *more[2], *caret, *play, *mini_play, *ring, *level, *hint, *clock, *day;
     int angle;        /* of the ring */
     int hint_at;      /* where the words on the locked screen rest */
     char minutes[60]; /* of the sleep timer, as shown */
@@ -1714,13 +1718,22 @@ static void describe_option(int i, roll_row *r)
 }
 
 static screen_id built;
-static int built_depth;
-static bool rows_old; /* the list has changed under them */
+static int built_depth; /* -1: what was built last is the locked screen */
+static bool rows_old;   /* the list has changed under them */
+static bool page_new;   /* it is built, but nobody has seen it yet */
 
 /* A tap that came while the app was busy is read before the next page is there: it was meant for what was seen then. */
 static bool page_old(void)
 {
     return rows_old || built != screen || built_depth != depth;
+}
+
+/* A touch that nobody can have meant for the page it would reach. Only the sign that leads back lies at one place on all of them:
+ * tapped twice, it leads two steps back. */
+static bool too_early(int x, int y)
+{
+    bool on_sign = led.back && depth && y < 58 && abs(x - 180) < 68;
+    return !locked && (page_new || (dirty && page_old())) && !on_sign;
 }
 
 static void tap_option(int i)
@@ -1945,13 +1958,24 @@ static int menu_place = -1;  /* its place in the list it was opened from, */
 static int menu_queued = -1; /* or in the queue */
 static enum { FOR_WIFI, FOR_LIST, FOR_LIST_AND_SONG, FOR_SEARCH, FOR_RENAME } typing;
 static char typed[64], untouched[64]; /* untouched: the name before anything was typed */
+static size_t after;     /* so many of its bytes follow the place where the letters come */
+static int slid;         /* so many pixels of it are out of sight at its beginning, */
+static bool slid_by_hand; /* because a finger wanted it so: that stays until something is typed */
 static int key_page;
+
+static void type_anew(const char *s)
+{
+    snprintf(typed, sizeof(typed), "%.*s", (int)whole_letters(s, sizeof(typed) - 1), s);
+    after = 0;
+    slid = 0;
+    slid_by_hand = false;
+    key_page = 0;
+}
 
 static void new_list(bool with_song)
 {
     typing = with_song ? FOR_LIST_AND_SONG : FOR_LIST;
-    typed[0] = '\0';
-    key_page = 0;
+    type_anew("");
     go(S_KEYS);
 }
 
@@ -1961,8 +1985,7 @@ static void open_search(int unused)
     if (tapped_twice(true, 600))
         return;
     typing = FOR_SEARCH;
-    typed[0] = '\0';
-    key_page = 0;
+    type_anew("");
     go(S_KEYS);
     here.from.kind = FROM_SEARCH; /* what is typed stays with the page, for the way back from the songs */
 }
@@ -2205,9 +2228,8 @@ static void ask_name(int unused)
     (void)unused;
     open_about_all(S_KEYS);
     typing = FOR_RENAME;
-    snprintf(typed, sizeof(typed), "%.*s", (int)whole_letters(here.from.name, sizeof(typed) - 1), here.from.name);
+    type_anew(here.from.name);
     snprintf(untouched, sizeof(untouched), "%s", typed);
-    key_page = 0;
 }
 
 /* Everything that knows a playlist by its name goes on doing so. */
@@ -3410,7 +3432,6 @@ static void show_home(void)
     icon_button(page, 97, y, 50, IC_SEARCH, I26, colors.ink, open_search, 0);
     icon_button(page, 155, y, 50, IC_HISTORY, I26, colors.ink, open_recent, 0);
     icon_button(page, 213, y, 50, IC_SETTINGS, I26, colors.dim, open_page, S_SETTINGS);
-    nap_text(view.minutes, sizeof(view.minutes));
     for (int i = 0; i < 6; ++i) {
         lv_obj_t *o = solid(button(page, 40 + i % 2 * 143, 68 + i / 2 * 70, 137, 64, tiles[i].run, tiles[i].arg), SURFACE);
         lv_obj_set_style_radius(o, 20, 0);
@@ -3512,7 +3533,6 @@ static void show_player(void)
     picture_set(&back_picture, c ? c->full : NULL, COVER_FULL, false);
     nap_ring();
     icon_button(page, 150, status_line(16, c ? c->full : NULL) ? 23 : 4, 60, IC_EXPAND_MORE, I34, 0xFFFFFF, go_back, 0);
-    nap_text(view.minutes, sizeof(view.minutes));
 
     icon_button(page, 16, 131, 50, IC_MORE_HORIZ, I26, 0xFFFFFF, menu_now, 0);
     bool liked = likes_has(song.path);
@@ -4103,8 +4123,7 @@ static void join_net(int i)
         return;
     }
     typing = FOR_WIFI;
-    typed[0] = '\0';
-    key_page = 0;
+    type_anew("");
     go(S_KEYS);
 }
 
@@ -4537,22 +4556,148 @@ static void show_volume(void)
 
 /* ---- typing ---- */
 
+#define TYPED_LEFT 66
 #define TYPED_WIDTH 228
+#define TYPED_AROUND 54 /* so much stays in sight beside the place where the letters come: also what "back" takes away next */
+#define TYPED_STILL 12  /* no finger lies quite still, and a letter is only so wide */
 
-/* Its end stays in sight, however long it gets. */
+static char coming; /* the letter under the finger, that comes when it is lifted */
+/* In pixels: all of it, what comes before the place for the letters, where it begins on the line; and the sign that there is more. */
+static int typed_wide, typed_place, typed_from, dots_wide;
+
+static int wide(const char *s, size_t n)
+{
+    return lv_txt_get_width(s, (uint32_t)n, font(F21X), 0, LV_TEXT_FLAG_NONE);
+}
+
+static size_t next_letter(const char *s, size_t i)
+{
+    do
+        ++i;
+    while (((unsigned char)s[i] & 0xC0) == 0x80);
+    return i;
+}
+
+/* The place between two letters that is nearest to x. */
+static size_t letter_at(const char *s, int x)
+{
+    size_t i = 0;
+    for (int w = 0; s[i];) {
+        size_t next = next_letter(s, i);
+        int letter = wide(s + i, next - i);
+        if (x < w + (letter + 1) / 2)
+            break;
+        w += letter;
+        i = next;
+    }
+    return i;
+}
+
+static void hide(lv_obj_t *o, bool yes)
+{
+    if (yes)
+        lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    else
+        lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
+}
+
+/* Short words stand in the middle. Of long ones a part is seen, and dots lie over the ends where more of them follows. While a finger
+ * moves them they are only moved. Where they come to rest no letter stays cut: the dots stand next to a whole one. */
+static void lay_typed(bool moves)
+{
+    int most = typed_wide - TYPED_WIDTH;
+    slid = most <= 0 || slid < 0 ? 0 : slid > most ? most : slid;
+    typed_from = most <= 0 ? -most / 2 : -slid;
+    int from = slid ? dots_wide : 0, to = TYPED_WIDTH - (slid < most ? dots_wide : 0);
+    if (most > 0 && !moves) {
+        const char *s = lv_label_get_text(view.password);
+        int first = to, last = from, x = typed_from;
+        for (size_t i = 0, next; s[i]; i = next) {
+            next = next_letter(s, i);
+            int end = x + wide(s + i, next - i);
+            if (x >= from && end <= to) {
+                first = x < first ? x : first;
+                last = end;
+            }
+            x = end;
+        }
+        from = first;
+        to = last;
+    }
+    lv_obj_set_x(view.password, (lv_coord_t)typed_from);
+    lv_obj_set_width(view.more[0], (lv_coord_t)from);
+    lv_obj_set_x(view.more[1], (lv_coord_t)to);
+    hide(view.more[0], !slid);
+    hide(view.more[1], slid >= most);
+    int place = typed_from + typed_place;
+    lv_obj_set_x(view.caret, (lv_coord_t)(TYPED_LEFT + place - 1));
+    hide(view.caret, place < from || place > to);
+}
+
+/* Moves long words as little as needed for the place where the letters come to be in sight, with so much room beside it. */
+static void see_place(int room)
+{
+    int least = typed_place - TYPED_WIDTH + room, most = typed_place - room;
+    slid = slid < least ? least : slid > most ? most : slid;
+}
+
 static void show_typed(void)
 {
-    char s[sizeof(typed) + 4];
-    lv_point_t size;
-    const char *from = typed;
-    do {
-        snprintf(s, sizeof(s), "%s%s", from > typed ? "…" : "", from);
-        lv_txt_get_size(&size, s, font(F21X), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-        do /* the next letter */
-            ++from;
-        while (((unsigned char)*from & 0xC0) == 0x80);
-    } while (size.x > TYPED_WIDTH);
+    char s[sizeof(typed) + 1];
+    size_t place = strlen(typed) - after;
+    bool more = coming && strlen(typed) + 1 < sizeof(typed);
+    snprintf(s, sizeof(s), "%.*s%.*s%s", (int)place, typed, more, &coming, typed + place);
     set_words(view.password, s);
+    typed_wide = wide(s, strlen(s));
+    typed_place = wide(s, place + more);
+    if (!slid_by_hand)
+        see_place(TYPED_AROUND);
+    lay_typed(false);
+}
+
+/* On the line itself: a tap sets the place. Long words go along with the finger, and the place stays where it is in them; short ones
+ * stay, and the place goes along. */
+static void type_slide(lv_event_t *e)
+{
+    static int last_x, first_y, mark;
+    static bool slides, slips;
+    lv_event_code_t code = lv_event_get_code(e);
+    lv_point_t p;
+    if (!lv_indev_get_act())
+        return;
+    lv_indev_get_point(lv_indev_get_act(), &p);
+    int by = p.x - last_x;
+    if (code == LV_EVENT_PRESSED) {
+        last_x = p.x;
+        first_y = p.y;
+        mark = typed_place;
+        slides = slips = false;
+    } else if (code == LV_EVENT_PRESSING && !slips && by && (slides || abs(by) >= TYPED_STILL)) {
+        slips = !slides && abs(p.y - first_y) > abs(by);
+        if (slips) /* down to the keys, and only aslant */
+            return;
+        last_x = p.x;
+        if (typed_wide > TYPED_WIDTH) {
+            slid -= slides ? by : by > 0 ? by - TYPED_STILL : by + TYPED_STILL; /* they set off from where they are, without a jump */
+            slid_by_hand = true;
+            lay_typed(true);
+        } else {
+            size_t was = after;
+            mark = mark + by < 0 ? 0 : mark + by > typed_wide ? typed_wide : mark + by;
+            after = strlen(typed) - letter_at(typed, mark);
+            if (after != was)
+                show_typed();
+        }
+        slides = true;
+    } else if (code == LV_EVENT_RELEASED && slides)
+        lay_typed(false);
+    else if (code == LV_EVENT_RELEASED && travel <= TAP_TRAVEL && !tapped_twice(true, 600)) { /* the sign that led here lies above it */
+        after = strlen(typed) - letter_at(typed, p.x - TYPED_LEFT - typed_from);
+        slid_by_hand = true;
+        show_typed();
+        see_place(dots_wide); /* that is needed for a tap on the dots */
+        lay_typed(false);
+    }
 }
 
 static void typed_more(void)
@@ -4577,28 +4722,57 @@ static void type_held(lv_event_t *e)
     const char *s = lv_btnmatrix_get_btn_text(m, lv_btnmatrix_get_selected_btn(m));
     if (s && (typing == FOR_SEARCH || typing == FOR_RENAME) && !strcmp(s, LV_SYMBOL_BACKSPACE)) {
         typed[0] = '\0';
+        after = 0;
+        slid_by_hand = false;
         typed_more();
     }
+}
+
+static void put_letter(char c)
+{
+    size_t n = strlen(typed), place = n - after;
+    slid_by_hand = false;
+    if (n + 1 >= sizeof(typed))
+        return;
+    memmove(typed + place + 1, typed + place, after + 1);
+    typed[place] = c;
 }
 
 static void type_key(lv_event_t *e)
 {
     lv_obj_t *m = lv_event_get_target(e);
     const char *s = lv_btnmatrix_get_btn_text(m, lv_btnmatrix_get_selected_btn(m));
-    size_t n = strlen(typed);
-    if (!s || !strcmp(s, " "))
+    size_t place = strlen(typed) - after;
+    coming = 0;
+    if (!s)
         return;
     if (!strcmp(s, LV_SYMBOL_BACKSPACE)) {
-        if (n)
-            typed[whole_letters(typed, n - 1)] = '\0';
+        slid_by_hand = false;
+        if (place)
+            memmove(typed + whole_letters(typed, place - 1), typed + place, after + 1);
     } else if (!strcmp(s, LV_SYMBOL_UP)) {
         key_page = key_page == 0 ? 1 : key_page == 1 ? 0 : key_page == 2 ? 3 : 2;
         dirty = true;
-    } else if (n + 1 < sizeof(typed)) {
-        typed[n] = !strcmp(s, "##") ? '#' : *s;
-        typed[n + 1] = '\0';
-    }
+    } else
+        put_letter(*s);
     typed_more();
+}
+
+/* A finger hides the key it is on. So its letter stands above already, and the finger can still move on to another one. */
+static void type_touch(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    lv_obj_t *m = lv_event_get_target(e);
+    bool down = code == LV_EVENT_PRESSED || code == LV_EVENT_PRESSING;
+    if (!down && code != LV_EVENT_RELEASED && code != LV_EVENT_PRESS_LOST) /* being drawn is an event as well */
+        return;
+    const char *s = down ? lv_btnmatrix_get_btn_text(m, lv_btnmatrix_get_selected_btn(m)) : NULL;
+    char now = s && !s[1] ? *s : 0; /* the signs for "larger" and "back" are longer */
+    if (now == coming)
+        return;
+    coming = now;
+    slid_by_hand = false;
+    show_typed();
 }
 
 static void key_symbols(int unused)
@@ -4611,11 +4785,8 @@ static void key_symbols(int unused)
 static void key_space(int unused)
 {
     (void)unused;
-    size_t n = strlen(typed);
-    if (n + 1 < sizeof(typed)) {
-        memcpy(typed + n, " ", 2);
-        typed_more();
-    }
+    put_letter(' ');
+    typed_more();
 }
 
 static void key_done(int unused)
@@ -4624,6 +4795,7 @@ static void key_done(int unused)
     if (typing == FOR_WIFI) {
         if (strlen(typed) >= 8 && lyrics_join(joining.hex, typed)) {
             memset(typed, 0, sizeof(typed));
+            after = 0;
             joined();
         } else
             set_words(view.text, text(T_SHORT_PASSWORD));
@@ -4667,25 +4839,41 @@ static void key_done(int unused)
 
 static void show_keys(void)
 {
+    /* Three rows of ten, nine and nine: narrow keys, so they are tall. Some signs are on both pages, so that none of the keys is empty. */
     static const char *const pages[4][32] = {
-        {"a", "b", "c", "d", "e", "f", "g", "\n", "h", "i", "j", "k", "l", "m", "n", "\n", "o", "p", "q", "r", "s", "t", "u", "\n", "v", "w", "x", "y", "z", LV_SYMBOL_UP, LV_SYMBOL_BACKSPACE, ""},
-        {"A", "B", "C", "D", "E", "F", "G", "\n", "H", "I", "J", "K", "L", "M", "N", "\n", "O", "P", "Q", "R", "S", "T", "U", "\n", "V", "W", "X", "Y", "Z", LV_SYMBOL_UP, LV_SYMBOL_BACKSPACE, ""},
-        {"1", "2", "3", "4", "5", "6", "7", "\n", "8", "9", "0", ".", "-", "_", "@", "\n", "!", "##", "$", "%", "&", "*", "+", "\n", "=", "?", ",", "/", "'", LV_SYMBOL_UP, LV_SYMBOL_BACKSPACE, ""},
-        {"(", ")", "[", "]", "{", "}", "<", "\n", ">", ":", ";", "\"", "`", "~", "^", "\n", "|", "\\", " ", " ", " ", " ", " ", "\n", " ", " ", " ", " ", " ", LV_SYMBOL_UP, LV_SYMBOL_BACKSPACE, ""},
+        {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "\n", "a", "s", "d", "f", "g", "h", "j", "k", "l", "\n", LV_SYMBOL_UP, "z", "x", "c", "v", "b", "n", "m", LV_SYMBOL_BACKSPACE, ""},
+        {"Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "\n", "A", "S", "D", "F", "G", "H", "J", "K", "L", "\n", LV_SYMBOL_UP, "Z", "X", "C", "V", "B", "N", "M", LV_SYMBOL_BACKSPACE, ""},
+        {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\n", "@", "#", "$", "%", "&", "-", "_", ".", "!", "\n", LV_SYMBOL_UP, "*", "+", "=", "/", "?", ",", "'", LV_SYMBOL_BACKSPACE, ""},
+        {"(", ")", "[", "]", "{", "}", "<", ">", "|", "\\", "\n", ".", ",", "?", "!", "/", "-", "_", "+", "=", "\n", LV_SYMBOL_UP, ":", ";", "\"", "'", "`", "~", "^", LV_SYMBOL_BACKSPACE, ""},
     };
     if (here.from.kind == FROM_SEARCH) { /* maybe back from the songs, and another name was typed there */
         typing = FOR_SEARCH;
-        snprintf(typed, sizeof(typed), "%s", here.from.name);
+        if (strcmp(typed, here.from.name))
+            type_anew(here.from.name);
     }
     char head[100];
     snprintf(head, sizeof(head), "%s: %s", text(T_PASSWORD), joining.name);
     view.text = words(page, 80, 26, 200, 1, F16, colors.dim, typing == FOR_WIFI ? head : text(T_LIST_NAME));
-    view.password = words(page, 66, 48, TYPED_WIDTH, 1, F21X, colors.ink, "");
+    int high = lv_font_get_line_height(font(F21X));
+    lv_obj_t *window = box(page, TYPED_LEFT, 48, TYPED_WIDTH, high);
+    view.password = words(window, 0, 0, LV_SIZE_CONTENT, 0, F21X, colors.ink, "");
+    lv_label_set_long_mode(view.password, LV_LABEL_LONG_CLIP);
+    dots_wide = wide("…", strlen("…"));
+    for (int i = 0; i < 2; ++i) {
+        view.more[i] = solid(words(window, 0, 0, dots_wide, 0, F21X, colors.ink, "…"), 0x000000);
+        lv_label_set_long_mode(view.more[i], LV_LABEL_LONG_CLIP);
+        lv_obj_set_style_text_align(view.more[i], i ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_RIGHT, 0);
+    }
+    lv_obj_set_width(view.more[1], TYPED_WIDTH); /* more than there is room for */
+    view.caret = solid(box(page, TYPED_LEFT, 49, 2, high - 2), colors.accent);
+    lv_obj_t *line = box(page, 48, 28, 264, 46); /* higher than the letters, and with some room before the keys */
+    lv_obj_add_flag(line, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(line, type_slide, LV_EVENT_ALL, NULL);
     lv_obj_t *m = lv_btnmatrix_create(page);
     lv_obj_remove_style_all(m);
     lv_btnmatrix_set_map(m, (const char **)pages[key_page]);
-    lv_obj_set_pos(m, 38, 80);
-    lv_obj_set_size(m, 284, 184);
+    lv_obj_set_pos(m, 24, 82); /* as wide as the round edge lets the upper corners be */
+    lv_obj_set_size(m, 312, 182);
     lv_btnmatrix_set_btn_ctrl_all(m, LV_BTNMATRIX_CTRL_NO_REPEAT | LV_BTNMATRIX_CTRL_CLICK_TRIG);
     lv_obj_set_style_pad_gap(m, 2, 0);
     lv_obj_set_style_text_font(m, font(F22X), LV_PART_ITEMS);
@@ -4693,9 +4881,13 @@ static void show_keys(void)
     lv_obj_set_style_radius(m, 12, LV_PART_ITEMS);
     lv_obj_set_style_bg_color(m, rgb(colors.ink), LV_PART_ITEMS);
     lv_obj_set_style_bg_opa(m, 26, LV_PART_ITEMS);
-    lv_obj_set_style_bg_opa(m, LV_OPA_50, LV_PART_ITEMS | LV_STATE_PRESSED);
+    lv_obj_set_style_bg_color(m, rgb(colors.accent), LV_PART_ITEMS | LV_STATE_PRESSED);
+    lv_obj_set_style_text_color(m, lv_color_black(), LV_PART_ITEMS | LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(m, LV_OPA_COVER, LV_PART_ITEMS | LV_STATE_PRESSED);
     lv_obj_add_event_cb(m, type_key, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(m, type_held, LV_EVENT_LONG_PRESSED, NULL);
+    lv_obj_add_event_cb(m, type_touch, LV_EVENT_ALL, NULL);
+    coming = 0;
     text_button(page, 68, 268, 60, 46, NO_COLOR, colors.ink, key_page < 2 ? "123" : "abc", key_symbols, 0);
     icon_button(page, 130, 268, 46, IC_SPACE_BAR, I26, colors.ink, key_space, 0);
     text_button(page, 182, 268, 112, 46, colors.accent, 0x000000, text(typing == FOR_WIFI ? T_JOIN : typing == FOR_SEARCH ? T_FIND : T_SAVE), key_done, 0);
@@ -5607,7 +5799,7 @@ static void build(void)
 {
     if (roll_open() && built_depth == depth && built == screen)
         here.scroll = roll_scroll();
-    dirty = rows_old = false;
+    dirty = false;
     splash_end();
     clear_page();
     if (!(here.from.kind == FROM_SEARCH && (screen == S_KEYS || screen == S_TRACKS)))
@@ -5619,14 +5811,19 @@ static void build(void)
     bool music = lib && lib->track_count > 0, setup = screen >= S_SETTINGS;
     draw_larger(false);
     if (locked) {
+        built_depth = -1;
+        led.back = false;
         show_lock();
         return;
     }
     if (current < 0 && (screen == S_PLAYER || screen == S_LYRICS || screen == S_QUEUE || screen == S_FILES || screen == S_BAD_LRC))
         depth = 0;
     draw_larger(menu_large && !own_letters(screen));
+    page_new |= page_old();
     built_depth = depth;
     built = screen;
+    rows_old = false;
+    nap_text(view.minutes, sizeof(view.minutes)); /* also where the page has no sign for it, or refresh would find it old again and again */
     bool sings = screen == S_PLAYER || screen == S_LYRICS;
     if (sings) {
         const cover *c = big_cover(current);
@@ -5792,6 +5989,15 @@ static void swipe(int dx, int dy)
     }
 }
 
+static void take_stroke(void)
+{
+    if (!hand.swiped)
+        return;
+    hand.swiped = false;
+    if (!power_screen_off())
+        swipe(hand.dx, hand.dy);
+}
+
 /* ---- keys ---- */
 
 /* It goes dark: a finger that still lies on the glass was no tap, and looks for no place in the song any more. */
@@ -5884,6 +6090,9 @@ static void take_scan(void)
     forget_groups();
     int *numbers = lib ? library_renumber(lib, fresh) : NULL;
     int kept = numbers ? queue_renumber(numbers, lib->track_count) : -1;
+    rows_old |= !numbers || lib->track_count != fresh->track_count;
+    for (int i = 0; !rows_old && i < lib->track_count; ++i)
+        rows_old = numbers[i] != i;
     free(numbers);
     library_free(lib);
     lib = fresh;
@@ -6053,11 +6262,7 @@ int ui_step(void)
     }
     if (storage_news())
         dirty |= screen == S_SETTINGS || screen == S_STORAGE;
-    if (hand.swiped && !hand.down) {
-        hand.swiped = false;
-        if (!power_screen_off())
-            swipe(hand.dx, hand.dy);
-    }
+    take_stroke();
     if (!hand.down) /* a long stroke along the letters was no swipe, but the next one may be */
         roll_letters();
     int next = 5000;
@@ -6114,16 +6319,22 @@ int ui_step(void)
     next = tell_soon(next);
     if (dark)
         return next < 1 ? 1 : next;
-    if (dirty && (!hand.down || locked)) { /* nothing on the locked screen is held by the finger, and what lies under it isn't to be seen */
+    if (dirty && (!hand.down || hand.swallowed || locked)) { /* nothing on the locked screen is held by the finger, and what lies under it isn't to be seen */
         build();
         lv_obj_update_layout(page); /* the finger may land before the next picture is drawn */
     }
     if (dirty) /* the page turned out to be of no use any more */
         next = 1;
     next = refresh(next);
-    if (power_waits()) {
+    bool waits = power_waits(), first = page_new && !(dirty && page_old()); /* unless it only led on to another one */
+    if (waits || first)
         lv_refr_now(NULL);
+    if (waits)
         power_show();
+    if (first) { /* now it is seen: what was touched up to here is read before that counts */
+        for (lv_indev_t *i = lv_indev_get_next(NULL); i; i = lv_indev_get_next(i))
+            lv_indev_read_timer_cb(i->driver->read_timer);
+        page_new = false;
     }
     if (screen == S_ABOUT && !locked && !dirty && about_opens()) { /* the page says so, and that stays until the new one draws */
         toast_hide();

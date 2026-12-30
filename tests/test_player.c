@@ -36,7 +36,7 @@ static bool wait_state(player_state s, int ms)
     printf("  keadaan %d, menunggu %d\n", player_get().state, s);
     return false;
 }
-static void rest(int ms) { usleep((useconds_t)ms * 1000); }
+static void rest(int ms) { for (uint64_t end = now_ms() + (uint64_t)ms, now; (now = now_ms()) < end;) usleep((useconds_t)(end - now) * 1000); }
 static bool near(int a, int b, int by) { return abs(a - b) <= by; }
 
 static void part_basic(void)

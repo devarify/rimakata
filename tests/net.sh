@@ -24,6 +24,7 @@ tool sleep '/bin/sleep 0.05'
 [ -n "$2" ] || rm -rf /tmp/rimakata-wifi/pid /tmp/rimakata-wifi/ctrl # not the folder: the parts for the screens write to it at the same time
 python3 -I "$(dirname "$0")/server.py" "$R/s.pem" "$R/s.key" "$R/port" & server=$!
 for i in $(seq 100); do [ -s "$R/port" ] && break; /bin/sleep 0.05; done
-PATH="$R/bin:$PATH" timeout 100 $program "$R" "$(cat "$R/port")" "$R/ca.pem" $2; code=$?
+PATH="$R/bin:$PATH" timeout ${BATAS:-100} $program "$R" "$(cat "$R/port")" "$R/ca.pem" $2; code=$?
+[ $code = 124 ] && { echo "GAGAL: belum selesai setelah ${BATAS:-100} detik"; pkill -f "$R/bin/wpa_supplicant"; } # cut off in the middle, so of course it is still there
 kill $server; pgrep -f "$R/bin/wpa_supplicant" >/dev/null && { echo "GAGAL: wpa_supplicant tertinggal"; pkill -f "$R/bin/wpa_supplicant"; code=1; }
 rm -rf "$R"; exit $code

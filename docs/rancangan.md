@@ -1,6 +1,6 @@
 # Rimakata: rancangan
 
-Pemutar musik lengkap dengan lirik berjalan untuk Snowsky Disc (dual CS43131), dipasang dari kartu TF. Dokumen ini menjelaskan versi 1.10.0. Alasan dan riwayatnya ada di [catatan pengembangan](catatan-pengembangan.md).
+Pemutar musik lengkap dengan lirik berjalan untuk Snowsky Disc (dual CS43131), dipasang dari kartu TF. Dokumen ini menjelaskan versi 1.11.0. Alasan dan riwayatnya ada di [catatan pengembangan](catatan-pengembangan.md).
 
 **Tujuan:** dari "ingin dengar" ke "sudah terputar" secepat mungkin, dengan lirik yang pas.
 **Bukan tujuan:** streaming dan mengubah setelan Disc.
@@ -19,7 +19,7 @@ Pemutar musik lengkap dengan lirik berjalan untuk Snowsky Disc (dual CS43131), d
 | Pembuka | Logo selebar layar dan nama aplikasinya. Enam puluh garis di tepinya menyala satu per satu mengikuti persiapan yang sudah selesai. |
 | Beranda | Enam petak: Disukai, Playlist, Album, Artis, Genre, Lagu. Pencarian, Terakhir diputar, pengaturan, dan status baterai di atas. |
 | Terakhir diputar | Sampai 20 album, artis, playlist, folder, genre, atau pencarian yang terakhir diputar, yang terbaru di atas. Mengetuknya membuka halamannya. Yang sudah tidak punya lagu di kartu tidak ditampilkan |
-| Cari | Papan ketik. Jumlah lagu yang cocok terlihat sejak huruf pertama. Kembali dari hasilnya membawa ke ketikan semula. |
+| Cari | Papan ketik QWERTY. Jumlah lagu yang cocok terlihat sejak huruf pertama. Kembali dari hasilnya membawa ke ketikan semula. |
 | Daftar | Album, artis, genre, dan playlist. Album, artis, dan semua lagu bisa digulir cepat per huruf (atau per tahun) di tepi kanan bila isinya lebih dari 24. Di bawah judul Album dan Lagu tertulis urutannya; mengetuknya membuka Urutkan. Halaman playlist dimulai dengan dua daftar yang terisi sendiri: Baru ditambahkan dan Sering diputar. |
 | Isi daftar | Sampul, tombol putar dan acak, lalu lagunya. Titik tiga atau tekan lama membuka menu lagu. Halaman Lagu punya satu tombol lagi: folder. Titik tiga di kepala halaman untuk seluruh isinya: putar setelah ini, tambah ke playlist, unduh lirik, dan di playlist buatan pengguna juga atur urutan, ganti nama, dan hapus. Di folder, isinya termasuk folder di dalamnya. |
 | Atur urutan | Baris yang sama tanpa sampul: minus di kiri, gagang di kanan. Baris yang dibawa mengikuti jari di atas daftar, dan yang lain memberi tempat |
@@ -58,7 +58,10 @@ Bilah kecil di bawah layar koleksi menunjukkan lagu yang sedang diputar. Baris d
 | Geser atas | Buka lirik | Menggulir | Menggulir |
 | Geser bawah | Kembali | Menggulir; kembali bila belum ada lirik | Menggulir |
 
-- **Geser ke kanan dari tepi kiri** (56 piksel dari tepi bulat): kembali di semua layar, seperti player bawaan. Papan ketik dikecualikan supaya ketikan yang tergeser tidak menutupnya. Panah di atas tetap ada.
+- **Geser ke kanan dari tepi kiri** (56 piksel dari tepi bulat): kembali di semua layar, seperti player bawaan. Papan ketik dikecualikan supaya ketikan yang tergeser tidak menutupnya; di sana hanya tanda silang di bawah yang menutup. Di halaman lain panah di atas tetap ada.
+- **Sentuhan yang tergesa:** bila Disc sedang sibuk, ketukan dan usapan menunggu, lalu dikerjakan menurut urutannya. Yang dimulai sebelum halaman berikutnya terlihat dibuang (`too_early`), karena tidak mungkin ditujukan ke sana: dua kali di **Simpan** membuat satu playlist, dan dua kali di sebuah album membukanya tanpa memutar lagunya. Begitu juga bila koleksi selesai dibaca dan barisnya bergeser. Panah kembali dikecualikan karena letaknya sama di semua halaman: dua ketukan cepat di sana mundur dua langkah.
+- **Papan ketik:** susunannya QWERTY, dengan angka dan tanda di halaman lain. Huruf di bawah jari sudah terlihat di baris ketikan sebelum jarinya diangkat, dan jari masih bisa bergeser ke huruf di sebelahnya, atau keluar dari papan ketik untuk membatalkannya. Hapus yang ditahan mengosongkan pencarian, atau nama yang sedang diganti; sandi dan nama baru tidak.
+- **Baris ketikan:** mengetuknya memindahkan penanda ketik ke celah huruf yang terdekat tanpa menggerakkan hurufnya, kecuali di titik-titik, yang teksnya bergeser secukupnya supaya penandanya terlihat. Huruf masuk dan terhapus di situ. Teks yang lebih panjang dari barisnya ikut jari piksel demi piksel, dan tinggal di tempat jarinya diangkat. Penandanya tetap di antara huruf yang sama, jadi bisa ikut keluar dari layar. Yang dipilih jari itu tetap terlihat, juga saat lagu berganti atau halaman angka dibuka, sampai sebuah huruf disentuh atau dihapus: lalu tempat penandanya terlihat lagi. Teks yang pendek tidak bergeser, penandanya yang ikut jari. Jari yang tergelincir ke bawah dari baris itu, juga yang miring, tidak mengetik apa pun dan tidak memindahkan penandanya.
 - **"Sebelumnya"** pada tombol layar: setelah 3 detik, lagu kembali ke awal dulu. Lagu pertama selalu kembali ke awalnya sendiri, kecuali Ulangi semua menyala. Pada lagu panjang tombolnya melompat 15 detik; geseran jari dan tombol fisik tetap mengganti lagu.
 - **Garis waktu:** menarik jari jauh dari garis membatalkannya. Usapan naik atau turun yang dimulai di garis tetap dianggap usapan, begitu juga usapan cepat ke samping (kurang dari 250 ms).
 - **Layar redup:** sentuhan pertama menerangkan layar. Tombol tetap bekerja, tetapi garis waktu dan baris lirik tidak, supaya lagu tidak meloncat hanya karena layarnya ingin dilihat.

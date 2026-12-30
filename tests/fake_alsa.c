@@ -18,7 +18,7 @@ static enum { SETUP = 1, PREPARED, RUNNING, XRUN } state;
 static unsigned int rate, size;
 static long long sent; /* since it was prepared */
 static double began;   /* to run */
-static double clock_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
+static double clock_s(void) { static double by; if (by == 0) by = getenv("RIMAKATA_PELAN") ? atof(getenv("RIMAKATA_PELAN")) : 1; /* as now_ms */ struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (t.tv_sec + t.tv_nsec / 1e9) / by; }
 static void go(void) { state = RUNNING; began = clock_s(); ++fake_alsa_starts; }
 
 static long long left(void)

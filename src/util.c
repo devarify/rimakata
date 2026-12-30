@@ -19,15 +19,25 @@
 #ifdef RK_TEST
 atomic_ullong time_skip; /* lets tests jump ahead */
 #define SKIP time_skip
+/* An emulator that can't keep up gets this many times as long for everything. */
+static uint64_t slower(void)
+{
+    static atomic_int by;
+    if (!by)
+        by = getenv("RIMAKATA_PELAN") ? atoi(getenv("RIMAKATA_PELAN")) : 1;
+    return (uint64_t)by;
+}
+#define SLOWER slower()
 #else
 #define SKIP 0
+#define SLOWER 1
 #endif
 
 uint64_t now_ms(void)
 {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
-    return (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000 + SKIP;
+    return ((uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000) / SLOWER + SKIP;
 }
 
 uint64_t hash_text(const char *text)

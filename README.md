@@ -4,7 +4,7 @@
 
 Pemutar musik dengan lirik berjalan untuk Snowsky Disc: album, artis, genre, playlist, lagu yang disukai, antrean, dan lirik yang mengikuti lagu. Setelan Wi-Fi, Bluetooth, dan equalizer diambil dari Disc, jadi tidak perlu diatur dua kali. Dipasang dari kartu TF; firmware tidak diubah.
 
-> **Status 1.10.0:** memutar lagu, lirik lewat Wi-Fi, unduh banyak lirik sekaligus, headphone Bluetooth, USB Audio ke AkLIAM PD6, pengisian baterai, pencarian, lagu tanpa jeda, kunci layar, pembukaan yang cepat, dan pembaruan langsung dari Disc sudah terbukti di Disc sungguhan. **Jangan memakai 1.1.0: pada percobaan pertama, Disc memulai ulang.** Yang baru di 1.10.0 (mode malam, huruf menu yang lebih besar, urutan lagu dan album, ganti nama playlist, dan guliran yang lebih halus), di 1.9.0 (jam dan tanggal yang besar di layar kunci, sisa ruang kartu, suara untuk tiap headphone, Terakhir diputar, dan musik yang lanjut sendiri setelah Bluetooth sempat putus), di 1.8.0 (mengatur urutan), di 1.7.0 (lagu panjang, folder, crossfeed, dan DSD), di 1.6.1 (playlist yang terisi sendiri dan ukuran lirik), dan di 1.5.1 (Disc mati sendiri setelah timer tidur, atau setelah lama tidak dipakai) **baru lulus pengujian di komputer, belum dipastikan di Disc**. Begitu juga beberapa hal dari versi sebelumnya; daftarnya ada di [Yang perlu dipastikan di Disc](#yang-perlu-dipastikan-di-disc).
+> **Status 1.11.0:** memutar lagu, lirik lewat Wi-Fi, unduh banyak lirik sekaligus, headphone Bluetooth, USB Audio ke AkLIAM PD6, pengisian baterai, pencarian, lagu tanpa jeda, kunci layar, pembukaan yang cepat, dan pembaruan langsung dari Disc sudah terbukti di Disc sungguhan. **Jangan memakai 1.1.0: pada percobaan pertama, Disc memulai ulang.** Yang baru di 1.11.0 (papan ketik QWERTY, dan teks ketikan yang bisa digeser dan diperbaiki di tengahnya), di 1.10.0 (mode malam, huruf menu yang lebih besar, urutan lagu dan album, ganti nama playlist, dan guliran yang lebih halus), di 1.9.0 (jam dan tanggal yang besar di layar kunci, sisa ruang kartu, suara untuk tiap headphone, Terakhir diputar, dan musik yang lanjut sendiri setelah Bluetooth sempat putus), di 1.8.0 (mengatur urutan), di 1.7.0 (lagu panjang, folder, crossfeed, dan DSD), di 1.6.1 (playlist yang terisi sendiri dan ukuran lirik), dan di 1.5.1 (Disc mati sendiri setelah timer tidur, atau setelah lama tidak dipakai) **baru lulus pengujian di komputer, belum dipastikan di Disc**. Begitu juga beberapa hal dari versi sebelumnya; daftarnya ada di [Yang perlu dipastikan di Disc](#yang-perlu-dipastikan-di-disc).
 
 ![Beranda, layar putar, dan lirik](docs/gambar/layar.png)
 
@@ -69,6 +69,7 @@ Tiga gerakan yang paling sering dipakai diperagakan di **Cara pakai**, yang tamp
 | Ketuk ikon dua panah di bawah antrean | [Atur urutan](#mengatur-urutan): tarik gagang di kanan, atau ketuk ikon minus untuk mengeluarkan lagu |
 | Ketuk ikon jam di puncak beranda | [Terakhir diputar](#terakhir-diputar) |
 | Ketuk kaca pembesar di beranda | Cari lagu dari judul, artis, atau album. Cukup sebagian kata, spasi boleh dilewat. Tahan tombol hapus untuk mengosongkan |
+| Ketuk atau geser teks yang sedang diketik | Ketuk untuk memperbaiki huruf di tengah. Geser untuk melihat awal teks yang panjang |
 | Ketuk papan volume yang muncul, atau `•••` → Volume di layar putar atau lirik | Buka halaman volume: geser untuk mengubahnya, atau ketuk − dan + untuk satu angka. Tahan − atau + supaya terus berjalan |
 | Tekan tombol volume sekali, dua kali, atau tahan | [Volume](#volume) atau ganti lagu, sesuai pilihanmu di Settings milik Disc |
 | Tombol putar | Putar atau jeda, juga saat layar mati |
@@ -297,6 +298,7 @@ Pada pemakaian pertama, mulai dengan volume rendah dan periksa:
 - [x] **Unduh lirik** menyelesaikan 653 lagu selagi musik berjalan lewat Bluetooth, lalu Wi-Fi mati lagi (1.8.0)
 - [x] headphone yang sempat putus tersambung lagi sendiri setelah 8 detik (1.8.0)
 - [ ] headphone Bluetooth tidak putus selama lirik diunduh. Di 1.8.0 itu terjadi sekali dalam 12 menit; belum diketahui apakah karena Wi-Fi-nya
+- [ ] tombol huruf QWERTY kena di huruf yang dimaksud, dan teks yang diketik mudah digeser (1.11.0)
 - [ ] mode malam nyaman di kamar gelap, dan kecerahan biasa kembali setelah Rimakata ditutup (1.10.0)
 - [ ] daftar bergulir halus, dan guliran cepat terasa wajar (1.10.0)
 - [ ] huruf menu yang besar muat di semua halaman (1.10.0)
@@ -344,14 +346,13 @@ Ada yang tidak sesuai? Lihat `apps/rimakata/laporan.txt` di kartu TF. Laporan it
 Di Linux atau WSL2 (Ubuntu, x86_64):
 
 ```sh
-tools/siapkan.sh     # unduh SDK dan bahan lain ke ~/rimakata-dev
-make -j8 package     # hasil di dist/apps/rimakata
-make -j8 test        # semua pengujian di PC
-bash tests/mips.sh ~/rimakata-dev/sdk dist/apps/rimakata/rimakata \
-  ~/rimakata-dev/qemu/root/usr/bin/qemu-mipsel-static ~/rimakata-dev/build/mips
+tools/siapkan.sh               # unduh SDK dan bahan lain ke ~/rimakata-dev
+make -j8 package               # hasil di dist/apps/rimakata
+bash tools/periksa.sh semua    # semua pengujian di PC
+bash tools/periksa.sh mips     # periksa biner, dan jalankan kode inti serta pemutar sebagai kode MIPS
 ```
 
-Perintah terakhir memeriksa biner dan menjalankan kode inti serta pemutar sebagai kode MIPS. Hasilnya selalu sama untuk kode yang sama; bandingkan dengan [dist/SHA256SUMS](dist/SHA256SUMS). `make package` juga memperbarui `dist/terbaru`, daftar isi rilis yang dibaca **Cek pembaruan**. Menandatanganinya butuh kunci pribadi, yang tidak ada di repositori ini; tanpa kunci itu daftarnya dibiarkan, dan paketnya tetap bisa dipasang dari kartu. Rancangannya ada di [docs/rancangan.md](docs/rancangan.md), dan perjalanan pengerjaannya di [docs/catatan-pengembangan.md](docs/catatan-pengembangan.md).
+`bash tools/periksa.sh` tanpa apa-apa menyebut pemeriksaan lainnya. Paketnya selalu sama untuk kode yang sama; bandingkan dengan [dist/SHA256SUMS](dist/SHA256SUMS). `make package` juga memperbarui `dist/terbaru`, daftar isi rilis yang dibaca **Cek pembaruan**. Menandatanganinya butuh kunci pribadi, yang tidak ada di repositori ini; tanpa kunci itu daftarnya dibiarkan, dan paketnya tetap bisa dipasang dari kartu. Yang ingin ikut mengubah mulai dari [AGENTS.md](AGENTS.md). Rancangannya ada di [docs/rancangan.md](docs/rancangan.md), dan perjalanan pengerjaannya di [docs/catatan-pengembangan.md](docs/catatan-pengembangan.md).
 
 ## Lisensi
 Kode Rimakata berlisensi [MIT](LICENSE). Karya pihak lain yang dipakai tetap mengikuti lisensinya masing-masing, lihat [LISENSI.txt](LISENSI.txt). `libdisc_hw.so.1` disertakan sesuai petunjuk [SDK Snowsky Disc](https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application) untuk aplikasi yang dibagikan; SDK itu sendiri belum mencantumkan lisensi. Rimakata bukan produk resmi FiiO.

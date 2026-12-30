@@ -1,0 +1,118 @@
+# Peta fitur
+
+Sebelum mengubah sesuatu, cari fiturnya di sini: di file mana ia berada, dan bagian uji mana yang menjaganya. Perilaku yang dijanjikan tiap fitur ada di [Aturan perilaku](rancangan.md#aturan-perilaku).
+
+```sh
+bash tools/periksa.sh cepat layar-tidur mati pemutar-tune     # nama bagian persis seperti di tabel
+```
+
+Halaman layarnya ada di `ui.c` untuk semua fitur, dan tulisannya di `text.c`. Kolom **File** hanya menyebut yang lain. Bagian yang **ditebalkan** paling langsung menjaga fiturnya; yang lain menjaga tetangganya.
+
+`make test` memeriksa tabel ini (bagian `dokumen`): bagian uji atau file `src/` yang baru harus disebut di sini.
+
+## Memutar
+
+| Fitur | File | Bagian uji |
+|---|---|---|
+| Putar, jeda, geser waktu, antrean, acak, ulangi | `player.c` `queue.c` | **`layar-play`** **`pemutar-basic`** `pemutar-storm` `pemutar-units` `layar-moment` `layar-rim` |
+| Lagu rusak dan format yang ditolak | `decoder.c` `player.c` | **`pemutar-bad`** `tolak` `buta` `layar-macet` |
+| Tanpa jeda antar lagu, dan jam kartu suara yang berbeda dari jam sistem | `player.c` `audio_out.c` | **`pemutar-gapless`** **`pemutar-clocks`** `layar-silang` |
+| Lanjut otomatis saat antrean habis | `queue.c` | **`layar-lanjut`** **`layar-tambahan`** `layar-silang` |
+| Lagu panjang: tempatnya diingat, lompat 15 detik | `store.c` | **`layar-panjang`** **`layar-tempat`** |
+| DSD | `dsd.c` `decoder.c` | **`layar-dsd`** **`pemutar-dsd`** |
+| Atur urutan antrean dan playlist, urungkan | `queue.c` `lists.c` | **`layar-urut`** **`layar-urut2`** **`layar-urut3`** **`layar-urut4`** |
+| Lanjut dari kunjungan sebelumnya | `store.c` | **`layar-resume`** `layar-careful` |
+
+## Suara dan alat
+
+| Fitur | File | Bagian uji |
+|---|---|---|
+| Colokan: DAC, volume, balans, filter, ReplayGain | `audio_out.c` | **`pemutar-tune`** **`pemutar-sigap`** **`pemutar-halus`** `pemutar-sleep` |
+| Halaman volume dan tombolnya | `power.c` | **`layar-volume`** `pemutar-sigap` |
+| Equalizer dan crossfeed | `eq.c` | **`layar-eq`** **`layar-crossfeed`** `inti` |
+| Suara untuk tiap headphone dan DAC | `store.c` `eq.c` | **`layar-alat`** |
+| Bluetooth: menyalakan, memasangkan, menyambung | `bt.c`, `src/bt.sh` | **`bluetooth`** **`layar-tunggu`** **`layar-tunggu2`** **`layar-nirkabel`** **`pemutar-bluetooth`** `pemutar-jeda` `layar-nyaman2` |
+| Bluetooth putus dan kembali, lagu lanjut sendiri | `bt.c` | **`layar-kembali`** **`layar-kembali2`** **`layar-kembali3`** **`layar-kembali4`** `layar-nirkabel` |
+| USB Audio | `port.c` `audio_out.c` | **`layar-usb`** **`pemutar-usb`** `pemutar-lain` |
+| Jaga telinga | `audio_out.c` | **`layar-telinga`** |
+| Program lain selagi musik berjalan | `util.c` | **`pemutar-lain`** |
+
+## Koleksi
+
+| Fitur | File | Bagian uji |
+|---|---|---|
+| Membaca kartu dan tag | `library.c` `tags.c` | **`inti`** **`layar-card`**; dengan kartu sungguhan: bagian `real`, lihat [Pengujian](catatan-pengembangan.md#4-pengujian) |
+| Album, artis, genre, lagu, daftar panjang | `library.c` `roll.c` | **`layar-browse`** **`layar-shots`** `layar-geser` |
+| Folder | `folders.c` | **`layar-folder`** `inti` |
+| Urutan album dan lagu | `library.c` | **`layar-pilah`** |
+| Pencarian | `search.c` | **`layar-cari`** `inti` |
+| Papan ketik: pencarian, sandi Wi-Fi, nama playlist | | **`layar-ketik`** **`layar-ketik2`** **`layar-ketik3`** **`layar-ketik4`** `layar-cari` `layar-nama` `layar-net` |
+| Disukai dan playlist: buat, isi, ganti nama, hapus | `lists.c` | **`layar-browse`** **`layar-nama`** **`layar-nyaman3`** `layar-geser` `inti` |
+| Baru ditambahkan, Sering diputar | `plays.c` `library.c` | **`layar-baru`** **`layar-sering`** |
+| Terakhir diputar | `store.c` | **`layar-riwayat`** |
+| Perintah untuk seluruh isi halaman | `queue.c` `lists.c` | **`layar-sekaligus`** |
+| Sampul dan warnanya | `cover.c` `jpeg.c` | **`gambar-baca`** **`gambar-rusak`** |
+
+## Lirik dan internet
+
+| Fitur | File | Bagian uji |
+|---|---|---|
+| Lirik berjalan, geser waktunya | `lrc.c` | **`layar-lyrics`** `inti` |
+| Lirik tanpa waktu | `lrc.c` | **`layar-polos`** `layar-huruf2` |
+| Ukuran lirik | `draw.c` | **`layar-huruf`** **`layar-huruf2`** **`layar-huruf3`** |
+| Latar lirik | `cover.c` `draw.c` | **`layar-latar`** |
+| Mencari lirik: LRCLIB, sumber cadangan, HTTPS | `lyrics.c` `http.c` `roots.c` | **`jaringan`** **`layar-net`** **`layar-sumber`** |
+| Unduh lirik sekaligus | `lyrics.c` | **`lirik-banyak`** **`lirik-banyak2`** **`layar-unduh`** **`layar-unduh2`** **`layar-unduh3`** **`layar-unduh4`** |
+| Wi-Fi | `wifi.c`, `src/wifi.sh` | **`jaringan`** **`layar-net`** |
+| Privasi: yang boleh keluar dari Disc | `lyrics.c` `wifi.c` | **`layar-privasi`** `layar-unduh4` |
+
+## Layar dan kenyamanan
+
+| Fitur | File | Bagian uji |
+|---|---|---|
+| Logo pembuka, layar pertama | `splash.c` `logo.c` `main.c` | **`layar-pembuka`** **`utama`** |
+| Kenalan pada pembukaan pertama | | **`layar-kenalan`** |
+| Lama layar menyala, redup, kunci | `power.c` | **`layar-power`** **`layar-layar`** **`layar-kunci`** `layar-silent` |
+| Jam dan tanggal di layar kunci | `clock.c` | **`layar-jam`** **`layar-jam2`** |
+| Mode malam | `power.c` | **`layar-redup`** |
+| Huruf menu besar | `draw.c` | **`layar-besar1`** **`layar-besar2`** **`layar-besar3`** **`layar-besar4`** **`layar-besar5`** **`layar-besar6`** **`layar-besar7`** **`layar-besar8`** (empat bahasa, menu dan halaman) **`layar-menu1`** **`layar-menu2`** **`layar-menu3`** **`layar-menu4`** (halaman di balik menu lagu) |
+| Warna menu | `draw.c` | **`layar-warna`** |
+| Jari yang meleset, ketukan ganda, menggulir | `draw.c` `roll.c` | **`layar-nyaman`** **`layar-jari`** **`layar-dobel`** **`layar-dobel2`** `layar-rim` `layar-moment` |
+| Kecepatan menggambar | `draw.c` `roll.c` `main.c` | **`laju`** |
+| Info lagu, kartu Bagikan | `tags.c` | **`layar-info`** **`layar-share`** **`layar-shareweb`** |
+| Empat bahasa | `text.c` | **`layar-shots`** `layar-besar1` dan banyak bagian lain di akhirnya |
+| Ketukan acak | | **`layar-acak-1`** **`layar-acak-2`** |
+
+## Daya dan Disc
+
+| Fitur | File | Bagian uji |
+|---|---|---|
+| Status dan kesehatan baterai | `cell.c` `port.c` | **`layar-baterai`** **`layar-sel`** |
+| Mengisi baterai | `port.c` | **`layar-isi`** **`layar-kabel`** **`pemutar-charge`** |
+| Timer tidur | | **`layar-tidur`** **`layar-bantal`** **`layar-malam`** `layar-serah` `layar-serah2` `layar-mati` `layar-usai` `layar-diam` `layar-tangan` |
+| Disc mati sendiri | `main.c` | **`layar-mati`** **`layar-usai`** **`layar-diam`** **`layar-tangan`** **`mati`** **`tolak`** **`bandel`** |
+| Setelan dan data dari player bawaan | `stock.c` | **`layar-disc`** `inti` |
+| Penyimpanan | `storage.c` | **`layar-simpan`** **`layar-simpan2`** |
+
+## Pembaruan dan perawatan
+
+| Fitur | File | Bagian uji |
+|---|---|---|
+| Cek pembaruan, memasang, membuka versi baru | `update.c` `about.c` `main.c` | **`pembaruan`** **`layar-tentang`** **`layar-tentang2`** **`lagi`** **`layar-serah`** **`layar-serah2`** `rilis` |
+| Simpanan pengguna | `store.c` | **`inti`** `layar-resume` |
+| Jejak, mode aman, laporan | `guard.c` `report.c` | **`gambar-jejak`** **`layar-careful`** `layar-macet` |
+| Alat rilis | `tools/buat_terbaru.py`, `tools/cek_rilis.py` | **`rilis`** |
+| Dokumen dan tabel ini | `tools/cek_dokumen.py` | **`dokumen`** |
+
+## Yang menyentuh banyak fitur
+
+| Kalau mengubah | Jalankan juga |
+|---|---|
+| `ui.c` di satu halaman | bagian halamannya, `layar-shots`, `layar-moment`, `'layar-besar*'`, `'layar-menu*'` |
+| `draw.c`, `roll.c`, atau `text.c` | `'layar-besar*'` `'layar-menu*'` `'layar-huruf*'` `layar-shots` `layar-jari` `laju` |
+| `store.c` (isi file simpanan) | `inti` `layar-resume` `layar-careful`, lalu `periksa.sh silang` |
+| `library.c` (isi `koleksi`) | `inti` `layar-card` `layar-baru`, lalu `periksa.sh silang` |
+| `player.c` atau `audio_out.c` | `'pemutar-*'` `layar-play` `layar-silang`, lalu `periksa.sh mips` |
+| `main.c` | `utama` `buta` `mati` `tolak` `bandel` `lagi` `laju` |
+| Utas baru, atau data yang dipakai dua utas | `periksa.sh ras <bagiannya>` |
+| Apa pun, sebelum rilis | `periksa.sh rilis` |

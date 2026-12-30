@@ -38,7 +38,7 @@ static int take_card(void)
     snprintf(path, sizeof(path), "/proc/self/fd/%d", card); int fd = open(path, O_RDWR); RULE(fd >= 0); while (flock(fd, LOCK_EX)) RULE(errno == EINTR); return fd;
 }
 
-static double clock_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
+static double clock_s(void) { static double by; if (by == 0) by = getenv("RIMAKATA_PELAN") ? atof(getenv("RIMAKATA_PELAN")) : 1; /* as now_ms */ struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (t.tv_sec + t.tv_nsec / 1e9) / by; }
 
 void fake_reset(void)
 {

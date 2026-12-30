@@ -196,8 +196,8 @@ static void loop(void)
         uint64_t now = now_ms();
         lv_tick_inc((uint32_t)(now - before));
         before = now;
-        int wait = ui_step();
         drawn = false;
+        int wait = ui_step(); /* it draws a new page itself */
         uint32_t due = lv_timer_handler();
         if (ui_busy())
             wait = 8;

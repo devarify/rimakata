@@ -19,6 +19,7 @@ connect) sleep 0.3; echo \$2 >> "$R/bt-sambung"; while [ -f "$R/sambung-tahan" ]
 W
 mkdir -p "$R/stok"; python3 -I "$here/make_stock.py" "$R/stok" "$R/musik"
 export PATH="$here/alat:$PATH"; [ -x "$here/alat/sqlite3" ] || chmod +x "$here/alat/sqlite3"
-timeout 100 $1 $2 "$R" "$(cat "$R/port")" "$R/c.pem" $3; code=$?
+timeout ${BATAS:-100} $1 $2 "$R" "$(cat "$R/port")" "$R/c.pem" $3; code=$?
+[ $code = 124 ] && echo "GAGAL: belum selesai setelah ${BATAS:-100} detik"
 kill $server; [ -n "$4" ] && mkdir -p "$4" && cp "$R"/shots/*.png "$4"/ 2>/dev/null
 rm -rf "$R"; exit $code
