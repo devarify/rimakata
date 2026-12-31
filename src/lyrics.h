@@ -81,6 +81,9 @@ void lyrics_rest(void);
  * whether there is a connection, ends early when *stop is set, and says for how many ms the Wi-Fi had better stay on. A new errand
  * ends the one under way, and NULL ends it without a new one. */
 void lyrics_errand(int (*job)(wifi_result network, atomic_bool *stop));
+/* One that can wait until nothing else is to be done: then it goes along while the Wi-Fi is still on, or, when alone is true, the
+ * Wi-Fi is switched on for it. Whatever comes up meanwhile goes first, and after that it is begun anew. NULL: not any more. */
+void lyrics_along(int (*job)(wifi_result network, atomic_bool *stop), bool alone);
 
 /* Do two names mean the same? */
 bool lyrics_same(const char *a, const char *b);

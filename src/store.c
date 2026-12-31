@@ -172,6 +172,16 @@ static void read_night(const char *value, saved_state *s)
     s->night_light = light;
 }
 
+/* The same for each way the sound can go: microamps and minutes. One that makes no sense is forgotten, not the others. */
+static void read_usage(const char *value, saved_state *s)
+{
+    usage u[USAGE_WAYS] = {0};
+    sscanf(value, "%d %d %d %d %d %d", &u[0].microamps, &u[0].minutes, &u[1].microamps, &u[1].minutes, &u[2].microamps, &u[2].minutes);
+    for (int i = 0; i < USAGE_WAYS; ++i)
+        if (u[i].microamps >= 10000 && u[i].microamps <= 2000000 && u[i].minutes > 0 && u[i].minutes <= USAGE_MOST)
+            s->used[i] = u[i];
+}
+
 saved_state store_load(void)
 {
     saved_state s = {.volume = 40, .volume_before_14 = -1, .far_volume = 50, .usb_volume = 25, .eq = -1, .ears = EARS_REST | EARS_USB, .carry_on = true, .lock = true, .lock_shows = 8, .dark_after = 30, .lyrics_dark = 300, .night_from = 21, .night_to = 6, .online = true, .disc_wifi = true};
@@ -263,12 +273,22 @@ saved_state store_load(void)
             read_night(value, &s);
         else if (!strcmp(row, "baterai-mah"))
             s.battery_mah = limit(n, 100, 5000, 0);
+        else if (!strcmp(row, "pemakaian"))
+            read_usage(value, &s);
         else if (!strcmp(row, "lirik-online"))
             s.online = n != 0;
         else if (!strcmp(row, "lirik-cadangan"))
             s.spare = n == 1;
         else if (!strcmp(row, "wifi-disc"))
             s.disc_wifi = n != 0;
+        else if (!strcmp(row, "kabar"))
+            s.notice = n == 1;
+        else if (!strcmp(row, "kabar-cek"))
+            s.notice_known = strtoll(value, NULL, 10) > 0 ? strtoll(value, NULL, 10) : 0;
+        else if (!strcmp(row, "kabar-versi") && newer_version(value, "0.0.0") && strlen(value) < sizeof(s.notice_version))
+            strcpy(s.notice_version, value);
+        else if (!strcmp(row, "kabar-buka"))
+            s.notice_visits = limit(n, 0, INT_MAX - 1, 0);
         else if (!strcmp(row, "ulang"))
             s.repeat = limit(n, 0, 2, 0);
         else if (!strcmp(row, "sumber"))
@@ -291,8 +311,8 @@ void store_save(const saved_state *s)
     if (unread)
         return;
     char data[sizeof(last_saved)], path[600];
-    int n = snprintf(data, sizeof(data), "lagu=%s\nposisi=%d\nputar=%d\nlirik=%d\nvolume-dac=%d\nvolume-bt=%d\nvolume-usb=%d\nwarna=%d\ntelinga=%d\neq=%d\ncrossfeed=%d\nbluetooth=%s\nbahasa=%s\nacak=%d\nlanjut=%d\nkunci=%d\nkunci-tampil=%d\nkunci-jeda=%d\nlayar-mati=%d\nlayar-lirik=%d\nlatar-lirik=%d\nhuruf-lirik=%d\nhuruf-menu=%d\nurut-album=%d\nurut-lagu=%d\nmalam=%d %d %d %d\nbaterai-mah=%d\nlirik-online=%d\nlirik-cadangan=%d\nwifi-disc=%d\nulang=%d\nsumber=%d\nsejak=%d\nurutan=%u %d %d\nke=%d\nnama=%s\n", s->path,
-                     (int)s->position_ms, s->playing, s->on_lyrics, s->volume, s->far_volume, s->usb_volume, s->color, s->ears, s->eq, s->cross, s->bluetooth, s->lang, s->shuffle, s->carry_on, s->lock, s->lock_shows, s->lock_after, s->dark_after, s->lyrics_dark, s->lyrics_back, s->lyrics_size, s->menu_large, s->album_sort, s->song_sort, s->night, s->night_from, s->night_to, s->night_light, s->battery_mah, s->online, s->spare, s->disc_wifi, s->repeat, s->source,
+    int n = snprintf(data, sizeof(data), "lagu=%s\nposisi=%d\nputar=%d\nlirik=%d\nvolume-dac=%d\nvolume-bt=%d\nvolume-usb=%d\nwarna=%d\ntelinga=%d\neq=%d\ncrossfeed=%d\nbluetooth=%s\nbahasa=%s\nacak=%d\nlanjut=%d\nkunci=%d\nkunci-tampil=%d\nkunci-jeda=%d\nlayar-mati=%d\nlayar-lirik=%d\nlatar-lirik=%d\nhuruf-lirik=%d\nhuruf-menu=%d\nurut-album=%d\nurut-lagu=%d\nmalam=%d %d %d %d\nbaterai-mah=%d\npemakaian=%d %d %d %d %d %d\nlirik-online=%d\nlirik-cadangan=%d\nwifi-disc=%d\nkabar=%d\nkabar-cek=%lld\nkabar-versi=%s\nkabar-buka=%d\nulang=%d\nsumber=%d\nsejak=%d\nurutan=%u %d %d\nke=%d\nnama=%s\n", s->path,
+                     (int)s->position_ms, s->playing, s->on_lyrics, s->volume, s->far_volume, s->usb_volume, s->color, s->ears, s->eq, s->cross, s->bluetooth, s->lang, s->shuffle, s->carry_on, s->lock, s->lock_shows, s->lock_after, s->dark_after, s->lyrics_dark, s->lyrics_back, s->lyrics_size, s->menu_large, s->album_sort, s->song_sort, s->night, s->night_from, s->night_to, s->night_light, s->battery_mah, s->used[0].microamps, s->used[0].minutes, s->used[1].microamps, s->used[1].minutes, s->used[2].microamps, s->used[2].minutes, s->online, s->spare, s->disc_wifi, s->notice, s->notice_known, s->notice_version, s->notice_visits, s->repeat, s->source,
                      s->source_since, s->order_seed, s->order_first, s->order_count, s->list_at, s->source_name);
     if (n > 0 && (size_t)n < sizeof(data) && strcmp(data, last_saved) && write_file(store_path("terakhir", path, sizeof(path)), data, (size_t)n))
         memcpy(last_saved, data, (size_t)n + 1);

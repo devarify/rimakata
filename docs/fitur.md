@@ -32,6 +32,7 @@ Halaman layarnya ada di `ui.c` untuk semua fitur, dan tulisannya di `text.c`. Ko
 | Equalizer dan crossfeed | `eq.c` | **`layar-eq`** **`layar-crossfeed`** `inti` |
 | Suara untuk tiap headphone dan DAC | `store.c` `eq.c` | **`layar-alat`** |
 | Bluetooth: menyalakan, memasangkan, menyambung | `bt.c`, `src/bt.sh` | **`bluetooth`** **`layar-tunggu`** **`layar-tunggu2`** **`layar-nirkabel`** **`pemutar-bluetooth`** `pemutar-jeda` `layar-nyaman2` |
+| Tombol di headphone Bluetooth: putar, jeda, ganti lagu | `remote.c` | **`tombol`** **`tombol-bus`** (dengan `dbus-daemon` yang asli) **`layar-tombol`** **`layar-tombol2`** **`layar-tombol3`** **`layar-tombol4`** |
 | Bluetooth putus dan kembali, lagu lanjut sendiri | `bt.c` | **`layar-kembali`** **`layar-kembali2`** **`layar-kembali3`** **`layar-kembali4`** `layar-nirkabel` |
 | USB Audio | `port.c` `audio_out.c` | **`layar-usb`** **`pemutar-usb`** `pemutar-lain` |
 | Jaga telinga | `audio_out.c` | **`layar-telinga`** |
@@ -45,10 +46,11 @@ Halaman layarnya ada di `ui.c` untuk semua fitur, dan tulisannya di `text.c`. Ko
 | Album, artis, genre, lagu, daftar panjang | `library.c` `roll.c` | **`layar-browse`** **`layar-shots`** `layar-geser` |
 | Folder | `folders.c` | **`layar-folder`** `inti` |
 | Urutan album dan lagu | `library.c` | **`layar-pilah`** |
-| Pencarian | `search.c` | **`layar-cari`** `inti` |
+| Pencarian, juga yang salah ketik | `search.c` | **`layar-cari`** **`layar-cari2`** `layar-ketik4` `inti` |
 | Papan ketik: pencarian, sandi Wi-Fi, nama playlist | | **`layar-ketik`** **`layar-ketik2`** **`layar-ketik3`** **`layar-ketik4`** `layar-cari` `layar-nama` `layar-net` |
 | Disukai dan playlist: buat, isi, ganti nama, hapus | `lists.c` | **`layar-browse`** **`layar-nama`** **`layar-nyaman3`** `layar-geser` `inti` |
 | Baru ditambahkan, Sering diputar | `plays.c` `library.c` | **`layar-baru`** **`layar-sering`** |
+| Rangkuman bulanan: jam mendengarkan, artis dan lagu teratas | `months.c` | **`inti`** **`layar-bulan`** **`layar-bulan2`** **`layar-bulan3`** |
 | Terakhir diputar | `store.c` | **`layar-riwayat`** |
 | Perintah untuk seluruh isi halaman | `queue.c` `lists.c` | **`layar-sekaligus`** |
 | Sampul dan warnanya | `cover.c` `jpeg.c` | **`gambar-baca`** **`gambar-rusak`** |
@@ -72,10 +74,11 @@ Halaman layarnya ada di `ui.c` untuk semua fitur, dan tulisannya di `text.c`. Ko
 |---|---|---|
 | Logo pembuka, layar pertama | `splash.c` `logo.c` `main.c` | **`layar-pembuka`** **`utama`** |
 | Kenalan pada pembukaan pertama | | **`layar-kenalan`** |
+| Susunan Pengaturan: petak dan kelompoknya | | **`layar-atur`** **`layar-atur2`** **`layar-atur3`** |
 | Lama layar menyala, redup, kunci | `power.c` | **`layar-power`** **`layar-layar`** **`layar-kunci`** `layar-silent` |
 | Jam dan tanggal di layar kunci | `clock.c` | **`layar-jam`** **`layar-jam2`** |
 | Mode malam | `power.c` | **`layar-redup`** |
-| Huruf menu besar | `draw.c` | **`layar-besar1`** **`layar-besar2`** **`layar-besar3`** **`layar-besar4`** **`layar-besar5`** **`layar-besar6`** **`layar-besar7`** **`layar-besar8`** (empat bahasa, menu dan halaman) **`layar-menu1`** **`layar-menu2`** **`layar-menu3`** **`layar-menu4`** (halaman di balik menu lagu) |
+| Huruf menu besar | `draw.c` | **`layar-besar1`** **`layar-besar2`** **`layar-besar3`** **`layar-besar4`** **`layar-besar5`** **`layar-besar6`** **`layar-besar7`** **`layar-besar8`** **`layar-besar9`** **`layar-besar10`** **`layar-besar11`** **`layar-besar12`** **`layar-besar13`** **`layar-besar14`** **`layar-besar15`** **`layar-besar16`** (empat bahasa, menu dan halaman) **`layar-menu1`** **`layar-menu2`** **`layar-menu3`** **`layar-menu4`** (halaman di balik menu lagu) |
 | Warna menu | `draw.c` | **`layar-warna`** |
 | Jari yang meleset, ketukan ganda, menggulir | `draw.c` `roll.c` | **`layar-nyaman`** **`layar-jari`** **`layar-dobel`** **`layar-dobel2`** `layar-rim` `layar-moment` |
 | Kecepatan menggambar | `draw.c` `roll.c` `main.c` | **`laju`** |
@@ -88,6 +91,7 @@ Halaman layarnya ada di `ui.c` untuk semua fitur, dan tulisannya di `text.c`. Ko
 | Fitur | File | Bagian uji |
 |---|---|---|
 | Status dan kesehatan baterai | `cell.c` `port.c` | **`layar-baterai`** **`layar-sel`** |
+| Pemakaian baterai tiap jam selama musik | `usage.c` | **`layar-pakai`** **`layar-pakai2`** `layar-sel` `inti` |
 | Mengisi baterai | `port.c` | **`layar-isi`** **`layar-kabel`** **`pemutar-charge`** |
 | Timer tidur | | **`layar-tidur`** **`layar-bantal`** **`layar-malam`** `layar-serah` `layar-serah2` `layar-mati` `layar-usai` `layar-diam` `layar-tangan` |
 | Disc mati sendiri | `main.c` | **`layar-mati`** **`layar-usai`** **`layar-diam`** **`layar-tangan`** **`mati`** **`tolak`** **`bandel`** |
@@ -99,9 +103,13 @@ Halaman layarnya ada di `ui.c` untuk semua fitur, dan tulisannya di `text.c`. Ko
 | Fitur | File | Bagian uji |
 |---|---|---|
 | Cek pembaruan, memasang, membuka versi baru | `update.c` `about.c` `main.c` | **`pembaruan`** **`layar-tentang`** **`layar-tentang2`** **`lagi`** **`layar-serah`** **`layar-serah2`** `rilis` |
+| Yang baru di tiap versi: di Tentang, sebelum Perbarui, dan sesudahnya | `news.c`, `assets/yang-baru.txt` | **`inti`** **`layar-tentang`** **`layar-tentang2`** `pembaruan` `rilis` |
+| Kabar versi baru: sekali sehari, bila dinyalakan | `update.c` `lyrics.c` | **`pembaruan-kabar`** **`layar-kabar`** **`layar-kabar2`** |
 | Simpanan pengguna | `store.c` | **`inti`** `layar-resume` |
-| Jejak, mode aman, laporan | `guard.c` `report.c` | **`gambar-jejak`** **`layar-careful`** `layar-macet` |
+| Jejak kunjungan ini dan sebelumnya, mode aman, laporan | `guard.c` `report.c` | **`gambar-jejak`** **`layar-careful`** `layar-macet` |
 | Alat rilis | `tools/buat_terbaru.py`, `tools/cek_rilis.py` | **`rilis`** |
+| Zip di Releases GitHub, dan jumlah unduhannya | `.github/workflows/rilis.yml`, `tools/taruh_rilis.sh`, `tools/catatan_rilis.py`, `tools/unduhan.py` | **`rilis`** |
+| Program yang dirilis, apa adanya | `tests/program.sh` | `periksa.sh program`: isi `dist/` dibuka, disentuh, memutar lagu, dan ditutup di Disc tiruan |
 | Dokumen dan tabel ini | `tools/cek_dokumen.py` | **`dokumen`** |
 
 ## Yang menyentuh banyak fitur
@@ -113,6 +121,7 @@ Halaman layarnya ada di `ui.c` untuk semua fitur, dan tulisannya di `text.c`. Ko
 | `store.c` (isi file simpanan) | `inti` `layar-resume` `layar-careful`, lalu `periksa.sh silang` |
 | `library.c` (isi `koleksi`) | `inti` `layar-card` `layar-baru`, lalu `periksa.sh silang` |
 | `player.c` atau `audio_out.c` | `'pemutar-*'` `layar-play` `layar-silang`, lalu `periksa.sh mips` |
+| `lyrics.c` (utas yang memegang Wi-Fi) | `jaringan` `'lirik-*'` `'pembaruan*'` `layar-net` `layar-unduh` `'layar-kabar*'` |
 | `main.c` | `utama` `buta` `mati` `tolak` `bandel` `lagi` `laju` |
 | Utas baru, atau data yang dipakai dua utas | `periksa.sh ras <bagiannya>` |
 | Apa pun, sebelum rilis | `periksa.sh rilis` |

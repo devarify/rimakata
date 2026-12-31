@@ -11,7 +11,7 @@ for f in sorted(pathlib.Path(sys.argv[1]).iterdir()):
         kind = re.match(r"WARNING: ThreadSanitizer: ([^(\n]+)", w)[1].strip()
         tops = []
         for part in re.split(r"\n\s*\n", w): # the first line of ours in each stack
-            frames = re.findall(r"^\s+#\d+ (\S+) (\S*?(?:src|tests)/\S+)", part, flags=re.M)
+            frames = re.findall(r"^\s+#\d+ (\S+) ((?!\S*libsanitizer/)\S*?(?:src|tests)/\S+)", part, flags=re.M)
             if frames: tops.append((frames[0][0], re.sub(r".*?((?:src|tests)/)", r"\1", frames[0][1])))
         seen[(kind, " <> ".join(f"{a} {b}" for a, b in tops[:2]))] += 1
 ours = {k: n for k, n in seen.items() if "src/" in k[1] and "on_crash" not in k[1]}

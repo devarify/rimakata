@@ -21,11 +21,15 @@
 #include "eq.h"
 #include "fake_dsd.h"
 #include "folders.h"
+#include "guard.h"
+#include "icons.h"
+#include "news.h"
 #include "fake_hw.h"
 #include "fake_song.h"
 #include "library.h"
 #include "lists.h"
 #include "lrc.h"
+#include "months.h"
 #include "plays.h"
 #include "power.h"
 #include "queue.h"
@@ -34,6 +38,7 @@
 #include "store.h"
 #include "tags.h"
 #include "text.h"
+#include "usage.h"
 #include "util.h"
 
 static lrc *parse(const char *t) { return lrc_parse(t, strlen(t)); }
@@ -581,10 +586,55 @@ static track named(char *title, char *artist, char *album) { return (track){.pat
 /* The songs found, as their numbers in a row; "-" for none. */
 static const char *found(const library *lib, const char *what)
 {
-    static char s[4][200]; static int k; k = (k + 1) % 4; int n, *t = search_songs(lib, what, &n); strcpy(s[k], n ? "" : "-");
+    static char s[4][200]; static int k; k = (k + 1) % 4; int n, *t = search_songs(lib, what, &n, NULL); strcpy(s[k], n ? "" : "-");
     CHECK((n > 0) == (t != NULL)); for (int i = 0; i < n && i < 40; ++i) sprintf(s[k] + strlen(s[k]), "%s%d", i ? " " : "", t[i]); free(t); return s[k];
 }
 #define FOUND(what, want) do { const char *f = found(&lib, what); CHECK(!strcmp(f, want), "%s: %s, seharusnya %s", what, f, want); } while (0)
+#define NAMED(what, want) do { int n; const char *name = "?"; free(search_songs(&lib, what, &n, &name)); if (!name) name = "-"; CHECK(!strcmp(name, want), "%s: %s, seharusnya %s", what, name, want); } while (0)
+#define LOOKS(lib, what) do { for (looks = 1; !search_closer(lib, what, &n, &by) && looks < 100000; ++looks) ; } while (0)
+/* Fingers are wider than keys. When nothing fits as it was typed, the closest names are found; when something does, it is as before. */
+static void test_search_forgives(void)
+{
+    track t[] = {named("Senja Utara", "Garis Pantai", "Lantai Dua"), named("Semua Reda", "Kahitna", "Cerita"), named("Kota Selepas Hujan", "Sheila On 7", "Kisah Klasik"), named("Dan", "Sheila On 7", "Kisah Klasik"),
+                 named("Hopp\u00edpolla", "Sigur R\u00f3s", "Takk"), named("Lagu nomor 2001", "Tanpa", ""), named("Beautiful Day", "Beyonc\u00e9", "Terbaik"), named("\u5468\u6770\u4f26", "\u5468", "\u53f6"),
+                 named("Beastiful Boy", "Raisa", "Kumpulan")}; t[8].album_artist = "Banyak Artis";
+    library lib = {.track_count = (int)ARRAY_LEN(t), .tracks = t}; search_forget();
+    /* As it is: what fits exactly stays alone, and in the order it had. */
+    FOUND("senja", "0"); FOUND("semua", "1"); FOUND("sen", "0"); FOUND("se", "1 0 2"); FOUND("kisah", "3 2");
+    FOUND("semja", "0 1"); /* a key beside it: m for n, or j for u */ FOUND("snja", "0"); FOUND("sennja", "0"); FOUND("sneja", "0"); FOUND("aenja", "0"); FOUND("wenja", "0"); FOUND("semj", "0 1"); /* not typed to its end */
+    FOUND("utata", "0"); FOUND("semja utsra", "0"); FOUND("semja zzzz", "-"); FOUND("hujsn", "2"); FOUND("kotaselepad", "2"); /* without its spaces */ FOUND("sheilaom7", "3 2"); FOUND("sheols", "-"); FOUND("sheola", "3 2"); FOUND("HUJSN", "2");
+    /* A short word has no room for mistakes: only a key beside it, or two letters that changed places. One or two letters have none. */
+    FOUND("dsn", "3"); FOUND("dna", "3"); FOUND("dkn", "-"); FOUND("dq", "-"); FOUND("xy", "-"); FOUND("q", "-");
+    /* A long one has room for two, and the fewer the better. */
+    FOUND("beautifil", "6"); FOUND("beaitifil", "6 8"); FOUND("beaitifol", "6 8"); FOUND("besitifil", "-"); FOUND("hoppiplla", "4"); FOUND("hopipola", "4");
+    /* Another number is another thing, and there are no keys for these signs. */
+    FOUND("2002", "-"); FOUND("nomor 2002", "-"); FOUND("nomot 2001", "5"); FOUND("\u5469", "-"); FOUND("\u5468\u6770\u4f27", "-");
+    /* What it was found by. */
+    NAMED("semja", "Senja Utara"); NAMED("hujan", "Kota Selepas Hujan"); NAMED("sheila", "Sheila On 7"); NAMED("sheols dan", "-"); NAMED("sheola dan", "Dan"); NAMED("beyonce", "Beyonc\u00e9"); NAMED("beyomce", "Beyonc\u00e9"); NAMED("klasik", "Kisah Klasik"); NAMED("lasik", "Kisah Klasik"); NAMED("zzzz", "-"); NAMED("", "-"); NAMED("terbsik", "Terbaik"); NAMED("raisa", "Raisa"); NAMED("banyak", "Banyak Artis"); NAMED("bamyak", "Banyak Artis"); NAMED("bamyak kumpulam", "Banyak Artis");
+    /* Any bytes can be typed, or stand in a tag: near ones, so that they are really compared. */
+    srand(12); for (int round = 0; round < 400; ++round) { char s[6][3][70], q[80]; track odd[6]; int n; for (int i = 0; i < 18; ++i) { int k = 0, to = rand() % 69; for (; k < to; ++k) s[i / 3][i % 3][k] = rand() % 20 ? "abcdefgh i"[rand() % 10] : (char)(1 + rand() % 255); s[i / 3][i % 3][k] = 0; }
+        for (int i = 0; i < 6; ++i) odd[i] = named(s[i][0], s[i][1], s[i][2]);
+        library l = {.track_count = 6, .tracks = odd}; for (int i = 0; i < 6; ++i) { size_t from = strlen(s[i][0]) ? (size_t)rand() % strlen(s[i][0]) : 0; snprintf(q, sizeof(q), "%s", s[i][0] + from); for (int k = 0; k < 2 && *q; ++k) q[(size_t)rand() % strlen(q)] = "abcdefgh ij"[rand() % 11]; const char *name = NULL; int *f = search_songs(&l, q, &n, &name); CHECK(n >= 0 && n <= 6 && (f || !n) && (name != NULL) == (n > 0)); for (int k = 0; k < n; ++k) CHECK(f[k] >= 0 && f[k] < 6); free(f); } search_forget(); }
+    /* Twenty thousand songs, none of which fits: that is the longest it takes. */
+    enum { MANY = 20000 }; track *all = calloc(MANY, sizeof(*all)); static char titles[MANY][40]; int n; for (int i = 0; i < MANY; ++i) { snprintf(titles[i], 40, "%s hujan nomor %d", i % 2 ? "Selepas" : "Senandung", i); all[i] = named(titles[i], "Seorang Penyanyi", "Album Panjang"); }
+    library big = {.track_count = MANY, .tracks = all}; free(search_songs(&big, "l", &n, NULL)); CHECK(n == MANY); uint64_t from = now_ms(); free(search_songs(&big, "senandumg hujsn", &n, NULL)); CHECK(n == MANY / 2 && now_ms() - from < 600, "%d, %d ms", n, (int)(now_ms() - from));
+    from = now_ms(); free(search_songs(&big, "senandxxg", &n, NULL)); CHECK(n == MANY / 2 && now_ms() - from < 600, "%d, %d ms", n, (int)(now_ms() - from)); from = now_ms(); free(search_songs(&big, "sepandxxg qqqqqqqq", &n, NULL)); CHECK(!n && now_ms() - from < 600, "%d, %d ms", n, (int)(now_ms() - from)); search_forget();
+    /* What comes close is looked for a little at a time, so that no key has to wait for it. However it is cut up, the same is found. */
+    int looks, most = 0; const char *by; LOOKS(&big, "senandumg hujsn"); CHECK(n == MANY / 2 && looks > 3, "%d in %d kali", n, looks); free(search_exactly(&big, "l", &n, NULL));
+    for (bool done = false; !done;) { struct timespec a, b; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &a); done = search_closer(&big, "sepandxxg qqqqqqqq", &n, &by); clock_gettime(CLOCK_THREAD_CPUTIME_ID, &b); int ms = (int)((b.tv_sec - a.tv_sec) * 1000 + (b.tv_nsec - a.tv_nsec) / 1000000); if (ms > most) most = ms; } CHECK(!n && most <= 30, "%d ms sekali", most); search_forget(); free(all);
+    int step = search_step_ms; search_step_ms = 0; LOOKS(&lib, "semja"); CHECK(looks == 9 && n == 2 && by == t[0].title, "%d kali, %d lagu", looks, n); /* one song each time */
+    LOOKS(&lib, "semja"); CHECK(looks == 1 && n == 2 && by == t[0].title, "%d kali", looks); FOUND("semja", "0 1"); LOOKS(&lib, " SEMJA "); CHECK(looks == 1 && n == 2); /* it is known already */
+    search_forget(); for (int i = 0; i < 4; ++i) CHECK(!search_closer(&lib, "semja", &n, &by) && !n && !by); LOOKS(&lib, "hujsn"); CHECK(looks == 9 && n == 1 && by == t[2].title, "%d kali, %d lagu", looks, n); /* another word in the middle of it */
+    for (int i = 0; i < 4; ++i) search_closer(&lib, "semja", &n, &by); FOUND("semja", "0 1"); /* the list that opens wants it whole */ for (int i = 0; i < 4; ++i) search_closer(&lib, "beaitifil", &n, &by); search_forget(); LOOKS(&lib, "beaitifil"); CHECK(looks == 9 && n == 2, "%d kali, %d lagu", looks, n);
+    /* The collection changes in the middle of it, or somebody looks for something else in another one. */
+    library less = {.track_count = 2, .tracks = t}; for (int i = 0; i < 7; ++i) search_closer(&lib, "hujsn", &n, &by); LOOKS(&less, "hujsn"); CHECK(looks == 2 && !n && !by, "%d kali, %d lagu", looks, n); for (int i = 0; i < 7; ++i) search_closer(&lib, "hujsn", &n, &by); free(search_exactly(&less, "senja", &n, NULL)); CHECK(n == 1); LOOKS(&lib, "hujsn"); CHECK(looks == 9 && n == 1, "%d kali, %d lagu", looks, n);
+    LOOKS(&lib, ""); CHECK(looks == 1 && !n && !by); LOOKS(NULL, "semja"); CHECK(looks == 1 && !n && !by); LOOKS(&lib, "qqqq"); CHECK(looks == 9 && !n && !by);
+    /* Anything in between: it is always what a search from the beginning finds. */
+    static const char *const words[] = {"semja", "hujsn", "beaitifil", "sheola", "dsn", "qqqq", "", "kotaselepad"}; for (int i = 0; i < 600; ++i) {
+        const char *w = words[rand() % 8], *name; int all_of; for (int k = rand() % 12; k > 0; --k) search_closer(&lib, w, &n, &by); if (rand() % 9 == 0) search_forget(); if (rand() % 9 == 0) free(search_exactly(&less, "s", &n, NULL)); if (rand() % 9 == 0) LOOKS(&less, w);
+        LOOKS(&lib, w); if (rand() % 2) search_forget(); free(search_songs(&lib, w, &all_of, &name)); CHECK(all_of == n && name == by, "%s: %d, bukan %d", w, n, all_of); }
+    search_step_ms = step; search_forget();
+}
 static void test_search(void)
 {
     track t[] = {named("Dan", "Sheila On 7", "Kisah Klasik"), named("Sephia", "Sheila On 7", "Kisah Klasik"), named("Halo", "Beyonc\u00e9", "I Am... Sasha Fierce"), named("Don\u2019t Stop Me Now", "Queen", "Jazz"),
@@ -597,14 +647,14 @@ static void test_search(void)
     FOUND("", "-"); FOUND("   ", "-"); FOUND("zzz", "-"); FOUND("sheila zzz", "-"); FOUND("ros", "11"); FOUND("r\u00f3s", "11"); FOUND("hoppi", "11"); FOUND("hom nay", "10"); FOUND("son tung", "10"); FOUND("tieng viet", "10");
     char flat[60]; text_plain(flat, sizeof(flat), "Ti\u1ebfng Vi\u1ec7t \u01a0n \u0218i \u00d8l A\u0301e\u0302 \u30ac"); CHECK(!strcmp(flat, "tieng viet on si ol ae \u30ac"), "%s", flat); FOUND("dan dan dan dan dan dan dan dan dan dan dan dan dan", "0"); FOUND("\xff\xfe\xc3", "-");
     char much[3000]; memset(much, 'a', sizeof(much) - 1); much[sizeof(much) - 1] = '\0'; FOUND(much, "-");
-    search_forget(); FOUND("sephia", "1"); library none = {0}; int n = 5; search_forget(); CHECK(!search_songs(&none, "a", &n) && !n); n = 5; CHECK(!search_songs(NULL, "a", &n) && !n); search_forget(); search_forget();
+    search_forget(); FOUND("sephia", "1"); library none = {0}; int n = 5; search_forget(); CHECK(!search_songs(&none, "a", &n, NULL) && !n); n = 5; CHECK(!search_songs(NULL, "a", &n, NULL) && !n); search_forget(); search_forget();
     /* Any bytes can be typed, or stand in a tag. */
     srand(11); for (int round = 0; round < 300; ++round) { char s[6][3][50], q[50]; track odd[6]; for (int i = 0; i < 18; ++i) { int k = 0, to = rand() % 49; for (; k < to; ++k) s[i / 3][i % 3][k] = (char)(1 + rand() % 255); s[i / 3][i % 3][k] = 0; }
         for (int i = 0; i < 6; ++i) odd[i] = named(s[i][0], s[i][1], s[i][2]);
-        library l = {.track_count = 6, .tracks = odd}; for (int i = 0; i < 6; ++i) { int k = 0, to = rand() % 9, at = rand() % 20; for (; k < to; ++k) q[k] = rand() % 2 && s[i][0][0] ? s[i][0][(size_t)(at + k) % strlen(s[i][0])] : (char)(1 + rand() % 255); q[k] = 0; int *f = search_songs(&l, q, &n); CHECK(n >= 0 && n <= 6 && (f || !n)); for (int k2 = 0; k2 < n; ++k2) CHECK(f[k2] >= 0 && f[k2] < 6); free(f); } search_forget(); }
+        library l = {.track_count = 6, .tracks = odd}; for (int i = 0; i < 6; ++i) { int k = 0, to = rand() % 9, at = rand() % 20; for (; k < to; ++k) q[k] = rand() % 2 && s[i][0][0] ? s[i][0][(size_t)(at + k) % strlen(s[i][0])] : (char)(1 + rand() % 255); q[k] = 0; int *f = search_songs(&l, q, &n, NULL); CHECK(n >= 0 && n <= 6 && (f || !n)); for (int k2 = 0; k2 < n; ++k2) CHECK(f[k2] >= 0 && f[k2] < 6); free(f); } search_forget(); }
     /* Twenty thousand songs, and each letter is answered at once. */
     enum { MANY = 20000 }; track *all = calloc(MANY, sizeof(*all)); static char titles[MANY][30]; for (int i = 0; i < MANY; ++i) { snprintf(titles[i], 30, "Lagu nomor %d", i); all[i] = named(titles[i], "Seorang Penyanyi", "Album Panjang"); }
-    library big = {.track_count = MANY, .tracks = all}; free(search_songs(&big, "l", &n)); CHECK(n == MANY); uint64_t from = now_ms(); free(search_songs(&big, "nomor 19999", &n)); CHECK(n == 1 && now_ms() - from < 400, "%d, %d ms", n, (int)(now_ms() - from)); search_forget(); free(all);
+    library big = {.track_count = MANY, .tracks = all}; free(search_songs(&big, "l", &n, NULL)); CHECK(n == MANY); uint64_t from = now_ms(); free(search_songs(&big, "nomor 19999", &n, NULL)); CHECK(n == 1 && now_ms() - from < 400, "%d, %d ms", n, (int)(now_ms() - from)); search_forget(); free(all);
 }
 
 static int group_size(const groups *g, const char *name)
@@ -1196,6 +1246,9 @@ static void test_plays(const char *root)
     plays_count(name[1]); plays_count(name[3]); plays_count(name[1]); plays_count("/m/sudah/tidak/ada.flac"); plays_count(name[0]); CHECK(!strcmp(plays_of(l, 50), "2b 1a 4d"), "%s", plays_of(l, 50)); CHECK(!strcmp(plays_of(l, 2), "2b 1a") && !strcmp(plays_of(l, 0), ""));
     plays_stop(); CHECK(!strcmp(plays_of(l, 50), "")); plays_start(p); CHECK(!strcmp(plays_of(l, 50), "2b 1a 4d"), "%s", plays_of(l, 50)); plays_count(name[3]); CHECK(!strcmp(plays_of(l, 50), "4d 2b 1a"), "%s", plays_of(l, 50));
     char *t = read_file(p, 10000, NULL); CHECK(t && !strstr(t, "flac")); free(t); /* no names of songs in it */ CHECK(!strcmp(plays_of(NULL, 50), ""));
+    /* A file that can't be read just then isn't an empty one: it stays as it is. */
+    plays_stop(); t = read_file(p, 10000, NULL); struct rlimit files, few; getrlimit(RLIMIT_NOFILE, &files); few = files; few.rlim_cur = 3; setrlimit(RLIMIT_NOFILE, &few); plays_start(p); setrlimit(RLIMIT_NOFILE, &files); plays_count(name[2]); CHECK(!strcmp(plays_of(l, 50), "3c"), "%s", plays_of(l, 50)); plays_stop();
+    char *still = read_file(p, 10000, NULL); CHECK(t && still && !strcmp(t, still), "%s", still ? still : "hilang"); free(t); free(still); plays_start(p); CHECK(!strcmp(plays_of(l, 50), "4d 2b 1a"), "%s", plays_of(l, 50));
     /* What was heard a long time ago gives way: a new favourite isn't kept waiting by an old one. */
     char row[200]; snprintf(row, sizeof(row), "%016llx 998 7\n%016llx 1 8\n", (unsigned long long)hash_text(name[4]), (unsigned long long)hash_text(name[1])); write_file(p, row, strlen(row)); plays_start(p); plays_count(name[2]); plays_count(name[3]); plays_stop(); plays_start(p);
     CHECK(!strcmp(plays_of(l, 50), "5e 4d"), "%s", plays_of(l, 50)); /* what was heard only once is forgotten then, but never the one that was heard just now */ plays_stop();
@@ -1239,6 +1292,64 @@ static void test_clock(const char *root)
     clock_start("/proc/tidak/jam"); test_clock_lost = false; CHECK(llabs((long long)time(NULL) - (long long)clock_now()) <= 1); clock_hear(SAID, clock_awake()); CHECK(clock_now() >= then && clock_now() <= then + 1); clock_start("/proc/tidak/jam"); unsetenv("TZ"); tzset();
 }
 
+/* What was heard in each month. The day is what a server says, an hour before midnight where the listener is, unless told otherwise. */
+static void day_is(const char *day) { char s[120]; snprintf(s, sizeof(s), "HTTP/1.1 200 OK\r\nDate: %s 10:00:00 GMT\r\n", day); clock_hear(s, clock_awake()); }
+static const char *best_of(const library *l, int month)
+{
+    static char s[1200]; month_report r; s[0] = '\0'; if (!months_report(month, l, &r)) return "-"; int n = snprintf(s, sizeof(s), "%d s %dx |", r.sum.seconds, r.sum.plays);
+    for (int i = 0; i < r.song_count; ++i) n += snprintf(s + n, sizeof(s) - (size_t)n, " %s:%d", l->tracks[r.songs[i].track].title, r.songs[i].plays);
+    n += snprintf(s + n, sizeof(s) - (size_t)n, " |"); for (int i = 0; i < r.artist_count; ++i) n += snprintf(s + n, sizeof(s) - (size_t)n, " %s:%d(%s)", r.artists[i].name, r.artists[i].seconds, l->tracks[r.artists[i].track].title);
+    return s;
+}
+static void hear(const library *l, const char *title, int seconds, int times) { for (int i = 0; i < l->track_count; ++i) if (!strcmp(l->tracks[i].title, title)) for (int k = 0; k < times; ++k) { months_heard(l->tracks[i].path, seconds * 500, false); months_heard(l->tracks[i].path, seconds * 500, true); } }
+static void test_months(const char *root)
+{
+    enum { DEC = 2033 * 12 + 11, JAN = DEC + 1, FEB = DEC + 2 }; char p[400], file[500], s[100]; snprintf(p, sizeof(p), "%s/bulan", root); setenv("TZ", "WIB-7", 1); tzset(); test_clock_lost = true; clock_start("/proc/tidak/jam");
+    static const char *const songs[] = {"A/a", "A/b", "B/c", "B/d", "C/e", "D/f"}; static const char *const who[] = {"Senja", "Senja", "Hujan", "Hujan feat. Senja", "Awan", ""};
+    library *l = library_of(root, songs, NULL, 6); for (int i = 0; i < 6; ++i) { free(l->tracks[i].artist); l->tracks[i].artist = strdup(who[l->tracks[i].title[0] - 'a']); l->tracks[i].album_artist[0] = '\0'; }
+    month_sum all[MONTHS_KEPT + 1]; months_start(p); CHECK(months_list(all, MONTHS_KEPT + 1) == 0 && !strcmp(best_of(l, DEC), "-") && !strcmp(best_of(l, 0), "-"));
+    /* Nobody knows what day it is yet: it is counted all the same, and that goes to the month in which the clock is right again. */
+    hear(l, "a", 100, 2); CHECK(!strcmp(best_of(l, 0), "200 s 2x | a:2 | Senja:200(a)"), "%s", best_of(l, 0)); CHECK(months_list(all, 14) == 1 && all[0].month == 0 && all[0].seconds == 200 && all[0].plays == 2);
+    months_stop(); months_start(p); CHECK(months_list(all, 14) == 1 && all[0].seconds == 200); day_is("Wed, 28 Dec 2033"); CHECK(months_list(all, 14) == 1 && all[0].month == DEC && all[0].seconds == 200, "%d", all[0].month); hear(l, "b", 300, 1);
+    CHECK(!strcmp(best_of(l, DEC), "500 s 3x | a:2 b:1 | Senja:500(b)"), "%s", best_of(l, DEC)); CHECK(!strcmp(best_of(l, 0), "-"));
+    /* Songs by how often, artists by how long; who sings along counts for the other one, and a song without an artist for nobody. */
+    hear(l, "c", 250, 4); hear(l, "d", 400, 1); hear(l, "e", 60, 5); hear(l, "f", 2000, 9); CHECK(!strcmp(best_of(l, DEC), "20200 s 22x | f:9 e:5 c:4 | Hujan:1400(c) Senja:500(b) Awan:300(e)"), "%s", best_of(l, DEC));
+    /* What was only begun adds to the time, but not to the songs. */
+    for (int i = 0; i < 6; ++i) if (l->tracks[i].title[0] == 'e') for (int k = 0; k < 10; ++k) months_heard(l->tracks[i].path, 900, false); CHECK(!strcmp(best_of(l, DEC), "20209 s 22x | f:9 e:5 c:4 | Hujan:1400(c) Senja:500(b) Awan:309(e)"), "%s", best_of(l, DEC));
+    /* A song that is gone from the card still counts, but isn't named. Two that were heard alike: the one that was heard longer. */
+    months_heard("/m/sudah/tidak/ada.flac", 50000, true); library *fewer = library_of(root, songs, NULL, 3); CHECK(!strcmp(best_of(fewer, DEC), "20259 s 23x | c:4 a:2 b:1 | X:1500(c)"), "%s", best_of(fewer, DEC)); library_free(fewer); month_report r; CHECK(months_report(DEC, NULL, &r) && r.sum.plays == 23 && !r.song_count && !r.artist_count);
+    /* No names in the files. Another visit goes on where this one ended. */
+    months_stop(); snprintf(file, sizeof(file), "%s/2033-12", p); { char *t = read_file(file, 100000, NULL); CHECK(t && !strstr(t, "flac") && !strstr(t, "Senja") && !strncmp(t, "semua 20259 23\n", 15), "%s", t); free(t); } CHECK(months_list(all, 14) == 0); months_start(p); hear(l, "a", 100, 3);
+    CHECK(!strcmp(best_of(l, DEC), "20559 s 26x | f:9 a:5 e:5 | Hujan:1400(c) Senja:800(a) Awan:309(e)"), "%s", best_of(l, DEC));
+    /* The month ends while music plays: midnight where the listener is, not in Greenwich. */
+    clock_hear("HTTP/1.1 200 OK\r\nDate: Sat, 31 Dec 2033 16:59:00 GMT\r\n", clock_awake()); hear(l, "a", 100, 1); CHECK(months_list(all, 14) == 1 && all[0].plays == 27); clock_hear("HTTP/1.1 200 OK\r\nDate: Sat, 31 Dec 2033 17:00:01 GMT\r\n", clock_awake()); hear(l, "e", 60, 1);
+    CHECK(months_list(all, 14) == 2 && all[0].month == JAN && all[0].plays == 1 && all[1].month == DEC && all[1].plays == 27 && all[1].seconds == 20659, "%d %d", all[0].month, all[1].plays); CHECK(!strcmp(best_of(l, JAN), "60 s 1x | e:1 | Awan:60(e)"), "%s", best_of(l, JAN)); CHECK(strstr(best_of(l, DEC), "f:9 a:6 e:5"), "%s", best_of(l, DEC)); CHECK(months_list(all, 1) == 1 && all[0].month == JAN);
+    /* The Disc was off and its clock is lost: that is the latest of all, whatever there is from before. Then the clock is right, a month later. */
+    months_stop(); clock_start("/proc/tidak/jam"); months_start(p); hear(l, "b", 10, 1); CHECK(months_list(all, 14) == 3 && all[0].month == 0 && all[0].plays == 1 && all[1].month == JAN && all[2].month == DEC); months_stop(); clock_start("/proc/tidak/jam"); day_is("Wed, 01 Feb 2034"); months_start(p);
+    CHECK(months_list(all, 14) == 3 && all[0].month == FEB && all[0].plays == 1 && all[1].month == JAN); hear(l, "b", 10, 1); CHECK(!strcmp(best_of(l, FEB), "20 s 2x | b:2 | Senja:20(b)"), "%s", best_of(l, FEB)); snprintf(file, sizeof(file), "%s/0000-00", p); CHECK(!file_exists(file));
+    /* It isn't kept for ever. */
+    static const char *const on[] = {"Mar 2034", "Apr 2034", "May 2034", "Jun 2034", "Jul 2034", "Aug 2034", "Sep 2034", "Oct 2034", "Nov 2034", "Dec 2034", "Jan 2035"}; for (size_t i = 0; i < ARRAY_LEN(on); ++i) { char d[40]; snprintf(d, sizeof(d), "Wed, 05 %s", on[i]); day_is(d); hear(l, "a", 100, (int)i + 1); }
+    CHECK(months_list(all, MONTHS_KEPT + 1) == MONTHS_KEPT && all[0].month == 2035 * 12 && all[0].plays == 11 && all[MONTHS_KEPT - 1].month == JAN, "%d", all[0].month); snprintf(file, sizeof(file), "%s/2033-12", p); CHECK(!file_exists(file)); CHECK(!strcmp(best_of(l, DEC), "-") && !strcmp(best_of(l, 2034 * 12 + 11), "1000 s 10x | a:10 | Senja:1000(a)"), "%s", best_of(l, 2034 * 12 + 11));
+    /* More songs than it wants to remember: those that were heard least go, but the sum stays right. */
+    for (int i = 0; i < 2600; ++i) { snprintf(s, sizeof(s), "/m/%d.flac", i); months_heard(s, 1000, i % 100 == 0 || i > 2590); } CHECK(months_list(all, 14) && all[0].plays == 11 + 26 + 9 && all[0].seconds == 1100 + 2600, "%d %d", all[0].plays, all[0].seconds); CHECK(!strcmp(best_of(l, 2035 * 12), "3700 s 46x | a:11 | Senja:1100(a)"), "%s", best_of(l, 2035 * 12)); months_stop();
+    snprintf(file, sizeof(file), "%s/2035-01", p); { struct stat st; CHECK(stat(file, &st) == 0 && st.st_size < 40000, "%d", (int)st.st_size); } months_start(p); CHECK(!strcmp(best_of(l, 2035 * 12), "3700 s 46x | a:11 | Senja:1100(a)"), "%s", best_of(l, 2035 * 12)); months_stop();
+    /* A whole file that can't be read just then isn't an empty one: it stays as it is, also the one of an unknown day. */
+    char *whole = read_file(file, 100000, NULL), *after; struct rlimit files, few; getrlimit(RLIMIT_NOFILE, &files); few = files; few.rlim_cur = 3; setrlimit(RLIMIT_NOFILE, &few); months_start(p); setrlimit(RLIMIT_NOFILE, &files); hear(l, "b", 50, 1); months_stop(); after = read_file(file, 100000, NULL); CHECK(whole && after && !strcmp(whole, after), "%s", after ? after : "hilang"); free(after); months_start(p); CHECK(!strcmp(best_of(l, 2035 * 12), "3700 s 46x | a:11 | Senja:1100(a)"), "%s", best_of(l, 2035 * 12)); months_stop();
+    char unknown[500]; snprintf(unknown, sizeof(unknown), "%s/0000-00", p); clock_start("/proc/tidak/jam"); months_start(p); hear(l, "a", 100, 3); months_stop(); CHECK(file_exists(unknown)); setrlimit(RLIMIT_NOFILE, &few); months_start(p); setrlimit(RLIMIT_NOFILE, &files); hear(l, "b", 50, 1); day_is("Wed, 10 Jan 2035"); hear(l, "b", 50, 1);
+    CHECK(!strcmp(best_of(l, 2035 * 12), "3800 s 48x | a:11 b:2 | Senja:1200(a)"), "%s", best_of(l, 2035 * 12)); months_stop(); after = read_file(unknown, 1000, NULL); CHECK(after && !strncmp(after, "semua 300 3\n", 12), "%s", after ? after : "hilang"); free(after); months_start(p); CHECK(!strcmp(best_of(l, 2035 * 12), "4100 s 51x | a:14 b:2 | Senja:1500(a)"), "%s", best_of(l, 2035 * 12)); months_stop(); CHECK(!file_exists(unknown)); write_file(file, whole, strlen(whole)); free(whole);
+    /* Damaged files, and others that aren't ours. */
+    static const char *const bad[] = {"", "\n\n", "semua\n", "semua -5 -5\n", "semua 99999999999999999999 1\n", "zz 1 1\n", "00000000000000aa -3 1\n", "00000000000000aa 1", "\xff\xfe\x01 1 1\n"}; for (size_t i = 0; i < ARRAY_LEN(bad); ++i) { write_file(file, bad[i], strlen(bad[i])); months_start(p); hear(l, "c", 100, 2); CHECK(strstr(best_of(l, 2035 * 12), "| c:2 | Hujan:200(c)"), "%zu: %s", i, best_of(l, 2035 * 12)); months_stop(); }
+    static const char *const other[] = {"2035-13", "2035-00", "2035-1", "99999-01", "x", "2035-01.tmp", "1999-05", "2035-01x"}; for (size_t i = 0; i < ARRAY_LEN(other); ++i) { snprintf(file, sizeof(file), "%s/%s", p, other[i]); write_file(file, "semua 5 5\n", 10); } months_start(p); int n = months_list(all, 14); CHECK(n == MONTHS_KEPT && all[0].month == 2035 * 12, "%d %d", n, all[0].month); for (size_t i = 0; i < ARRAY_LEN(other); ++i) { snprintf(file, sizeof(file), "%s/%s", p, other[i]); CHECK(file_exists(file), "%s", other[i]); } months_stop();
+    srand(11); snprintf(file, sizeof(file), "%s/2035-01", p); for (int i = 0; i < 60; ++i) { char junk[300]; for (int q = 0; q < 300; ++q) junk[q] = "0123456789abcdef \n-semua"[rand() % 24]; write_file(file, junk, 300); months_start(p); hear(l, "d", rand() % 500, 1); best_of(l, 2035 * 12); months_stop(); }
+    /* A folder that can't be written: then it is known until the app is closed. Not started: nothing is counted. */
+    months_heard("/m/x.flac", 5000, true); CHECK(months_list(all, 14) == 0); months_start("/proc/tidak/bulan"); hear(l, "a", 100, 2); CHECK(!strcmp(best_of(l, 2035 * 12), "200 s 2x | a:2 | Senja:200(a)"), "%s", best_of(l, 2035 * 12)); months_stop(); library_free(l);
+    /* How it is said. */
+    static const struct { int seconds; const char *id, *en, *zh; } say[] = {{0, "0 mnt", "0 min", "0 分钟"}, {59, "1 mnt", "1 min", "1 分钟"}, {60, "1 mnt", "1 min", "1 分钟"}, {3540, "59 mnt", "59 min", "59 分钟"}, {3600, "1 jam", "1 h", "1 小时"}, {6120, "1,7 jam", "1.7 h", "1.7 小时"}, {35990, "10 jam", "10 h", "10 小时"}, {152000, "42 jam", "42 h", "42 小时"}};
+    for (size_t i = 0; i < ARRAY_LEN(say); ++i) { text_set(LANG_EN); text_span(s, sizeof(s), say[i].seconds); CHECK(!strcmp(s, say[i].en), "%s", s); text_set(LANG_HANS); text_span(s, sizeof(s), say[i].seconds); CHECK(!strcmp(s, say[i].zh), "%s", s); text_set(LANG_ID); text_span(s, sizeof(s), say[i].seconds); CHECK(!strcmp(s, say[i].id), "%s", s); }
+    text_month(s, sizeof(s), DEC); CHECK(!strcmp(s, "Desember 2033"), "%s", s); text_month(s, sizeof(s), 0); CHECK(!strcmp(s, "Belakangan ini"), "%s", s); text_set(LANG_EN); text_month(s, sizeof(s), JAN); CHECK(!strcmp(s, "January 2034"), "%s", s); text_set(LANG_HANT); text_month(s, sizeof(s), DEC); CHECK(!strcmp(s, "2033年12月"), "%s", s); text_set(LANG_ID);
+    clock_start("/proc/tidak/jam"); test_clock_lost = false; unsetenv("TZ"); tzset();
+}
+
 /* The gauge of a battery that holds this much, seen every five seconds while this flows. Returns how long that took. */
 static uint64_t flow(uint64_t t, int *percent, int to, double mah, long ua)
 {
@@ -1255,11 +1366,54 @@ static uint64_t flow(uint64_t t, int *percent, int to, double mah, long ua)
 }
 
 /* How long ago a process began: tells how much of the wait for the first page was before our time. */
+/* What came with each version: the file that is in the program, and rows that somebody else may have written. */
+static void test_news(void)
+{
+    static news_item a[90]; int count = 0;
+    for (int l = 0; l < LANG_COUNT; ++l) {
+        text_set((language)l); int n = news_read(rk_news, NULL, a, 90); CHECK(n > 15 && n < 90 && (!l || n == count), "%s: %d, bukan %d", lang_tags[l], n, count); count = n;
+        CHECK(n && !newer_version(RK_VERSION, a[0].version), "yang-baru.txt belum menyebut " RK_VERSION);
+        for (int i = 0; i < n; ++i) {
+            CHECK(a[i].title[0] && a[i].more[0], "%s %s %s", lang_tags[l], a[i].version, a[i].title); CHECK(strcmp(a[i].symbol, IC_AUTO_AWESOME), "tanda untuk %s tidak dikenal", a[i].title);
+            CHECK(!i || !newer_version(a[i].version, a[i - 1].version), "%s sesudah %s", a[i].version, a[i - 1].version);
+        }
+    }
+    text_set(LANG_ID); int all = news_read(rk_news, NULL, a, 90), later = news_read(rk_news, "1.10.0", a, 90); CHECK(later > 0 && later < all); for (int i = 0; i < later; ++i) CHECK(newer_version(a[i].version, "1.10.0"), "%s", a[i].version);
+    CHECK(news_read(rk_news, "99.0.0", a, 90) == 0 && news_read("", NULL, a, 90) == 0 && news_read(NULL, NULL, a, 90) == 0 && news_read(rk_news, NULL, a, 3) == 3 && news_read(rk_news, NULL, a, 0) == 0);
+    /* As a later version may write it: a sign this one doesn't know, a row that isn't there, one that is far too long, and ends of lines from another system. */
+    static const char rows[] = "tanpa versi|tidak dibaca\n# catatan\n2.1.0\r\nclock\r\nSatu|a\r\nOne|b\r\n一|c\r\n壹|d\r\nroket\nDua|\nTwo\n二|e|f\n貳|g\n\n2.0.10\nnight\nTiga|h\nThree|i\n";
+    text_set(LANG_ID); CHECK(news_read(rows, NULL, a, 90) == 3 && !strcmp(a[0].version, "2.1.0") && !strcmp(a[0].title, "Satu") && !strcmp(a[0].more, "a") && !strcmp(a[0].symbol, IC_SCHEDULE) && !strcmp(a[1].title, "Dua") && !a[1].more[0] && !strcmp(a[1].symbol, IC_AUTO_AWESOME) && !strcmp(a[2].version, "2.0.10") && !strcmp(a[2].title, "Tiga"));
+    CHECK(news_read(rows, "2.0.10", a, 90) == 2 && news_read(rows, "2.0.9", a, 90) == 3); text_set(LANG_HANT); CHECK(news_read(rows, NULL, a, 90) >= 1 && !strcmp(a[0].title, "壹") && !strcmp(a[0].more, "d"));
+    char *huge = malloc(20000); strcpy(huge, "3.0.0\nclock\n"); size_t n = strlen(huge); memset(huge + n, 'x', 9000); strcpy(huge + n + 9000, "|y\nOne|b\n"); text_set(LANG_ID); int got = news_read(huge, NULL, a, 90); CHECK(got <= 1 && (!got || strlen(a[0].title) < sizeof(a[0].title))); text_set(LANG_EN); CHECK(news_read(huge, NULL, a, 90) == 1 && !strcmp(a[0].title, "One")); free(huge); text_set(LANG_ID);
+}
+
 static void test_age(void)
 {
     pid_t p = fork(); if (!p) { usleep(900000); _exit(0); }
     usleep(500000); long age = process_age_ms(p); CHECK(age >= 450 && age < 800, "%ld ms", age);
     kill(p, SIGKILL); waitpid(p, NULL, 0); CHECK(process_age_ms(p) == -1 && process_age_ms(0) == -1); CHECK(process_age_ms(1) > 1000);
+}
+
+/* What music takes from the battery. The gauge is asked every five seconds. */
+static uint64_t drain(uint64_t t, int way, int minutes, long ua) { for (int i = 0; i < minutes * 12; ++i, t += 5000) usage_feed(t, way, ua); return t; }
+static void test_usage(const char *root)
+{
+    char trace[200], path[260]; snprintf(trace, sizeof(trace), "%s/pakai", root); make_dirs(trace); guard_start(trace, trace); cell_start(0);
+    usage was[USAGE_WAYS] = {0}; usage_start(was); for (int i = -1; i <= USAGE_WAYS; ++i) CHECK(!usage_of(i).minutes && !usage_tenths(i) && !usage_hours(i), "%d", i);
+    uint64_t t = drain(1000, 0, 9, -62000); CHECK(usage_of(0).minutes == 8 && !usage_tenths(0) && !usage_hours(0), "%d", usage_of(0).minutes); /* too short to tell */
+    t = drain(t, 0, 3, -62000); CHECK(usage_of(0).minutes == 11 && usage_of(0).microamps == 62000 && usage_tenths(0) == 43 && usage_hours(0) == 23, "%d %d %d", usage_of(0).minutes, usage_tenths(0), usage_hours(0)); /* 62 of 1450 mAh */
+    cell_start(1000); CHECK(usage_tenths(0) == 62 && usage_hours(0) == 16, "%d %d", usage_tenths(0), usage_hours(0)); cell_start(0); /* a worn battery is empty sooner */
+    /* Nothing plays or the screen is lit, the charger fills, the gauge says next to nothing or nothing at all: none of that is music in the dark. */
+    t = drain(t, -1, 30, -300000); t = drain(t, 0, 30, 900000); t = drain(t, 0, 30, -800); t = drain(t, 0, 30, 0); t = drain(t, 7, 30, -300000); CHECK(usage_of(0).minutes == 11 && usage_of(0).microamps == 62000 && !usage_of(1).minutes && !usage_of(2).minutes);
+    /* An hour in which nobody looked, and a clock that goes back. */
+    usage_feed(t, 0, -500000); t += 3600000; usage_feed(t, 0, -500000); CHECK(usage_of(0).minutes == 11 && usage_of(0).microamps == 62000); usage_feed(t - 60000, 0, -500000); CHECK(usage_of(0).minutes == 11 && usage_of(0).microamps == 62000); t += 5000;
+    /* Each way by itself, and the moment of a change counts for none of them. */
+    t = drain(t, 1, 20, -87000); t = drain(t, 2, 15, -200000); CHECK(usage_of(1).microamps == 87000 && usage_tenths(1) == 60 && usage_of(2).microamps == 200000 && usage_tenths(2) == 138 && usage_hours(2) == 7 && usage_of(0).microamps == 62000, "%d %d %d", usage_tenths(1), usage_tenths(2), usage_hours(2));
+    /* What was long ago counts less and less: a new version or older headphones show within some hours. */
+    t = drain(t, 0, 12 * 60, -62000); CHECK(usage_of(0).microamps == 62000 && usage_of(0).minutes >= 100 && usage_of(0).minutes <= 180, "%d", usage_of(0).minutes); t = drain(t, 0, 4 * 60, -100000); CHECK(usage_of(0).microamps > 90000 && usage_of(0).microamps <= 100000, "%d", usage_of(0).microamps);
+    guard_stop(); snprintf(path, sizeof(path), "%s/jejak.txt", trace); { char *s = read_file(path, 1 << 18, NULL); CHECK(s && strstr(s, "battery: music through the socket takes 62 mA, 4.3 % an hour, in the dark") && strstr(s, "battery: music through Bluetooth takes 87 mA, 6.0 % an hour") && strstr(s, "through USB")); int n = 0; for (const char *p = s; p && (p = strstr(p, "battery: music")); ++p) ++n; CHECK(n >= 3 && n < 24, "%d baris", n); free(s); }
+    /* The next visit goes on where this one ended. */
+    for (int i = 0; i < USAGE_WAYS; ++i) was[i] = usage_of(i); int tenths = usage_tenths(1); usage_start(was); CHECK(usage_tenths(1) == tenths && usage_of(0).minutes == was[0].minutes); t = drain(9000, 1, 5, -87000); CHECK(usage_of(1).minutes >= was[1].minutes + 4 && usage_tenths(1) == tenths);
 }
 
 static void test_cell(void)
@@ -1329,18 +1483,21 @@ int main(int argc, char **argv)
     test_folders(root);
     test_order();
     test_clock(root);
+    test_months(root);
     test_equalizer();
     test_cross();
     test_dsd(root);
     test_cell();
+    test_usage(root);
     test_age();
+    test_news();
     if (!*part)
         test_presets(from, to);
     test_stock(root);
     test_queue();
     test_arranged();
     test_queue_file(root);
-    test_search();
+    test_search(); test_search_forgives();
     test_lists(root);
     char cmd[100];
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", root);

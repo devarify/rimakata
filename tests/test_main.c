@@ -193,6 +193,10 @@ static void words_of(lv_obj_t *o, char *to, size_t size)
     for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); ++i) words_of(lv_obj_get_child(o, (int32_t)i), to, size);
 }
 static bool at_home(void) { return label_of(lv_scr_act(), IC_SETTINGS) && label_of(lv_scr_act(), "Album") && label_of(lv_scr_act(), "Artis"); }
+/* A card that takes its time: the first page is there before the songs are. */
+static pthread_t the_screen; static void card_waits(void) { if (!pthread_equal(pthread_self(), the_screen)) usleep(100000); }
+/* A page that was led to. The first one, with or without songs, has no way back. */
+static bool led_on(void) { return label_of(lv_scr_act(), IC_CHEVRON_LEFT) || label_of(lv_scr_act(), IC_EXPAND_MORE); }
 /* Goes to these words as a person does: strokes upwards until they are in reach, and a tap when the list has come to rest. True when that is done. */
 static bool reach(const char *s)
 {
@@ -214,27 +218,37 @@ static int pretend_step(void)
     if (!next) { next = now + 500; return wait; }
     if (now < next) return wait < 20 ? wait : 20;
     next = now + 250;
-    if (newer) { /* it says once what it is, and goes on as always */
-        if (at++) raise(SIGTERM); else { finger(120, 170, 0); CHECK(at_home() && label_of(lv_layer_top(), "Rimakata " RK_VERSION " terpasang") && !ui_done()); CHECK(label_of(lv_scr_act(), IC_BEDTIME) && label_of(lv_scr_act(), "21"), "timer tidurnya hilang"); }
+    if (newer) { /* it says once what is new, and goes on as always */
+        switch (at++) {
+        case 0: finger(120, 170, 0); CHECK(label_of(lv_scr_act(), "Yang baru") && label_of(lv_scr_act(), "Rimakata " RK_VERSION " terpasang") && !ui_done()); break;
+        case 1: CHECK(label_of(lv_scr_act(), "Yang baru") != NULL, "jari yang diangkat sesudah logo menutupnya"); finger(180, 25, 1); break;
+        case 2: finger(180, 25, 0); break;
+        case 3: CHECK(at_home() && !ui_done()); CHECK(label_of(lv_scr_act(), IC_BEDTIME) && label_of(lv_scr_act(), "21"), "timer tidurnya hilang"); break;
+        default: raise(SIGTERM);
+        }
         return 1;
     }
     if (updates) {
-        static const char *const way[] = {IC_SETTINGS, "Tentang Rimakata", "Cek pembaruan", "Perbarui"}; static bool up;
+        static const char *const way[] = {IC_SETTINGS, "Tentang Rimakata", "Cek pembaruan", "Perbarui"}; static bool up, back;
         static uint64_t end; next = now + 40; if (!end) end = now + 25000;
         if (now > end) { char seen[1500] = ""; words_of(lv_scr_act(), seen, sizeof(seen)); CHECK(!"tidak sampai ke versi baru", "langkah %d dari 4, di layar: %s", at, seen); raise(SIGTERM); }
         else if (!up) { finger(120, 170, 0); up = true; next = now + 200; }
+        else if (!at && (back || label_of(lv_scr_act(), "Yang baru"))) { finger(180, 25, back = !back); next = now + 200; } /* it was itself an update a moment ago */
         else if (at < 4 && (at < 3 || label_of(lv_scr_act(), way[3])) && reach(way[at])) { ++at; next = now + 150; }
         return 1;
     }
+    /* The finger of pretend_welcome still lies there. It isn't felt before it has been lifted, so the songs come in all the same, however long a busy computer reads the card. */
+    static uint64_t by; if (!by) by = now + 15000;
+    if (!at && !at_home() && !led_on() && now < by) { next = now + 20; return 1; }
     if (sleeper) { if (!at++) { finger(120, 170, 0); CHECK(at_home() && !ui_done()); } else if (at == 3) time_skip += 601000; else CHECK(at < 12, "masih menyala"); if (at >= 12) raise(SIGTERM); return 1; }
     switch (at++) {
-    case 0: CHECK(page_shown && marks() < 0); CHECK(at_home(), "ketukan di atas logo membuka sesuatu"); finger(120, 170, 0); break;
+    case 0: CHECK(page_shown && marks() < 0); CHECK(at_home(), "%s", led_on() ? "ketukan di atas logo membuka sesuatu" : "jari dari waktu logo menahan lagunya"); finger(120, 170, 0); break;
     case 1: { CHECK(at_home(), "jari yang diangkat sesudah logo membuka sesuatu"); lv_obj_t *gear = label_of(lv_scr_act(), IC_SETTINGS); if (gear) lv_obj_get_coords(gear, &a);
         finger((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 1); break; }
     case 2: finger((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 0); break;
     case 3: CHECK(label_of(lv_scr_act(), "Pengaturan") != NULL, "ketukan tidak sampai"); fake_key(259, 1); fake_key(259, 0); break;
     case 4: CHECK(hw.screen == 0 && hw.touch == 0, "tombol daya tidak sampai"); fake_key(265, 1); fake_key(265, 0); break;
-    case 5: CHECK(hw.screen == 60 && hw.touch == 1 && label_of(lv_scr_act(), IC_LOCK), "layar kunci tidak ada"); finger(180, 330, 1); break;
+    case 5: CHECK(hw.screen == 60 && hw.touch == 1 && label_of(lv_scr_act(), IC_LOCK) && !label_of(lv_scr_act(), "Pengaturan"), "layar kunci tidak ada"); finger(180, 330, 1); break;
     /* The thumb lies on the glass while the key is pressed, and goes in the dark. The first stroke after that opens the lock all the same. */
     case 6: fake_key(259, 1); fake_key(259, 0); break;
     case 7: CHECK(hw.screen == 0); finger(180, 330, 0); break;
@@ -243,7 +257,7 @@ static int pretend_step(void)
     case 10: finger(180, 240, 1); finger(180, 190, 1); finger(180, 150, 1); break;
     case 11: finger(180, 150, 0); break;
     /* A touch in the very moment of the key: it is still in the queue when the screen goes dark, and doesn't light it again. */
-    case 12: CHECK(!label_of(lv_scr_act(), IC_LOCK), "sapuan pertama tidak membuka kunci"); finger(100, 100, 1); ui_key(259, 1); ui_key(259, 0); break;
+    case 12: CHECK(label_of(lv_scr_act(), "Pengaturan") != NULL, "sapuan pertama tidak membuka kunci"); finger(100, 100, 1); ui_key(259, 1); ui_key(259, 0); break;
     case 13: CHECK(hw.screen == 0, "sentuhan bersama tombol daya menyalakan layar lagi"); raise(SIGTERM); break;
     }
     return 1;
@@ -333,6 +347,7 @@ int main(int argc, char **argv)
     if (argc < 3) return 2;
     root = argv[2]; hw.screen = 60; hw.touch = 1; char p[700]; snprintf(p, sizeof(p), "%s/data/terakhir", root); if (!write_file(p, "bahasa=id\nvolume-dac=40\n", 25)) return 2;
     if (!strcmp(argv[1], "buta")) { blind = true; setenv("RIMAKATA_DECODER", "/tidak/ada.so", 1); }
+    if (!strcmp(argv[1], "utama")) { the_screen = pthread_self(); hw.on_folder = card_waits; }
     bool stubborn_one = !strcmp(argv[1], "bandel"); if (!strcmp(argv[1], "mati") || !strcmp(argv[1], "tolak") || stubborn_one) { sleeper = true; system_way = argv[1][0] == 't' ? REFUSES : OBEYS; char c[1500]; snprintf(c, sizeof(c), "python3 -I tests/make_stock.py '%s/stok' '%s/musik' POWER_SAVE=600", root, root); if (system(c)) return 2; }
     if (stubborn_one) return part_stubborn();
     if (!strcmp(argv[1], "lagi")) return part_update(argc, argv);

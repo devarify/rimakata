@@ -84,6 +84,8 @@ Untuk sesuatu di atas daftarnya, misalnya satu angka besar atau contoh, pakai `r
 
 - Dari halaman mana pun, yang dicari paling jauh tiga ketukan dari beranda.
 - Setelan baru ditaruh di sebelah hal yang diaturnya. Pengaturan hanya untuk yang berlaku di seluruh aplikasi.
+- Halaman Pengaturan sendiri tidak bertambah panjang. Tiga petak di atasnya untuk yang diganti tiap hari (Bluetooth, USB Audio, Equalizer); setelan lain masuk ke kelompoknya (`show_sound`, `show_looks`, `show_screen`, `show_privacy`, `show_device` di `src/ui.c`). Keterangan di bawah nama kelompok menyebut isinya, bukan keadaannya.
+- Kabar yang tidak mendesak hanya sebuah titik di ikonnya, tanpa pesan yang menyela. Karena keadaan tidak boleh hanya warna, halaman yang dituju menyebutnya dengan kata-kata.
 - Nilai awal dipilih supaya orang yang tidak pernah membuka Pengaturan pun nyaman.
 - Tidak ada yang bergerak selama tidak ada yang melihat: animasi berhenti saat layar redup atau mati, karena itu baterai.
 

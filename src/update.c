@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "clock.h"
 #include "guard.h"
 #include "lyrics.h"
 #include "util.h"
@@ -19,6 +20,7 @@
 #define MOST_FILES 24
 #define MOST_LIST 4096
 #define MOST_BYTES (16 << 20) /* of one file */
+#define DAY_S 86400
 #define PROGRAM "rimakata"    /* goes last: while it is still the old one, the update can be made once more */
 
 extern const char rk_update_key[]; /* PEM. The other half never leaves the computer where releases are made. */
@@ -48,28 +50,20 @@ static struct {
 /* Only the network thread touches these. */
 static item items[MOST_FILES];
 static int item_count;
+static char tells[MOST_LIST]; /* what is new, as the list says it */
 static char on_card[16] = RK_VERSION; /* this one, or a newer one that was put there and is not open yet */
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static update_status shown;
+static char shown_news[MOST_LIST];
 static unsigned int wish; /* counts what was asked for: what an older one has to say counts no more */
+static struct {
+    bool fresh;       /* nobody has fetched this answer yet */
+    char version[16];
+    int64_t known;    /* when that was, in seconds since 1970 */
+} heard;
 static int before, under_way; /* bytes of the files that are done, and of the one that is being fetched */
 static atomic_int arrived;    /* of that one, with what the server says around it */
-
-bool update_newer(const char *version, const char *than)
-{
-    int part[2][3];
-    for (int i = 0; i < 2; ++i) {
-        int end = 0;
-        const char *s = i ? than : version;
-        if (strspn(s, "0123456789.") != strlen(s) || sscanf(s, "%3d.%3d.%3d%n", &part[i][0], &part[i][1], &part[i][2], &end) != 3 || s[end])
-            return false;
-    }
-    for (int k = 0; k < 3; ++k)
-        if (part[0][k] != part[1][k])
-            return part[0][k] > part[1][k];
-    return false;
-}
 
 static void tell(unsigned int mine, update_state state, const char *version, int size)
 {
@@ -79,6 +73,7 @@ static void tell(unsigned int mine, update_state state, const char *version, int
         shown.state = state;
         if (version) {
             snprintf(shown.version, sizeof(shown.version), "%s", version);
+            snprintf(shown_news, sizeof(shown_news), "%s", state == UPDATE_THERE ? tells : "");
             shown.size = size;
         }
     }
@@ -135,13 +130,17 @@ static bool read_list(char *text, size_t length, char version[16])
         return false;
     *mark = '\0';
     int end = 0;
-    if (sscanf(text, "Rimakata %15[0-9.]%n", version, &end) != 1 || text[end] != '\n' || !update_newer(version, "0.0.0"))
+    if (sscanf(text, "Rimakata %15[0-9.]%n", version, &end) != 1 || text[end] != '\n' || !newer_version(version, "0.0.0"))
         return false;
     item_count = 0;
+    size_t told = 0;
+    tells[0] = '\0';
     for (char *row = text + end + 1, *next; *row; row = next + 1) {
         next = strchr(row, '\n');
         *next = '\0';
-        if (*row == '#') /* something that only a later version knows */
+        if (row[0] == '#' && row[1] == '+' && told + strlen(row) < sizeof(tells))
+            told += (size_t)snprintf(tells + told, sizeof(tells) - told, "%s\n", row + 2);
+        if (*row == '#') /* or something that only a later version knows */
             continue;
         if (item_count == MOST_FILES || !read_item(row, &items[item_count]))
             return false;
@@ -217,20 +216,35 @@ static void trace(update_state state, const char *version, int size)
         guard_soon("update: %s", state == UPDATE_NEWEST ? "this is the newest" : state == UPDATE_REFUSED ? "refused, not what was published" : state == UPDATE_NO_ANSWER ? "no answer" : state == UPDATE_NO_CARD ? "the card can't be written" : "no connection");
 }
 
-static int look(wifi_result network, atomic_bool *stop)
+/* Asks for the list of the latest release, until one of the two places has a genuine one. */
+static update_state ask(char version[16], atomic_bool *stop)
 {
-    unsigned int mine = newest_wish();
-    update_state state = network == WIFI_OK ? UPDATE_NO_ANSWER : without(network);
-    char version[16] = "";
-    int size = 0;
-    clear_away();
+    update_state state = UPDATE_NO_ANSWER;
     for (int i = 0; i < 2 && (state == UPDATE_NO_ANSWER || state == UPDATE_REFUSED) && set.from[i].host && !*stop; ++i) {
         char *text;
         size_t length;
         if (http_fetch(&set.from[i], "/terbaru", MOST_LIST, &text, &length, NULL, stop) == 200)
-            state = !read_list(text, length, version) ? UPDATE_REFUSED : update_newer(version, RK_VERSION) && !update_newer(on_card, version) ? UPDATE_THERE : UPDATE_NEWEST;
+            state = !read_list(text, length, version) ? UPDATE_REFUSED : newer_version(version, RK_VERSION) && !newer_version(on_card, version) ? UPDATE_THERE : UPDATE_NEWEST;
         free(text);
     }
+    if (!*stop && (state == UPDATE_THERE || state == UPDATE_NEWEST)) {
+        int64_t now = clock_now();
+        pthread_mutex_lock(&lock);
+        heard.fresh = true;
+        heard.known = now;
+        snprintf(heard.version, sizeof(heard.version), "%s", state == UPDATE_THERE ? version : "");
+        pthread_mutex_unlock(&lock);
+    }
+    return state;
+}
+
+static int look(wifi_result network, atomic_bool *stop)
+{
+    unsigned int mine = newest_wish();
+    char version[16] = "";
+    int size = 0;
+    clear_away();
+    update_state state = network == WIFI_OK ? ask(version, stop) : without(network);
     for (int i = 0; state == UPDATE_THERE && i < item_count && !*stop; ++i) {
         items[i].wanted = !have(&items[i]);
         size += items[i].wanted ? items[i].size : 0;
@@ -240,6 +254,31 @@ static int look(wifi_result network, atomic_bool *stop)
     trace(state, version, size);
     tell(mine, state, version, size);
     return state == UPDATE_THERE ? THINK_MS : 0;
+}
+
+static bool known_today(void)
+{
+    int64_t now = clock_now();
+    pthread_mutex_lock(&lock);
+    int64_t known = heard.known;
+    pthread_mutex_unlock(&lock);
+    return known && now >= known && now - known < DAY_S;
+}
+
+/* By now the clock is more likely to be right than when this was asked for. */
+static int peek(wifi_result network, atomic_bool *stop)
+{
+    char version[16] = "";
+    update_state now = update_get().state;
+    if (network != WIFI_OK || now == UPDATE_THERE || now == UPDATE_LOADING || known_today()) /* what somebody is looking at stays as it is */
+        return 0;
+    update_state state = ask(version, stop);
+    if (*stop || (state != UPDATE_THERE && state != UPDATE_NEWEST))
+        return 0;
+    guard_soon("update: %s", state == UPDATE_THERE ? "a newer version was heard of" : "this is the newest");
+    if (set.changed)
+        set.changed();
+    return 0;
 }
 
 /* Where files have rights of their own, the new one gets those of the one it replaces: it may be a program. */
@@ -313,6 +352,7 @@ void update_start(const char *folder, const http_server *first, const http_serve
     pthread_mutex_lock(&lock);
     ++wish;
     memset(&shown, 0, sizeof(shown));
+    memset(&heard, 0, sizeof(heard));
     pthread_mutex_unlock(&lock);
 }
 
@@ -347,10 +387,38 @@ void update_forget(void)
     lyrics_errand(NULL);
 }
 
+void update_peek(peek_how how, int64_t known)
+{
+    pthread_mutex_lock(&lock);
+    if (known > heard.known)
+        heard.known = known;
+    pthread_mutex_unlock(&lock);
+    if (how == PEEK_NOT || !known_today())
+        lyrics_along(how == PEEK_NOT ? NULL : peek, how == PEEK_NOW);
+}
+
+bool update_heard(char version[16])
+{
+    pthread_mutex_lock(&lock);
+    bool fresh = heard.fresh;
+    heard.fresh = false;
+    if (fresh)
+        snprintf(version, 16, "%s", heard.version);
+    pthread_mutex_unlock(&lock);
+    return fresh;
+}
+
 bool update_busy(void)
 {
     update_state s = update_get().state;
     return s == UPDATE_LOOKING || s == UPDATE_LOADING;
+}
+
+void update_news(char *out, size_t size)
+{
+    pthread_mutex_lock(&lock);
+    snprintf(out, size, "%s", shown.state == UPDATE_THERE ? shown_news : "");
+    pthread_mutex_unlock(&lock);
 }
 
 update_status update_get(void)

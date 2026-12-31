@@ -460,3 +460,18 @@ int run_script(const char *script, const char *command, const char *argument, ch
     }
     return closed && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
+
+bool newer_version(const char *version, const char *than)
+{
+    int part[2][3];
+    for (int i = 0; i < 2; ++i) {
+        int end = 0;
+        const char *s = i ? than : version;
+        if (strspn(s, "0123456789.") != strlen(s) || sscanf(s, "%3d.%3d.%3d%n", &part[i][0], &part[i][1], &part[i][2], &end) != 3 || s[end])
+            return false;
+    }
+    for (int k = 0; k < 3; ++k)
+        if (part[0][k] != part[1][k])
+            return part[0][k] > part[1][k];
+    return false;
+}

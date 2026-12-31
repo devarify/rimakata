@@ -9,7 +9,8 @@
  * the next thing happens. */
 
 /* True when the last visit broke off in its first minute: start with as little as possible.
- * Its steps are kept as jejak-restart.txt. */
+ * The steps of the visit before are kept: as jejak-lalu.txt when it was closed, and as jejak-restart.txt when it broke off,
+ * whenever that was. */
 bool guard_start(const char *data, const char *app);
 /* Before that: a newer version takes over from the one that fetched it, so the steps go on in the same file. */
 void guard_goes_on(void);

@@ -80,4 +80,8 @@
 #define IC_EDIT "\xEE\x8F\x89"
 #define IC_SORT "\xEE\x85\xA4"
 #define IC_DARK_MODE "\xEE\x94\x9C"
+#define IC_AUTO_AWESOME "\xEE\x99\x9F"
+#define IC_CALENDAR_MONTH "\xEE\xAF\x8C"
+#define IC_KEYBOARD "\xEE\x8C\x92"
+#define IC_NOTIFICATIONS "\xEE\x9F\xB4"
 #endif

@@ -12,14 +12,16 @@
 # Sebelum rilis
 #   semua                  seluruh uji PC (sekitar 3 menit)
 #   paket                  program untuk Disc, dist/, dan tanda tangannya
+#   program                program di dist/ itu sendiri, dijalankan di Disc tiruan: dibuka, disentuh, diputar, ditutup
 #   mips                   inti, pemutar, dan sampul sebagai kode MIPS
 #   mips-layar [bagian]... layar sebagai kode MIPS
 #   ulang                  paket yang dibangun dari salinan bersih harus identik
 #   silang [versi]...      program versi lama mengambil versi ini dan membukanya
 #   ras <bagian>...        perebutan data antar-utas (ThreadSanitizer)
-#   rilis                  semua, paket, mips, mips-layar, ulang, silang, berurutan (sekitar 10 menit; tanpa ras)
+#   rilis                  semua, paket, program, mips, mips-layar, ulang, silang, berurutan (sekitar 10 menit; tanpa ras)
 # Sesudah diunggah, tunggu 5 menit
-#   github                 yang dilayani GitHub, dan pembaruan sungguhan dari 1.6.0
+#   github                 yang dilayani GitHub, juga di Releases, dan pembaruan sungguhan dari 1.6.0
+#   unduhan                berapa kali tiap versi diunduh dari Releases
 # Kesalahan dari Disc
 #   alamat <versi> <alamat>...   baris kode untuk "crash: signal … at …"
 #
@@ -44,7 +46,7 @@ build() { # <build folder> <targets...>: says only what went wrong
 }
 programs_for() { # <parts...>: which programs they need
     local p n; for p in "$@"; do for n in $(bash tests/run.sh --daftar); do [[ $n == $p ]] && case $n in
-        layar-*) echo sim;; pemutar-*) echo test_player;; gambar-*) echo test_cover;; inti) echo test_core;; jaringan|lirik-*) echo test_net;; pembaruan) echo test_update;;
+        layar-*) echo sim;; pemutar-*) echo test_player;; gambar-*) echo test_cover;; inti) echo test_core;; tombol|tombol-bus) echo test_remote;; jaringan|lirik-*) echo test_net;; pembaruan|pembaruan-kabar) echo test_update;;
         laju|utama|buta|mati|tolak|bandel|lagi) echo test_main;; esac; done; done | sort -u
 }
 some() { # <build folder> <options of make> -- <parts...>
@@ -84,9 +86,11 @@ do_paket() {
     build "$DEPS/build/make" package
     grep -q "Rimakata $(version)" dist/apps/rimakata/rimakata || fail "program di dist bukan $(version)"
     [ "$(head -1 dist/terbaru)" = "Rimakata $(version)" ] || fail "dist/terbaru tidak ditandatangani untuk $(version) (kuncinya ada?)"
+    grep -q "^#+$(version)$" dist/terbaru || fail "assets/yang-baru.txt belum menyebut apa yang baru di $(version)"
     python3 -I tools/cek_dokumen.py || return 1
     echo "Rimakata $(version) ada di dist, dan daftarnya bertanda tangan"
 }
+do_program() { quiet; bash tests/program.sh "$DEPS" "$OUT/gambar"; }
 do_mips() { quiet; bash tests/mips.sh "$DEPS/sdk" dist/apps/rimakata/rimakata "$DEPS/qemu/root/usr/bin/qemu-mipsel-static" "$DEPS/build/mips"; }
 do_mips_layar() { quiet; do_bangun; bash tests/mips-layar.sh "$DEPS" "$@"; }
 do_ulang() {
@@ -115,8 +119,8 @@ do_github() {
 }
 do_rilis() {
     local s bad=0; : > "$OUT/rilis.txt"
-    for s in semua paket mips mips-layar ulang silang; do
-        echo "== $s"; local t=$SECONDS; if ( "do_${s//-/_}" ) > "$OUT/$s.txt" 2>&1; then echo "lulus  $s ($((SECONDS - t)) s) $(grep -h '^jumlah' "$OUT/$s.txt" | tail -1)" | tee -a "$OUT/rilis.txt"
+    for s in semua paket program mips mips-layar ulang silang; do
+        echo "== $s"; local t=$SECONDS; if ( "do_${s//-/_}" ) > "$OUT/$s.txt" 2>&1; then echo "lulus  $s ($((SECONDS - t)) s) $(grep -h '^jumlah\|^dilewati' "$OUT/$s.txt" | tail -1)" | tee -a "$OUT/rilis.txt"
         else bad=1; tail -15 "$OUT/$s.txt" | cut -c1-300; echo "GAGAL  $s, lihat build/periksa/$s.txt" | tee -a "$OUT/rilis.txt"; [ $s = paket ] && break; fi
     done
     echo "==== ringkasan untuk $(version)"; cat "$OUT/rilis.txt"; return $bad
@@ -126,8 +130,9 @@ what=$1; [ $# -gt 0 ] && shift
 case $what in
     daftar) bash tests/run.sh --daftar; exit;;
     dokumen) python3 -I tools/cek_dokumen.py; exit;;
+    unduhan) python3 -I tools/unduhan.py; exit;;
     gambar) for py in python3 python.exe; do $py -c "import PIL" 2> /dev/null && exec $py -I tools/jajar.py build/periksa/gambar "$@"; done; fail "Python tanpa Pillow: pip install pillow";;
-    cepat|berulang|bangun|alamat|semua|paket|mips|mips-layar|ulang|silang|ras|github|rilis) "do_${what//-/_}" "$@"; code=$?;;
+    cepat|berulang|bangun|alamat|semua|paket|program|mips|mips-layar|ulang|silang|ras|github|rilis) "do_${what//-/_}" "$@"; code=$?;;
     *) sed -n '2,/^cd /{/^#/s/^# \{0,1\}//p}' "$0"; exit 2;;
 esac
 echo "$([ $code = 0 ] && echo LULUS || echo GAGAL): $what, $((SECONDS - START)) s"; exit $code

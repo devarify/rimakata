@@ -9,8 +9,9 @@ if [ "$B" != --daftar ]; then
     for w in "${only[@]}"; do for n in $all; do [[ $n == $w ]] && continue 2; done; echo "tidak ada bagian bernama $w; lihat run.sh --daftar"; exit 2; done
     mkdir -p "$L"; rm -f "$L"/* "$L.lama" "$B/waktu-diukur"
 fi
-# Paling banyak dua bagian per inti prosesor. Kalau lebih, pemeriksaan yang mengukur waktu hanya mengukur antreannya.
-most=${MOST:-$(($(nproc) * 2))}
+# Paling banyak tiga bagian untuk dua inti prosesor. Kalau lebih, laptopnya kepanasan dan melambat, dan pemeriksaan yang mengukur waktu hanya
+# mengukur antreannya.
+most=${MOST:-$(($(nproc) * 3 / 2))}
 job() {
     n=$1; shift
     [ "$B" = --daftar ] && { echo "$n"; return; }
@@ -28,11 +29,14 @@ job jaringan bash tests/net.sh "$B/test_net"
 job lirik-banyak bash tests/net.sh "$B/test_net" banyak
 job lirik-banyak2 bash tests/net.sh "$B/test_net" banyak2
 job pembaruan bash tests/net.sh "$B/test_update"
+job pembaruan-kabar bash tests/net.sh "$B/test_update" kabar
 job rilis bash tests/rilis.sh
 job dokumen python3 -I tools/cek_dokumen.py
 job inti "$B/test_core" tests/contoh
+job tombol "$B/test_remote"
+job tombol-bus python3 tests/bus.py "$B/test_remote"
 for s in 1 2; do job "layar-acak-$s" bash tests/ui.sh "$B/sim" wild $s; done
-for p in panjang tempat sel privasi sumber resume silent shots power nirkabel disc share usb info layar net polos latar tidur play silang warna cari ketik ketik2 ketik3 ketik4 volume telinga lanjut tambahan kunci lyrics eq crossfeed browse pembuka tunggu tunggu2 baterai rim shareweb isi mati usai diam malam tangan kabel bantal tentang tentang2 serah serah2 jam jam2 baru sering folder urut urut2 urut3 urut4 nama pilah redup besar1 besar2 besar3 besar4 besar5 besar6 besar7 besar8 menu1 menu2 menu3 menu4 jari dobel dobel2 nyaman nyaman2 nyaman3 geser macet unduh unduh2 unduh3 unduh4 kembali kembali2 kembali3 kembali4 alat sekaligus riwayat kenalan simpan simpan2 dsd huruf huruf2 huruf3 card careful moment; do job "layar-$p" bash tests/ui.sh "$B/sim" $p 0 "$SHOTS"; done
+for p in panjang tempat sel pakai pakai2 bulan bulan2 bulan3 kabar kabar2 privasi sumber resume silent shots power nirkabel tombol tombol2 tombol3 tombol4 atur atur2 atur3 disc share usb info layar net polos latar tidur play silang warna cari cari2 ketik ketik2 ketik3 ketik4 volume telinga lanjut tambahan kunci lyrics eq crossfeed browse pembuka tunggu tunggu2 baterai rim shareweb isi mati usai diam malam tangan kabel bantal tentang tentang2 serah serah2 jam jam2 baru sering folder urut urut2 urut3 urut4 nama pilah redup besar{1..16} menu1 menu2 menu3 menu4 jari dobel dobel2 nyaman nyaman2 nyaman3 geser macet unduh unduh2 unduh3 unduh4 kembali kembali2 kembali3 kembali4 alat sekaligus riwayat kenalan simpan simpan2 dsd huruf huruf2 huruf3 card careful moment; do job "layar-$p" bash tests/ui.sh "$B/sim" $p 0 "$SHOTS"; done
 for p in utama buta mati tolak bandel lagi; do job "$p" bash tests/ui.sh "$B/test_main" $p; done
 for p in rusak baca jejak; do job "gambar-$p" "$B/test_cover" tests/gambar $p; done
 for p in jeda gapless dsd clocks bluetooth sigap halus usb lain sleep charge basic storm units tune bad; do job "pemutar-$p" "$B/test_player" $p; done

@@ -42,6 +42,8 @@ close_app(); open_app(); ready();                      /* masih ada sesudah dibu
 
 Uji selalu: keadaan awal, sesudah diganti, sesudah ditutup dan dibuka lagi, simpanan lama yang belum punya barisnya, isi simpanan yang ngawur, ketukan ganda, layar mati di tengahnya, dan keempat bahasa.
 
+Perubahan yang datang dari utas lain ditunggu **sampai datang** (`SOON(…)` di `test_player.c`, `WAIT(…)` di `test_remote.c`), bukan sekian milidetik. Jeda yang tetap hanya untuk memastikan sesuatu *tidak* terjadi. Kalau tidak, ujinya gagal begitu komputernya sibuk, dan seluruh putarannya terbuang. Uji yang dibuat lebih sabar dicoba lagi dengan kode yang sengaja dirusak: yang terlalu sabar selalu lulus.
+
 Jalankan dan **lihat ujinya gagal** karena fiturnya belum ada.
 
 ## 3. Tulis kodenya

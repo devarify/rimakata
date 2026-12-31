@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "usage.h"
+
 #define THEME_COUNT 8
 /* Behind the lyrics: a colour of the album, its picture out of focus, black, or a dark tone of one of the themes. */
 enum { BACK_ALBUM, BACK_PICTURE, BACK_BLACK, BACK_COLOR, BACK_COUNT = BACK_COLOR + THEME_COUNT };
@@ -27,6 +29,10 @@ typedef struct {
     bool online;      /* look for lyrics on the internet; on at first */
     bool spare;       /* and also ask the second source; off at first */
     bool disc_wifi;   /* use the networks the Disc knows; on at first */
+    bool notice;      /* tell about a newer version; off at first */
+    long long notice_known; /* when that was asked last, in seconds since 1970 */
+    char notice_version[16]; /* the newer one that was there then, or empty */
+    int notice_visits; /* since then, or since it was tried */
     bool lock;        /* a touch that woke the screen opens nothing; on at first */
     int lock_shows, lock_after;  /* seconds: how long the locked screen stays lit, and how long after it went dark it locks */
     int dark_after, lyrics_dark; /* seconds until the screen goes dark; on lyrics 0 is never */
@@ -36,6 +42,7 @@ typedef struct {
     int album_sort, song_sort; /* a sort_by */
     int night, night_from, night_to, night_light; /* 0 off, 1 by the clock, 2 always; two hours that differ; percent, 0 when none was chosen yet */
     int battery_mah;  /* as measured, or 0 */
+    usage used[USAGE_WAYS]; /* what music took from it */
     bool carry_on;    /* songs like the last one follow when the queue is over; on at first */
     int repeat;       /* 0 off, 1 all, 2 one */
     int source;       /* what the queue was made from, its name, and when: a plays_now() */

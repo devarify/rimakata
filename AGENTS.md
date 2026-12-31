@@ -50,7 +50,7 @@ Untuk siapa pun, orang atau agen, yang akan mengubah proyek ini. Rimakata adalah
 ## Cara kerja
 
 - **Uji dulu, baru kode.** Lihat ujinya gagal karena alasan yang benar. Kesalahan yang ditemukan di Disc dijadikan `RULE(...)` di perangkat tiruan (`tests/fake_*.c`) sampai gagalnya sama.
-- **Satu kali gagal tetap punya sebab,** juga bila putaran berikutnya lulus. Cari sebabnya, jangan diulang sampai hijau. Uji yang mengukur waktu memang gagal bila laptop memakai baterai atau komputernya sibuk; `periksa.sh` menolaknya lebih dulu.
+- **Satu kali gagal tetap punya sebab,** juga bila putaran berikutnya lulus. Cari sebabnya, jangan diulang sampai hijau. Uji yang mengukur waktu memang gagal bila laptop memakai baterai (`periksa.sh` menolaknya), komputernya sibuk, atau prosesornya kepanasan sesudah beberapa putaran berat. Tetapi saat lambat itu pula kesalahan sungguhan muncul, karena Disc juga lambat.
 - **Uji PC yang lulus belum membuktikan Disc-nya.** Bedakan selalu "lulus di tiruan" dan "terbukti di Disc", juga di dokumen.
 - **Kode:** ikuti gaya file di sekitarnya. Nama dan komentar kode berbahasa Inggris, dokumen berbahasa Indonesia, tulisan di layar dalam empat bahasa. Peringatan kompiler dianggap kesalahan. Kompiler SDK lebih tua, jadi `periksa.sh paket` harus ikut lulus.
 - **Dokumen ikut berubah bersama kodenya.** Bagian uji dan file baru disebut di [docs/fitur.md](docs/fitur.md); bagian uji `dokumen` gagal kalau lupa.

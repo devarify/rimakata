@@ -17,6 +17,7 @@ Commit dan push hanya bila pemilik proyek memintanya untuk versi ini, misalnya "
 
 - `VERSION` di Makefile: fitur baru menaikkan angka tengah (1.10.0 → 1.11.0), perbaikan saja menaikkan yang terakhir (1.10.0 → 1.10.1). `BUILD_TIME` ikut dinaikkan; perintahnya ada di atas barisnya.
 - Nomor versi juga disebut di `README.md`, `docs/panduan-pasang.md`, `docs/privasi.md`, dan `docs/rancangan.md`: cari yang lama dengan `grep -rn "1\.10\.0" README.md docs/*.md`, dan ganti hanya yang berarti "versi sekarang".
+- `assets/yang-baru.txt`: versi baru di paling atas, dalam empat bahasa. Tampil di halaman Yang baru dan ditawarkan kepada yang belum memperbarui; bagian uji `inti` gagal kalau versinya tidak ada di sana.
 - `docs/catatan-pengembangan.md`: riwayat versinya di bab 2, **Hasil x.y.z** di bab 4, yang belum terbukti di Disc di bab 6.
 - Gambar di `docs/gambar` diperbarui bila halamannya berubah: `python tools/buat_gambar.py build/periksa/gambar` (perlu Pillow; di komputer ini Python milik Windows yang punya).
 
@@ -31,7 +32,7 @@ bash tools/periksa.sh rilis            # sekitar 10 menit, di latar belakang, ta
 bash tools/periksa.sh ras <bagian>     # bila ada utas atau data bersama yang baru
 ```
 
-Semua baris ringkasannya harus `lulus`. Yang gagal dicari sebabnya, juga bila putaran berikutnya lulus.
+Semua baris ringkasannya harus `lulus`. Yang gagal dicari sebabnya, juga bila putaran berikutnya lulus. Beri laptopnya jeda sekitar lima menit di antara dua putaran: prosesor yang panas melambat sampai kurang dari separuhnya.
 
 ## 3. Pastikan isinya
 
@@ -52,5 +53,7 @@ GitHub masih bisa melayani daftar lama sampai 5 menit. Tunggu, lalu:
 ```sh
 bash tools/periksa.sh github
 ```
+
+`github` juga membandingkan zip di Releases, yang ditaruh `.github/workflows/rilis.yml` dalam satu dua menit. Kalau hanya Releases yang belum ada, pembaruan di Disc tidak terganggu: lihat tab Actions, lalu jalankan lagi dari sana. `bash tools/periksa.sh unduhan` menyebut jumlah unduhannya.
 
 Baru setelah itu lulus, katakan bahwa **Cek pembaruan** boleh ditekan. Sebutkan juga apa yang belum pernah dicoba di Disc sungguhan dan apa yang sebaiknya dicoba pertama.

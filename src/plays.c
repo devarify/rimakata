@@ -1,5 +1,6 @@
 #include "plays.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,6 +21,7 @@ static heard songs[MOST_PLAYS];
 static int song_count, total;
 static unsigned int latest;
 static char file[600]; /* empty: not started */
+static bool unread;    /* it is there but couldn't be read: then it stays as it is */
 
 static void halve(void)
 {
@@ -46,7 +48,11 @@ void plays_start(const char *path)
 {
     plays_stop();
     snprintf(file, sizeof(file), "%s", path);
+    errno = 0;
     char *data = read_file(file, 200000, NULL);
+    unread = !data && errno && errno != ENOENT;
+    if (unread)
+        note("%s not read", file);
     for (char *row = data; row && *row && song_count < MOST_PLAYS;) {
         unsigned long long song;
         heard h = {0};
@@ -68,10 +74,13 @@ void plays_stop(void)
     song_count = total = 0;
     latest = 0;
     file[0] = '\0';
+    unread = false;
 }
 
 static void save(void)
 {
+    if (unread)
+        return;
     char *data = NULL;
     size_t length = 0;
     FILE *f = open_memstream(&data, &length);

@@ -91,7 +91,7 @@ class H(http.server.BaseHTTPRequestHandler):
         except OSError: return self.reply(404, b"404: Not Found")
         if f"putus:{name}" in how: self.close_connection = True; return self.reply(200, data, len(data) // 2)
         pieces = place == "rilis2"; self.send_response(200); self.send_header(*(("Transfer-Encoding", "chunked") if pieces else ("Content-Length", str(len(data))))); self.end_headers()
-        size = 512 if f"butir:{name}" in how else 65536
+        size = 512 if f"butir:{name}" in how else min(65536, len(data) // 4 + 1) if f"macet:{name}" in how else 65536
         for i in range(0, len(data), size):
             c = data[i:i + size]; self.wfile.write(b"%x\r\n%s\r\n" % (len(c), c) if pieces else c)
             if f"pelan:{name}" in how: time.sleep(0.1)

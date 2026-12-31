@@ -1,5 +1,6 @@
 /* Pictures of every kind: read right, with little memory, and never a crash. Also the mark for a visit that broke off.
  * test_cover <folder with pictures> */
+#include <dirent.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -216,12 +217,36 @@ static void test_guard(void)
     usleep(2000000); static const char *const last[] = {"Rimakata ", "belum tertulis", "crash: signal 06"}; CHECK(in_order(at("app/jejak.txt"), last, 3)); CHECK(times_in(at("app/jejak.txt"), "belum tertulis") == 1, "%d kali", times_in(at("app/jejak.txt"), "belum tertulis")); CHECK(guard_start(d, a)); guard_stop();
 }
 
+/* Whoever comes with a question has often opened the app again before. So the visit before the last is still there, and the last one that broke off stays until another one does. */
+static void visit(const char *d, const char *a, const char *step) { CHECK(!guard_start(d, a)); guard_step("%s", step); guard_stop(); }
+static void test_visits(void)
+{
+    char d[600], a[600], now[600], last[600], broken[600]; snprintf(d, sizeof(d), "%s", at("data2")); snprintf(a, sizeof(a), "%s", at("app2")); mkdir(d, 0755); mkdir(a, 0755);
+    snprintf(now, sizeof(now), "%s/jejak.txt", a); snprintf(last, sizeof(last), "%s/jejak-lalu.txt", a); snprintf(broken, sizeof(broken), "%s/jejak-restart.txt", a);
+    visit(d, a, "kunjungan satu"); CHECK(!file_exists(last) && !file_exists(broken)); visit(d, a, "kunjungan dua");
+    CHECK(holds(now, "kunjungan dua") && !holds(now, "satu") && holds(last, "kunjungan satu") && holds(last, "closed") && times_in(last, "Rimakata ") == 1 && !file_exists(broken));
+    /* The Disc restarts long after the first minute: nothing is careful, but it can still be read, and not only until the next visit. */
+    if (fork() == 0) { setenv("RIMAKATA_GOOD_MS", "100", 1); guard_start(d, a); guard_step("kunjungan tiga"); for (int i = 0; i < 300 && !holds(now, "went well"); ++i) usleep(20000); guard_step("tepat sebelum mati"); usleep(400000); _exit(0); }
+    CHECK(comes(now, "tepat sebelum mati", 8000)); usleep(500000); visit(d, a, "kunjungan empat");
+    static const char *const three[] = {"Rimakata ", "kunjungan tiga", "tepat sebelum mati"}; CHECK(in_order(broken, three, 3) && !holds(broken, "closed") && holds(last, "kunjungan dua") && holds(now, "kunjungan empat"));
+    visit(d, a, "kunjungan lima"); CHECK(holds(broken, "kunjungan tiga") && holds(last, "kunjungan empat") && holds(now, "kunjungan lima") && !holds(now, "empat"));
+    /* What went wrong after the end stands behind "closed": that one was closed all the same. */
+    guard_after("versi baru tidak terbuka"); visit(d, a, "kunjungan enam"); CHECK(holds(last, "versi baru tidak terbuka") && holds(broken, "kunjungan tiga"));
+    /* The version that was just fetched goes on with the steps of the one before. If it breaks off, that is no closed visit, whatever stands in the middle. */
+    if (fork() == 0) { setenv("RIMAKATA_GOOD_MS", "100", 1); guard_goes_on(); guard_start(d, a); for (int i = 0; i < 300 && !holds(now, "went well"); ++i) usleep(20000); guard_step("versi baru"); usleep(400000); _exit(0); }
+    CHECK(comes(now, "versi baru", 8000)); CHECK(holds(now, "kunjungan enam") && holds(last, "kunjungan lima")); usleep(500000); visit(d, a, "kunjungan tujuh"); CHECK(holds(broken, "kunjungan enam") && holds(broken, "versi baru") && !holds(broken, "tiga") && holds(last, "kunjungan lima"));
+    /* An empty one, one of something else, and none at all. */
+    CHECK(write_file(now, "", 0)); visit(d, a, "kunjungan delapan"); CHECK(holds(now, "delapan")); CHECK(write_file(now, "closed", 6)); visit(d, a, "kunjungan sembilan"); unlink(now); visit(d, a, "kunjungan sepuluh"); CHECK(holds(now, "sepuluh"));
+    /* Twenty visits leave three files, not twenty. */
+    for (int i = 0; i < 20; ++i) visit(d, a, "lagi"); int n = 0; DIR *f = opendir(a); for (struct dirent *e; f && (e = readdir(f));) n += e->d_name[0] != '.'; if (f) closedir(f); CHECK(n == 3, "%d", n);
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 3 || !mkdtemp(root)) return 2;
     if (!strcmp(argv[2], "baca")) { test_right(argv[1]); test_memory(argv[1]); test_swollen(); test_place(argv[1]); test_scene(); }
     else if (!strcmp(argv[2], "rusak")) test_broken(argv[1]);
-    else test_guard();
+    else { test_guard(); test_visits(); }
     char cmd[100]; snprintf(cmd, sizeof(cmd), "rm -rf '%s'", root); if (system(cmd)) return 2;
     return CHECK_DONE(argv[2]);
 }

@@ -51,7 +51,11 @@ static struct {
     int count;
     char hex[65], password[64];
     int (*errand)(wifi_result, atomic_bool *);
+    int (*along)(wifi_result, atomic_bool *);
+    bool alone; /* that one may have the Wi-Fi for itself */
 } ask;
+static unsigned int along_serial; /* counts what was wanted there */
+static bool along_runs;
 static atomic_bool quit, interrupt, errand_over;
 static uint64_t stays_until; /* the Wi-Fi, although nothing is asked for; 0: it doesn't */
 
@@ -800,7 +804,7 @@ static void *run(void *unused)
     bool connected = false;
     pthread_mutex_lock(&lock);
     while (!quit) {
-        if (!ask.search && !ask.scan && !ask.join && !ask.rest && !ask.errand && !many.wanted) {
+        if (!ask.search && !ask.scan && !ask.join && !ask.rest && !ask.errand && !many.wanted && !(ask.along && ask.alone && !stays_until)) {
             uint64_t now = now_ms();
             if (!stays_until)
                 pthread_cond_wait(&wake, &lock);
@@ -864,6 +868,23 @@ static void *run(void *unused)
                 ask.rest = true;
         } else if (many.wanted) {
             many_step(&connected);
+        } else if (ask.along && (connected || ask.alone)) {
+            int (*job)(wifi_result, atomic_bool *) = ask.along;
+            bool alone = ask.alone;
+            unsigned int mine = along_serial;
+            ask.along = NULL;
+            along_runs = true;
+            pthread_mutex_unlock(&lock);
+            wifi_result network = connected ? WIFI_OK : wifi_has_saved() ? wifi_up(&interrupt) : WIFI_NO_NETWORK;
+            connected = network == WIFI_OK;
+            job(network, &interrupt);
+            pthread_mutex_lock(&lock);
+            along_runs = false;
+            if (interrupt && mine == along_serial) {
+                ask.along = job;
+                ask.alone = alone;
+            }
+            ask.rest = true;
         } else {
             ask.rest = false;
             pthread_mutex_unlock(&lock);
@@ -1102,6 +1123,18 @@ void lyrics_rest(void)
     ask.online = false; /* a search that hasn't begun yet looks on the card only */
     interrupt = true;
     scanned = SCAN_NONE;
+    pthread_cond_signal(&wake);
+    pthread_mutex_unlock(&lock);
+}
+
+void lyrics_along(int (*job)(wifi_result network, atomic_bool *stop), bool alone)
+{
+    pthread_mutex_lock(&lock);
+    ++along_serial;
+    ask.along = job;
+    ask.alone = alone;
+    if (!job && along_runs)
+        interrupt = true;
     pthread_cond_signal(&wake);
     pthread_mutex_unlock(&lock);
 }

@@ -46,7 +46,16 @@ static const char *const table[T_COUNT][LANG_COUNT] = {
     [T_ALLOWED] = {"Boleh", "Allowed", "允许", "允許"},
     [T_REFUSED] = {"Tidak", "No", "不允许", "不允許"},
     [T_PRIVACY_SUB] = {"Untuk lirik dan pembaruan", "For lyrics and updates", "用于歌词和更新", "用於歌詞和更新"},
-    [T_SCREEN] = {"Layar", "Screen", "屏幕", "螢幕"},
+    /* The groups of the settings, and what each of them holds. */
+    [T_SOUND] = {"Suara", "Sound", "声音", "聲音"},
+    [T_SOUND_HOLDS] = {"Crossfeed, jaga telinga", "Crossfeed, hearing care", "Crossfeed、听力保护", "Crossfeed、聽力保護"},
+    [T_LOOKS] = {"Tampilan", "Appearance", "外观", "外觀"},
+    [T_LOOKS_HOLDS] = {"Warna, huruf, bahasa", "Colour, text, language", "颜色、字号、语言", "顏色、字級、語言"},
+    [T_SCREEN] = {"Layar & kunci", "Screen & lock", "屏幕与锁屏", "螢幕與鎖定"},
+    [T_SCREEN_HOLDS] = {"Kapan mati dan terkunci", "When it goes off and locks", "何时熄屏和锁定", "何時關閉和鎖定"},
+    [T_PRIVACY_HOLDS] = {"Wi-Fi, lirik online", "Wi-Fi, online lyrics", "Wi-Fi、在线歌词", "Wi-Fi、線上歌詞"},
+    [T_DEVICE] = {"Disc & bantuan", "Disc & help", "Disc 与帮助", "Disc 與說明"},
+    [T_DEVICE_HOLDS] = {"Baterai, kartu, cara pakai", "Battery, card, how to use", "电池、存储卡、使用方法", "電池、記憶卡、使用方法"},
     [T_DARK_AFTER] = {"Layar mati setelah", "Screen off after", "自动熄屏", "自動關閉螢幕"},
     [T_LYRICS_DARK] = {"Saat membaca lirik", "While reading lyrics", "阅读歌词时熄屏", "閱讀歌詞時關閉"},
     [T_NEVER] = {"Tidak mati", "Stays on", "常亮", "保持開啟"},
@@ -89,6 +98,12 @@ static const char *const table[T_COUNT][LANG_COUNT] = {
     [T_CAPACITY_OF] = {"±%d dari %d mAh", "±%d of %d mAh", "约 %d / %d mAh", "約 %d / %d mAh"},
     [T_CAPACITY_UNKNOWN] = {"Isi 20% untuk mengukur", "Charge 20% to measure", "充电 20% 后可测量", "充電 20% 後可測量"},
     [T_CAPACITY_COUNTS] = {"Mengukur, %d dari %d%%", "Measuring, %d of %d%%", "测量中，%d / %d%%", "測量中，%d / %d%%"},
+    [T_PLAYS_DARK] = {"Musik, layar mati", "Music, screen off", "熄屏播放", "關閉螢幕播放"},
+    [T_HOURS] = {"%s jam", "%s h", "%s 小时", "%s 小時"},
+    [T_PLAYS_TAKES] = {"%s, %s%%/jam", "%s, %s%%/h", "%s，每小时 %s%%", "%s，每小時 %s%%"},
+    [T_PLAYS_UNKNOWN] = {"Putar 10 menit untuk mengukur", "Play 10 minutes to measure", "播放 10 分钟后可测量", "播放 10 分鐘後可測量"},
+    [T_PLAYS_COUNTS] = {"Mengukur, %d dari %d menit", "Measuring, %d of %d min", "测量中，%d / %d 分钟", "測量中，%d / %d 分鐘"},
+    [T_WIRED] = {"Kabel", "Cable", "有线", "有線"},
     [T_CELL_GOOD] = {"Masih sehat", "In good shape", "状态良好", "狀態良好"},
     [T_CELL_WORN] = {"Mulai menurun, masih wajar", "Worn a little, as expected", "略有老化，属正常", "略有老化，屬正常"},
     [T_CELL_OLD] = {"Sudah menurun", "Worn out", "已明显老化", "已明顯老化"},
@@ -138,6 +153,9 @@ static const char *const table[T_COUNT][LANG_COUNT] = {
     [T_GOES_ON_FROM] = {"Dilanjutkan dari %s", "Continues from %s", "从 %s 继续播放", "從 %s 繼續播放"},
     [T_FROM_START] = {"Dari awal, tadi di %s", "Restarted, was at %s", "从头播放，刚才在 %s", "從頭播放，剛才在 %s"},
     [T_INSTALLED] = {"Rimakata %s terpasang", "Rimakata %s installed", "已更新到 Rimakata %s", "已更新到 Rimakata %s"},
+    [T_NEWS] = {"Yang baru", "What's new", "新功能", "新功能"},
+    [T_NOTICE] = {"Kabar versi baru", "News of updates", "新版本提醒", "新版本提醒"},
+    [T_NOTICE_SUB] = {"Cek GitHub sekali sehari", "Checks GitHub daily", "每天查看一次 GitHub", "每天查看一次 GitHub"},
     [T_NO_WIFI_KNOWN] = {"Belum ada Wi-Fi yang tersimpan", "No Wi-Fi saved yet", "尚未保存 Wi-Fi", "尚未儲存 Wi-Fi"},
     [T_GITHUB_SILENT] = {"GitHub tidak menjawab", "GitHub isn't responding", "GitHub 没有响应", "GitHub 沒有回應"},
     [T_NOT_GENUINE] = {"Unduhannya tidak cocok, jadi tidak dipasang", "The download didn't match, so it wasn't installed", "下载内容不匹配，未安装", "下載內容不符，未安裝"},
@@ -217,6 +235,12 @@ static const char *const table[T_COUNT][LANG_COUNT] = {
     [T_GO_ARTIST] = {"Buka artis", "Go to artist", "查看艺术家", "查看藝人"},
     [T_LYRICS_FILE] = {"Pilih file lirik", "Choose a lyrics file", "选择歌词文件", "選擇歌詞檔案"},
     [T_NEW_LIST] = {"Playlist baru", "New playlist", "新建歌单", "新增歌單"},
+    [T_MONTHS] = {"Rangkuman bulanan", "Monthly summary", "每月总结", "每月總結"},
+    [T_MONTH_LATELY] = {"Belakangan ini", "Lately", "最近", "最近"},
+    [T_MONTH_PLAYED] = {"%d lagu diputar", "%d songs played", "播放了 %d 首歌", "播放了 %d 首歌"},
+    [T_MONTH_PLAYED1] = {"%d lagu diputar", "%d song played", "播放了 %d 首歌", "播放了 %d 首歌"},
+    [T_MONTH_FAVORITE] = {"Paling sering: %s", "Mostly %s", "最常听：%s", "最常聽：%s"},
+    [T_BOTH] = {"%s, %s", "%s, %s", "%s，%s", "%s，%s"},
     [T_LATEST] = {"Baru ditambahkan", "Recently added", "最近添加", "最近加入"},
     [T_OFTEN] = {"Sering diputar", "Most played", "最常播放", "最常播放"},
     [T_OFTEN_FILLS] = {"Terisi dari yang kamu putar", "Fills up as you listen", "根据播放次数自动生成", "依播放次數自動產生"},
@@ -283,7 +307,7 @@ static const char *const table[T_COUNT][LANG_COUNT] = {
     [T_NAP_LAST] = {"Sebentar lagi Disc mati", "The Disc turns off soon", "Disc 即将关机", "Disc 即將關機"},
     [T_NAP_THEN] = {"Setelah itu Disc mati", "Then the Disc turns off", "结束后 Disc 关机", "結束後 Disc 關機"},
     [T_OFF_AFTER] = {"Mati otomatis", "Auto power-off", "自动关机", "自動關機"},
-    [T_LIKE_DISC] = {"Ikuti Disc", "Same as the Disc", "跟随 Disc", "跟隨 Disc"},
+    [T_LIKE_DISC] = {"Ikuti Disc", "Like the Disc", "跟随 Disc", "跟隨 Disc"},
     [T_ALIKE] = {"Mirip", "Similar", "近似", "近似"},
     [T_ALIKE_NOTE] = {"Mirip: kurva buatan Rimakata", "Similar: Rimakata's own curve", "近似：Rimakata 自制曲线", "近似：Rimakata 自製曲線"},
     [T_EQ] = {"Equalizer", "Equalizer", "均衡器", "等化器"},
@@ -445,18 +469,44 @@ void text_bytes(char *out, size_t size, uint64_t bytes)
         snprintf(out, size, "%d %s", (int)whole / 10, units[unit]);
 }
 
+static const char *const months[][12] = {
+    {"Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"},
+    {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}};
+
 void text_date(char *out, size_t size, const struct tm *day)
 {
     static const char *const week[][7] = {{"Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"},
                                           {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"},
                                           {"日", "一", "二", "三", "四", "五", "六"}};
-    static const char *const months[][12] = {
-        {"Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"},
-        {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}};
     if (current == LANG_ID || current == LANG_EN)
         snprintf(out, size, "%s, %d %s", week[current][day->tm_wday], day->tm_mday, months[current][day->tm_mon]);
     else
         snprintf(out, size, "%d月%d日 星期%s", day->tm_mon + 1, day->tm_mday, week[2][day->tm_wday]);
+}
+
+void text_month(char *out, size_t size, int month)
+{
+    if (!month)
+        snprintf(out, size, "%s", text(T_MONTH_LATELY));
+    else if (current == LANG_ID || current == LANG_EN)
+        snprintf(out, size, "%s %d", months[current][month % 12], month / 12);
+    else
+        snprintf(out, size, "%d年%d月", month / 12, month % 12 + 1);
+}
+
+void text_span(char *out, size_t size, int seconds)
+{
+    char number[24];
+    int minutes = seconds ? (seconds + 30) / 60 : 0, tenths = (seconds + 180) / 360;
+    if (minutes < 60) {
+        snprintf(out, size, text(T_NAP_MINUTES), seconds && !minutes ? 1 : minutes);
+        return;
+    }
+    if (tenths < 100 && tenths % 10)
+        snprintf(number, sizeof(number), "%d%c%d", tenths / 10, current == LANG_ID ? ',' : '.', tenths % 10);
+    else
+        snprintf(number, sizeof(number), "%d", tenths < 100 ? tenths / 10 : (seconds + 1800) / 3600);
+    snprintf(out, size, text(T_HOURS), number);
 }
 
 language text_lang(void)

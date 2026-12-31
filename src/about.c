@@ -3,6 +3,7 @@
 #include <stdio.h>
 
 #include "logo.h"
+#include "news.h"
 #include "text.h"
 #include "update.h"
 #include "util.h"
@@ -10,12 +11,13 @@
 #define QUIET 0xDDB3C0 /* words on the logo's ground that matter less */
 #define RUNNERS 9      /* marks that run around */
 #define RUN_MS 60      /* from one mark to the next */
+#define NAMES 3        /* so much of what is new is said by name */
 
 /* What is said, and what can be done about it. 0: nothing. */
 static const struct {
     int says, first, second;
 } pages[] = {
-    [UPDATE_IDLE] = {0, T_LOOK_NEWER, 0},
+    [UPDATE_IDLE] = {0, T_LOOK_NEWER, T_NEWS},
     [UPDATE_LOOKING] = {T_LOOKING, 0, 0},
     [UPDATE_NEWEST] = {T_NEWEST, 0, 0},
     [UPDATE_THERE] = {T_NEWER, T_UPDATE, 0},
@@ -31,12 +33,14 @@ static const struct {
 static logo_ring ring;
 static lv_obj_t *percent;
 static update_state shown;
-static action wifi;
+static action wifi, tell;
 
 static void press(int what)
 {
     if (what == T_PICK_WIFI)
         wifi(0);
+    else if (what == T_NEWS)
+        tell(0);
     else if (what == T_UPDATE)
         update_load();
     else
@@ -72,29 +76,59 @@ static void offer(int first, int second)
         text_button(ring.sheet, 90, 288, 180, 40, NO_COLOR, LOGO_INK, text(second), press, second);
 }
 
-void about_show(lv_obj_t *page, action pick_wifi)
+/* Who is to fetch something wants to know what for: its first features by name. The others are one tap further. */
+static void show_names(const news_item *news, int count, const char *what, const char *size)
 {
+    enum { TOP = 147, STEP = 26, SIGN = 30 };
+    logo_signs(ring.sheet, 68, 30);
+    words(ring.sheet, 50, 93, 260, 1, F18B, LOGO_INK, what);
+    words(ring.sheet, 60, 117, 240, 1, F16, QUIET, size);
+    lv_point_t room;
+    int widest = 0;
+    for (int i = 0; i < count; ++i) {
+        lv_txt_get_size(&room, news[i].title, font(F18), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        widest = room.x > widest ? room.x : widest;
+    }
+    widest = widest > 236 ? 236 : widest;
+    for (int i = 0, x = 180 - (SIGN + widest) / 2; i < count; ++i) {
+        lv_obj_align(icon(ring.sheet, news[i].symbol, I20, LOGO_PINK), LV_ALIGN_TOP_LEFT, (lv_coord_t)x, (lv_coord_t)(TOP + i * STEP + 1));
+        lv_obj_set_style_text_align(words(ring.sheet, x + SIGN, TOP + i * STEP, widest + 2, 1, F18, LOGO_INK, news[i].title), LV_TEXT_ALIGN_LEFT, 0);
+    }
+}
+
+void about_show(lv_obj_t *page, action pick_wifi, action tell_news)
+{
+    static char told[4097];
     update_status s = update_get();
+    news_item news[NAMES];
     char line[80], more[40] = "";
     shown = s.state;
     wifi = pick_wifi;
+    tell = tell_news;
     ring = (logo_ring){.gap = 5, .lit = s.state == UPDATE_LOOKING ? RUNNERS : s.state == UPDATE_DONE ? 55 : 0};
-    logo_signs(logo_sheet(page, &ring), 86, 50);
-    words(ring.sheet, 60, 117, 240, 1, F25X, LOGO_INK, "Rimakata");
-    snprintf(line, sizeof(line), text(T_VERSION), RK_VERSION);
-    words(ring.sheet, 60, 148, 240, 1, F18, QUIET, line);
-
-    if (s.state == UPDATE_IDLE) {
-        words(ring.sheet, 50, 182, 260, 1, F16, QUIET, "github.com/devarify/rimakata");
-        words(ring.sheet, 50, 203, 260, 1, F16, QUIET, text(T_LICENCE));
-    } else {
+    logo_sheet(page, &ring);
+    if (s.state != UPDATE_IDLE)
         snprintf(line, sizeof(line), text(pages[s.state].says), s.version);
-        if (s.state == UPDATE_THERE && s.size)
-            snprintf(more, sizeof(more), "%d%c%d MB", s.size / 1000000, text_lang() == LANG_ID ? ',' : '.', s.size % 1000000 / 100000);
-        say(line, more);
+    if (s.state == UPDATE_THERE && s.size)
+        snprintf(more, sizeof(more), "%d%c%d MB", s.size / 1000000, text_lang() == LANG_ID ? ',' : '.', s.size % 1000000 / 100000);
+    update_news(told, sizeof(told));
+    int count = news_read(told, RK_VERSION, news, NAMES);
+    if (count)
+        show_names(news, count, line, more);
+    else {
+        char mine[40];
+        logo_signs(ring.sheet, 86, 50);
+        words(ring.sheet, 60, 117, 240, 1, F25X, LOGO_INK, "Rimakata");
+        snprintf(mine, sizeof(mine), text(T_VERSION), RK_VERSION);
+        words(ring.sheet, 60, 148, 240, 1, F18, QUIET, mine);
+        if (s.state == UPDATE_IDLE) {
+            words(ring.sheet, 50, 182, 260, 1, F16, QUIET, "github.com/devarify/rimakata");
+            words(ring.sheet, 50, 203, 260, 1, F16, QUIET, text(T_LICENCE));
+        } else
+            say(line, more);
     }
     if (pages[s.state].first)
-        offer(pages[s.state].first, pages[s.state].second);
+        offer(pages[s.state].first, count ? T_NEWS : pages[s.state].second);
     if (s.state == UPDATE_LOADING) {
         percent = words(ring.sheet, 100, 237, 160, 1, F30X, LOGO_INK, "");
         show_percent(s.percent);

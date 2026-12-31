@@ -5,6 +5,7 @@
 #include <dirent.h>
 #include <stdarg.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "check.h"
@@ -69,7 +70,34 @@ static update_state look(void) { update_look(); return wait_for(15000); }
 static update_state load(void) { update_load(); return wait_for(30000); }
 static int ups(void) { size_t n = 0; free(read_file(at("ups"), 1000, &n)); return (int)n; } /* how often the Wi-Fi connected */
 static bool radio_off(void) { for (int i = 0; i < 300 && flag("radio"); ++i) usleep(10000); return !flag("radio"); }
-static int told; static void changed(void) { ++told; }
+static atomic_int told; static void changed(void) { ++told; }
+static bool rung(void) { for (int i = 0; i < 300 && !told; ++i) usleep(10000); return told > 0; } /* what is new is written first, then this */
+static bool heard(char *version) { for (int i = 0; i < 300; ++i) { if (update_heard(version)) return true; usleep(10000); } return false; }
+
+/* The part "kabar": told of a newer one without having looked. */
+#define ANEW() do { lyrics_stop(); lyrics_start(NULL, lyr, NULL); update_start(folder, one, two, changed); } while (0)
+static void quietly(const char *folder, const http_server *lyr, const http_server *one, const http_server *two)
+{
+    /* Quietly, for who wanted to be told: update_get says nothing about it. First only along with something else that needs the Wi-Fi. */
+    char v[16] = "x"; uint64_t t0; lyrics_start(NULL, lyr, NULL); update_start(folder, one, two, changed); card(); release("99.3.0", NULL); unlink(at("rilis.txt")); unlink(at("ups")); CHECK(!update_heard(v)); update_peek(PEEK_ALONG, 0); usleep(400000); CHECK(!flag("radio") && !flag("rilis.txt") && !update_heard(v));
+    lyrics_song c = {.duration_ms = 210000, .title = "Lanjut", .artist = "Band", .album = "Album"}; snprintf(c.path, sizeof(c.path), "%s/musik/Lanjut.flac", root); told = 0; lyrics_request(&c, 1, true, false); CHECK(heard(v) && !strcmp(v, "99.3.0") && rung() && !update_heard(v), "%s", v);
+    CHECK(lyrics_get(NULL) == LYR_READY && radio_off() && ups() == 1 && rows("rilis.txt") == 1 && update_get().state == UPDATE_IDLE && !update_busy() && untouched(), "%d kali tersambung", ups());
+    /* Once is enough: the next song's search brings nothing along. */
+    strcpy(c.title, "Punya"); snprintf(c.path, sizeof(c.path), "%s/musik/Punya.flac", root); lyrics_request(&c, 1, true, false); for (int i = 0; i < 1000 && lyrics_get(NULL) != LYR_READY; ++i) usleep(5000); CHECK(radio_off() && rows("rilis.txt") == 1 && !update_heard(v));
+    /* Not twice in a day, unless the clock says something impossible. It is known when somebody looked, too. */
+    update_forget(); ANEW(); long long today = (long long)time(NULL); update_peek(PEEK_NOW, today - 80000); CHECK(!heard(v) && rows("rilis.txt") == 1 && radio_off()); ANEW(); update_peek(PEEK_NOW, today - 86500); CHECK(heard(v) && !strcmp(v, "99.3.0") && rows("rilis.txt") == 2 && radio_off());
+    update_peek(PEEK_NOW, today - 86500); CHECK(!heard(v) && rows("rilis.txt") == 2); ANEW(); update_peek(PEEK_NOW, today + 90000); CHECK(heard(v) && rows("rilis.txt") == 3); ANEW(); CHECK(look() == UPDATE_THERE && update_heard(v) && !strcmp(v, "99.3.0")); update_peek(PEEK_NOW, 0); CHECK(!heard(v) && rows("rilis.txt") == 4);
+    /* What was found and waits for an answer isn't changed under it. */
+    ANEW(); update_peek(PEEK_ALONG, 0); CHECK(look() == UPDATE_THERE && update_heard(v)); CHECK(load() == UPDATE_DONE && installed("rimakata") && rows("rilis.txt") > 4 && radio_off()); update_forget();
+    /* There is none, it isn't genuine, nobody answers, no network: only the first is an answer. */
+    card(); release(RK_VERSION, NULL); ANEW(); strcpy(v, "x"); update_peek(PEEK_NOW, 0); CHECK(heard(v) && !*v, "%s", v); release("99.4.0", NULL); sh("sed -i 's/99.4.0/99.9.0/' '%s/dist/terbaru'", root); ANEW(); update_peek(PEEK_NOW, 0); CHECK(!heard(v)); release("99.4.0", NULL); put("ulah.txt", "mati:rilis mati:rilis2"); ANEW(); update_peek(PEEK_NOW, 0); CHECK(!heard(v)); unlink(at("ulah.txt")); put("salah", "1"); ANEW(); update_peek(PEEK_NOW, 0); CHECK(!heard(v) && radio_off()); unlink(at("salah")); CHECK(update_get().state == UPDATE_IDLE);
+    /* A song that wants its words doesn't wait for it, and it asks again after that one. Whoever looks himself comes first as well. */
+    ANEW(); put("ulah.txt", "macet:terbaru"); unlink(at("rilis.txt")); update_peek(PEEK_NOW, 0); for (int i = 0; i < 1000 && !flag("rilis.txt"); ++i) usleep(5000); strcpy(c.title, "Baru"); sh("rm -f '%s'/data/lirik/*", root); snprintf(c.path, sizeof(c.path), "%s/musik/Baru.flac", root); t0 = now_ms(); lyrics_request(&c, 1, true, false); for (int i = 0; i < 1000 && lyrics_get(NULL) != LYR_READY; ++i) usleep(5000); CHECK(lyrics_get(NULL) == LYR_READY && now_ms() - t0 < 2500, "%d ms", (int)(now_ms() - t0)); unlink(at("ulah.txt")); update_peek(PEEK_NOW, 0); CHECK(heard(v) && !strcmp(v, "99.4.0"), "%s", v);
+    ANEW(); put("ulah.txt", "macet:terbaru"); unlink(at("rilis.txt")); update_peek(PEEK_NOW, 0); for (int i = 0; i < 1000 && !flag("rilis.txt"); ++i) usleep(5000); unlink(at("ulah.txt")); t0 = now_ms(); CHECK(look() == UPDATE_THERE && now_ms() - t0 < 2500, "%d ms", (int)(now_ms() - t0)); update_forget();
+    /* Nobody wants it any more: what waits and what is under way ends. Closing the app doesn't wait for it either. */
+    ANEW(); unlink(at("rilis.txt")); update_peek(PEEK_ALONG, 0); update_peek(PEEK_NOT, 0); lyrics_request(&c, 1, true, true); usleep(700000); CHECK(radio_off() && !flag("rilis.txt")); put("ulah.txt", "macet:terbaru"); update_peek(PEEK_NOW, 0); for (int i = 0; i < 1000 && !flag("rilis.txt"); ++i) usleep(5000); t0 = now_ms(); update_peek(PEEK_NOT, 0); CHECK(radio_off() && now_ms() - t0 < 2000 && !update_heard(v), "%d ms", (int)(now_ms() - t0));
+    ANEW(); unlink(at("rilis.txt")); update_peek(PEEK_NOW, 0); for (int i = 0; i < 1000 && !flag("rilis.txt"); ++i) usleep(5000); t0 = now_ms(); lyrics_stop(); CHECK(now_ms() - t0 < 2000 && !flag("radio")); unlink(at("ulah.txt"));
+}
 
 int main(int argc, char **argv)
 {
@@ -78,11 +106,11 @@ int main(int argc, char **argv)
     test_update_key = key;
     http_server lyr = {"localhost", argv[2], "/api", ca}, one = {"localhost", argv[2], "/rilis", ca, "*/*"}, two = {"localhost", argv[2], "/rilis2", ca, "application/vnd.github.raw+json"}, dead = {"localhost", "1", "", ca};
     store_init(at("data")); mkdir(at("app"), 0755); static char trace_data[600], trace_app[600]; snprintf(trace_data, 600, "%s", at("data")); snprintf(trace_app, 600, "%s", at("app")); guard_start(trace_data, trace_app);
-    wifi_init("src/wifi.sh", at("disc.conf"));
-    static char folder[600]; snprintf(folder, 600, "%s", at("kartu"));
+    static char folder[600], simple[600]; snprintf(folder, 600, "%s", at("kartu")); snprintf(simple, 600, "%s", at("wifi.sh")); bool quiet = argc > 4; wifi_init(quiet ? simple : "src/wifi.sh", at("disc.conf"));
+    if (quiet) { CHECK(wifi_save("52756d6168", "rahasia123")); quietly(folder, &lyr, &one, &two); } else {
     static const struct { const char *a, *b; bool newer; } order[] = {{"1.6.1", "1.6.0", true}, {"1.6.0", "1.6.0", false}, {"1.5.9", "1.6.0", false}, {"1.10.0", "1.9.9", true}, {"2.0.0", "1.99.99", true}, {"1.9.9", "1.10.0", false},
         {"", "1.6.0", false}, {"1.7", "1.6.0", false}, {"1.7.0x", "1.6.0", false}, {"-1.7.0", "1.6.0", false}, {"1.7.0.1", "1.6.0", false}, {"99999999999.0.0", "1.6.0", false}, {" 1.7.0", "1.6.0", false}};
-    for (size_t i = 0; i < ARRAY_LEN(order); ++i) CHECK(update_newer(order[i].a, order[i].b) == order[i].newer, "%s sesudah %s", order[i].a, order[i].b);
+    for (size_t i = 0; i < ARRAY_LEN(order); ++i) CHECK(newer_version(order[i].a, order[i].b) == order[i].newer, "%s sesudah %s", order[i].a, order[i].b);
 
     card(); release("99.1.0", NULL); lyrics_start(NULL, &lyr, NULL); update_start(folder, &one, &two, changed);
     CHECK(update_get().state == UPDATE_IDLE && !flag("rilis.txt") && !flag("radio")); /* nothing goes online by itself */
@@ -91,11 +119,14 @@ int main(int argc, char **argv)
     CHECK(wifi_save("52756d6168", "rahasia123")); put("salah", "1"); CHECK(look() == UPDATE_NO_WIFI && radio_off()); unlink(at("salah")); CHECK(!flag("rilis.txt"));
 
     /* There is a newer one. Looking changes nothing on the card. The radio stays on for a while, for who wants it now. */
-    told = 0; unlink(at("ups")); CHECK(look() == UPDATE_THERE); update_status s = update_get(); CHECK(!strcmp(s.version, "99.1.0") && s.size > BIG && s.size < BIG + 200 && told > 0, "%s %d", s.version, s.size);
+    told = 0; unlink(at("ups")); CHECK(look() == UPDATE_THERE); update_status s = update_get(); CHECK(!strcmp(s.version, "99.1.0") && s.size > BIG && s.size < BIG + 200 && rung(), "%s %d", s.version, s.size);
     CHECK(untouched() && rows("rilis.txt") == 1 && says("rilis.txt", "rilis terbaru") && flag("radio"));
+    { static char n[4097]; sh("grep '^#+' '%s/dist/terbaru' | cut -c3- > '%s/kabar.txt'", root, root); char *want = read_file(at("kabar.txt"), 9999, NULL); update_news(n, sizeof(n)); CHECK(want && strlen(want) > 500 && !strcmp(n, want), "%zu byte", strlen(n)); /* what is new comes with it, word for word */
+      update_news(n, 20); CHECK(strlen(n) == 19 && want && !strncmp(n, want, 19)); free(want); }
     char agent[80]; snprintf(agent, 80, "Rimakata/%s\n", RK_VERSION); CHECK(says("rilis-agen.txt", agent) && rows("rilis-agen.txt") == 1);
     test_think_ms = 600; CHECK(look() == UPDATE_THERE && flag("radio") && radio_off() && update_get().state == UPDATE_THERE); test_think_ms = 30000; /* but not for ever */
     CHECK(look() == UPDATE_THERE && flag("radio")); uint64_t t0 = now_ms(); update_forget(); CHECK(radio_off() && now_ms() - t0 < 2000 && update_get().state == UPDATE_IDLE); /* nor for who went away */
+    { char n[50] = "x"; update_news(n, sizeof(n)); CHECK(!*n, "%s", n); }
     /* Loading: only what differs is asked for, over the same connection, and the percents only go up. */
     unlink(at("rilis.txt")); unlink(at("ups")); CHECK(look() == UPDATE_THERE);
     CHECK(load() == UPDATE_DONE && !backwards && steps > 5 && highest >= 90 && highest <= 100, "%d langkah, sampai %d%%", steps, highest);
@@ -111,8 +142,9 @@ int main(int argc, char **argv)
 
     /* A row that only a later version knows is no reason to refuse the rest. */
     card(); release("99.1.0", NULL); sh("cd '%s' && { sed '/^tanda/d' dist/terbaru; echo '# sesuatu yang baru'; } > t && printf 'tanda %%s\n' \"$(openssl dgst -sha256 -sign kunci.pem t | base64 -w0)\" > u && cat t u > dist/terbaru", root); CHECK(look() == UPDATE_THERE && load() == UPDATE_DONE && installed("rimakata"));
+    { char n[50] = "x"; card(); release("99.1.0", "true"); sh("cd '%s' && sed '/^tanda/d;/^#/d' dist/terbaru > t && printf 'tanda %%s\n' \"$(openssl dgst -sha256 -sign kunci.pem t | base64 -w0)\" > u && cat t u > dist/terbaru", root); CHECK(look() == UPDATE_THERE); update_news(n, sizeof(n)); CHECK(!*n, "%s", n); } /* a release that says nothing about it */
     /* The same version, or an older one, is no update. */
-    card(); release(RK_VERSION, NULL); CHECK(look() == UPDATE_NEWEST); release("0.9.0", NULL); CHECK(look() == UPDATE_NEWEST); update_load(); usleep(100000); CHECK(update_get().state == UPDATE_NEWEST && untouched());
+    card(); release(RK_VERSION, NULL); CHECK(look() == UPDATE_NEWEST); { char n[50] = "x"; update_news(n, sizeof(n)); CHECK(!*n, "%s", n); } release("0.9.0", NULL); CHECK(look() == UPDATE_NEWEST); update_load(); usleep(100000); CHECK(update_get().state == UPDATE_NEWEST && untouched());
 
     /* A list that isn't ours, or not any more. */
     static const struct { const char *what, *how; } bad[] = {
@@ -189,8 +221,10 @@ int main(int argc, char **argv)
     test_clock_lost = true; clock_start(at("data/jam")); put("jam.txt", "Thu, 01 Jan 2032 10:00:00 GMT"); put("ulah.txt", "pelan:rimakata"); atomic_bool stop = false; char *big; size_t size; CHECK(http_init()); t0 = now_ms();
     CHECK(http_fetch(&one, "/apps/rimakata/rimakata", BIG + 100, &big, &size, NULL, &stop) == 200); long long took = (long long)(now_ms() - t0) / 1000, now = clock_now() - 1956564000; CHECK(took >= 3 && now >= took - 1 && now <= took + 1, "%lld sesudah %lld", now, took); free(big); http_free(); test_clock_lost = false; unlink(at("jam.txt"));
 
+    }
+
     guard_stop(); char *trace = read_file(at("app/jejak.txt"), 1 << 18, NULL); CHECK(trace != NULL); if (!trace) return 1;
-    static const char *const tells[] = {"update: 99.1.0 is there, ", "update: 99.1.0 is on the card", "update: this is the newest", "update: refused", "update: no answer", "update: the card can't be written"}, *const never[] = {"Rumah", "rahasia", "localhost"};
-    for (size_t i = 0; i < ARRAY_LEN(tells); ++i) CHECK(strstr(trace, tells[i]), "tidak ada: %s", tells[i]); for (size_t i = 0; i < ARRAY_LEN(never); ++i) CHECK(!strstr(trace, never[i]), "ada: %s", never[i]);
-    free(trace); free(ca); return CHECK_DONE("pembaruan");
+    static const char *const tells[] = {"update: 99.1.0 is there, ", "update: 99.1.0 is on the card", "update: this is the newest", "update: refused", "update: no answer", "update: the card can't be written"}, *const soft[] = {"update: a newer version was heard of", "update: this is the newest"}, *const never[] = {"Rumah", "rahasia", "localhost"};
+    for (size_t i = 0; i < (quiet ? ARRAY_LEN(soft) : ARRAY_LEN(tells)); ++i) CHECK(strstr(trace, quiet ? soft[i] : tells[i]), "tidak ada: %s", quiet ? soft[i] : tells[i]); for (size_t i = 0; i < ARRAY_LEN(never); ++i) CHECK(!strstr(trace, never[i]), "ada: %s", never[i]);
+    free(trace); free(ca); return CHECK_DONE(quiet ? "kabar pembaruan" : "pembaruan");
 }

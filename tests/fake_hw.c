@@ -109,6 +109,7 @@ static const char *name_on_card(const char *to, char *out, size_t size)
 }
 int rename(const char *from, const char *to)
 {
+    if (strstr(from, "/app/")) usleep((useconds_t)hw.card_ms * 1000); /* this waits for the card like all that is written */
     char real[1200]; to = name_on_card(to, real, sizeof(real));
     size_t n = strlen(from); struct stat was = {0}, is = {0}; if (n < 5 || strcmp(from + n - 5, ".baru")) return (int)syscall(SYS_rename, from, to);
     bool the_one_before_is_on_the_card = !plan.now; stat(to, &was); stat(from, &is); int r = (int)syscall(SYS_rename, from, to); if (r) return r;

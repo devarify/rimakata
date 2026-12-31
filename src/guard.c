@@ -17,7 +17,7 @@
 
 #define MOST_BYTES (128 << 10)
 
-static char mark[700], path[700], still_on[700];
+static char mark[700], path[700], last[700], broken[700], still_on[700];
 static atomic_int fd = -1;
 static atomic_bool opened = true; /* or tried to: before a visit there is nothing to open */
 static long written;
@@ -50,11 +50,35 @@ static size_t compose(char *row, size_t size, const char *format, va_list list)
     return (size_t)n;
 }
 
+/* The steps of the visit before stay, under a name that says how it ended: whoever looks for them has often opened the app
+ * again meanwhile. After "closed" comes one row at most, for what only went wrong then. */
+static void keep_last(void)
+{
+    char end[400];
+    const char *closed = NULL;
+    int old = open(path, O_RDONLY | O_CLOEXEC), rows = 0;
+    if (old < 0)
+        return;
+    off_t size = lseek(old, 0, SEEK_END), most = sizeof(end) - 1;
+    ssize_t n = pread(old, end, (size_t)most, size > most ? size - most : 0);
+    close(old);
+    if (n <= 0) /* that must not take the place of one that says something */
+        return;
+    end[n] = '\0';
+    for (const char *p = end; (p = strstr(p, "closed\n")); ++p)
+        closed = p + 7;
+    for (const char *p = closed; p && *p; ++p)
+        rows += *p == '\n';
+    rename(path, closed && rows < 2 ? last : broken);
+}
+
 /* What waited goes first, so the order stays right. Needs file_lock, and leaves `lock` free while the card works. */
 static void to_card(const char *row, size_t n)
 {
     char late[sizeof(waits)];
     if (!opened) { /* the first time after the card was put in, this alone can take a second */
+        if (!goes_on)
+            keep_last();
         fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | (goes_on ? 0 : O_TRUNC), 0644);
         opened = true;
     }
@@ -162,15 +186,15 @@ void guard_goes_on(void)
 
 bool guard_start(const char *data, const char *app)
 {
-    char old[700];
     began = now_ms();
     snprintf(mark, sizeof(mark), "%s/belum-selesai", data);
     snprintf(path, sizeof(path), "%s/jejak.txt", app);
-    snprintf(old, sizeof(old), "%s/jejak-restart.txt", app);
+    snprintf(last, sizeof(last), "%s/jejak-lalu.txt", app);
+    snprintf(broken, sizeof(broken), "%s/jejak-restart.txt", app);
     snprintf(still_on, sizeof(still_on), "%s/jejak-menyala.txt", app);
     bool broke = file_exists(mark);
     if (broke)
-        rename(path, old);
+        rename(path, broken);
     marked = write_file(mark, "1\n", 2);
     careful = broke;
     written = 0;
@@ -200,6 +224,7 @@ void guard_stop(void)
         running = false;
         pthread_mutex_unlock(&lock);
     }
+    written = 0;          /* also at the end of one that has told too much */
     guard_step("closed"); /* without the thread this waits, and what is left goes first */
     unlink(mark);
     careful = marked = goes_on = false;

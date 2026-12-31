@@ -45,5 +45,7 @@ bool has_ext(const char *path, const char *ext);
 long process_age_ms(int pid);
 /* Runs "sh script command argument" and collects what it prints. Returns its exit code, -1 on time-out or stop. */
 int run_script(const char *script, const char *command, const char *argument, char *out, size_t size, int limit_ms, atomic_bool *stop);
+/* 1.10.0 comes after 1.9.9. False for what is no version. */
+bool newer_version(const char *version, const char *than);
 
 #endif

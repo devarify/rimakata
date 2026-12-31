@@ -9,12 +9,13 @@ Mulai dari jejaknya, bukan dari dugaan. Perangkat tiruan lebih ramah daripada ya
 
 ## 1. Ambil jejaknya dulu
 
-Pembukaan Rimakata berikutnya menulis `jejak.txt` dari awal. Kalau kartunya masih di Disc, katakan sekarang juga: **jangan buka Rimakata dulu**, matikan Disc, lalu pasang kartunya ke komputer. Setelah itu **salin** (jangan pindahkan) dari `apps/rimakata/` ke folder di luar repositori:
+Pembukaan Rimakata berikutnya menulis `jejak.txt` dari awal, dan hanya satu kunjungan sebelumnya yang disimpan. Kalau kartunya masih di Disc, katakan sekarang juga: **jangan buka Rimakata dulu**, matikan Disc, lalu pasang kartunya ke komputer. Setelah itu **salin** (jangan pindahkan) dari `apps/rimakata/` ke folder di luar repositori:
 
 | File | Isinya |
 |---|---|
 | `jejak.txt` | langkah kunjungan terakhir. Tanpa baris `closed` di akhirnya, kunjungan itu terputus |
-| `jejak-restart.txt` | kunjungan yang terputus **dalam menit pertamanya**. Yang terputus sesudah itu hanya ada di `jejak.txt`, sampai Rimakata dibuka lagi. File ini juga bisa peninggalan lama: cocokkan versi dan langkahnya |
+| `jejak-lalu.txt` | kunjungan sebelumnya, bila ditutup dengan normal (sejak 1.12.0) |
+| `jejak-restart.txt` | kunjungan terakhir yang terputus, kapan pun. Sampai 1.11.0 hanya yang terputus dalam menit pertamanya. File ini bisa peninggalan lama: cocokkan versi dan langkahnya |
 | `jejak-menyala.txt` | Disc diminta mati, tetapi tetap menyala |
 | `laporan.txt` | keadaan Disc saat lagu atau suara gagal |
 
