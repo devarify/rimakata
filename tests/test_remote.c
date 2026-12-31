@@ -6,6 +6,7 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -27,15 +28,16 @@ static remote_press next(int ms) { remote_press p; uint64_t end = now_ms() + ms;
 static void begin(void) { fake_bus_start(place); remote_start(pressed); calls = 0; }
 static void end(void) { uint64_t t = now_ms(); remote_stop(); CHECK(now_ms() - t < 200, "%d ms", (int)(now_ms() - t)); fake_bus_stop(); }
 
-static void *nothing(void *unused) { return unused; }
+static void *nothing(void *id) { *(long *)id = syscall(SYS_gettid); return NULL; }
 /* Without Bluetooth there is nothing at all: no thread, no visit. */
 static void test_nobody(void)
 {
-    pthread_t first; pthread_create(&first, NULL, nothing, NULL); pthread_join(first, NULL); /* ThreadSanitizer adds one of its own at the first, and keeps it */
+    /* ThreadSanitizer adds one of its own at the first, and keeps it. Who waits for a thread is told a moment before the system takes it off its list. */
+    pthread_t first; long id = 0; char entry[60]; pthread_create(&first, NULL, nothing, &id); pthread_join(first, NULL); snprintf(entry, sizeof(entry), "/proc/self/task/%ld", id); CHECK(WAIT(access(entry, F_OK), 1000));
     int threads = entries("/proc/self/task"), files = entries("/proc/self/fd"); remote_start(pressed); remote_tell(false, "", false); remote_tell(false, "", true); usleep(50000);
     CHECK(entries("/proc/self/task") == threads && entries("/proc/self/fd") == files); CHECK(remote_take() == REMOTE_NOTHING); remote_stop();
     begin(); remote_tell(false, "", true); usleep(50000); CHECK(!bus.visits); remote_tell(true, "", true); CHECK(WAIT(bus.players == 1, 1000)); remote_tell(false, "", true); CHECK(WAIT(!bus.players, 500)); CHECK(bus.visits == 1); end();
-    CHECK(entries("/proc/self/task") == threads && entries("/proc/self/fd") == files, "%d %d", entries("/proc/self/task") - threads, entries("/proc/self/fd") - files);
+    CHECK(WAIT(entries("/proc/self/task") == threads && entries("/proc/self/fd") == files, 1000), "%d %d", entries("/proc/self/task") - threads, entries("/proc/self/fd") - files);
 }
 
 /* The headphones get to know whether something plays, once for each change. */

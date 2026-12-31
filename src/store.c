@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 #include "eq.h"
@@ -33,6 +34,14 @@ const char *store_path(const char *name, char *out, unsigned long size)
 {
     snprintf(out, size, "%s/%s", folder, name);
     return out;
+}
+
+#define ROOM (16 << 20)
+
+bool store_roomy(void)
+{
+    struct statvfs disk;
+    return statvfs(folder, &disk) || (uint64_t)disk.f_bavail * disk.f_frsize >= ROOM;
 }
 
 static int limit(long value, long low, long high, long otherwise)
@@ -265,6 +274,8 @@ saved_state store_load(void)
             s.lyrics_size = limit(n, 0, LYRICS_SIZES - 1, 0);
         else if (!strcmp(row, "terjemahan"))
             s.translated = n != 0;
+        else if (!strcmp(row, "terjemahan-online"))
+            s.translate = n == 1; /* nothing else is a permission */
         else if (!strcmp(row, "huruf-menu"))
             s.menu_large = n == 1;
         else if (!strcmp(row, "urut-album"))
@@ -313,9 +324,9 @@ void store_save(const saved_state *s)
     if (unread)
         return;
     char data[sizeof(last_saved)], path[600];
-    int n = snprintf(data, sizeof(data), "lagu=%s\nposisi=%d\nputar=%d\nlirik=%d\nvolume-dac=%d\nvolume-bt=%d\nvolume-usb=%d\nwarna=%d\ntelinga=%d\neq=%d\ncrossfeed=%d\nbluetooth=%s\nbahasa=%s\nacak=%d\nlanjut=%d\nkunci=%d\nkunci-tampil=%d\nkunci-jeda=%d\nlayar-mati=%d\nlayar-lirik=%d\nlatar-lirik=%d\nhuruf-lirik=%d\nhuruf-menu=%d\nurut-album=%d\nurut-lagu=%d\nmalam=%d %d %d %d\nbaterai-mah=%d\npemakaian=%d %d %d %d %d %d\nlirik-online=%d\nlirik-cadangan=%d\nwifi-disc=%d\nkabar=%d\nkabar-cek=%lld\nkabar-versi=%s\nkabar-buka=%d\nulang=%d\nsumber=%d\nsejak=%d\nurutan=%u %d %d\nke=%d\nnama=%s\nterjemahan=%d\n", s->path,
+    int n = snprintf(data, sizeof(data), "lagu=%s\nposisi=%d\nputar=%d\nlirik=%d\nvolume-dac=%d\nvolume-bt=%d\nvolume-usb=%d\nwarna=%d\ntelinga=%d\neq=%d\ncrossfeed=%d\nbluetooth=%s\nbahasa=%s\nacak=%d\nlanjut=%d\nkunci=%d\nkunci-tampil=%d\nkunci-jeda=%d\nlayar-mati=%d\nlayar-lirik=%d\nlatar-lirik=%d\nhuruf-lirik=%d\nhuruf-menu=%d\nurut-album=%d\nurut-lagu=%d\nmalam=%d %d %d %d\nbaterai-mah=%d\npemakaian=%d %d %d %d %d %d\nlirik-online=%d\nlirik-cadangan=%d\nwifi-disc=%d\nkabar=%d\nkabar-cek=%lld\nkabar-versi=%s\nkabar-buka=%d\nulang=%d\nsumber=%d\nsejak=%d\nurutan=%u %d %d\nke=%d\nnama=%s\nterjemahan=%d\nterjemahan-online=%d\n", s->path,
                      (int)s->position_ms, s->playing, s->on_lyrics, s->volume, s->far_volume, s->usb_volume, s->color, s->ears, s->eq, s->cross, s->bluetooth, s->lang, s->shuffle, s->carry_on, s->lock, s->lock_shows, s->lock_after, s->dark_after, s->lyrics_dark, s->lyrics_back, s->lyrics_size, s->menu_large, s->album_sort, s->song_sort, s->night, s->night_from, s->night_to, s->night_light, s->battery_mah, s->used[0].microamps, s->used[0].minutes, s->used[1].microamps, s->used[1].minutes, s->used[2].microamps, s->used[2].minutes, s->online, s->spare, s->disc_wifi, s->notice, s->notice_known, s->notice_version, s->notice_visits, s->repeat, s->source,
-                     s->source_since, s->order_seed, s->order_first, s->order_count, s->list_at, s->source_name, s->translated);
+                     s->source_since, s->order_seed, s->order_first, s->order_count, s->list_at, s->source_name, s->translated, s->translate);
     if (n > 0 && (size_t)n < sizeof(data) && strcmp(data, last_saved) && write_file(store_path("terakhir", path, sizeof(path)), data, (size_t)n))
         memcpy(last_saved, data, (size_t)n + 1);
 }

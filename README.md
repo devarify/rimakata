@@ -4,7 +4,7 @@
 
 Pemutar musik dengan lirik berjalan untuk Snowsky Disc: album, artis, genre, playlist, lagu yang disukai, antrean, dan lirik yang mengikuti lagu. Setelan Wi-Fi, Bluetooth, dan equalizer diambil dari Disc, jadi tidak perlu diatur dua kali. Dipasang dari kartu TF; firmware tidak diubah.
 
-> **Status 1.12.1:** memutar lagu, lirik lewat Wi-Fi, unduh banyak lirik sekaligus, headphone Bluetooth dan tombolnya, USB Audio ke AkLIAM PD6, pengisian baterai, pencarian, lagu tanpa jeda, kunci layar, pembukaan yang cepat, dan pembaruan langsung dari Disc sudah terbukti di Disc sungguhan. **Yang lain baru lulus pengujian di komputer, belum dipastikan di Disc:** terjemahan lirik dan berpindah headphone di tengah lagu (1.12.1), rangkuman bulanan, pemakaian baterai tiap jam, kabar versi baru, pencarian yang memaafkan salah ketik, dan susunan Pengaturan yang lebih ringkas. Begitu juga sebagian fitur dari versi sebelumnya; daftarnya ada di [Yang perlu dipastikan di Disc](#yang-perlu-dipastikan-di-disc). **Jangan memakai 1.1.0: pada percobaan pertama, Disc memulai ulang.**
+> **Status 1.12.2:** memutar lagu, lirik lewat Wi-Fi, unduh banyak lirik sekaligus, headphone Bluetooth dan tombolnya, USB Audio ke AkLIAM PD6, pengisian baterai, pencarian, lagu tanpa jeda, kunci layar, pembukaan yang cepat, dan pembaruan langsung dari Disc sudah terbukti di Disc sungguhan. **Yang lain baru lulus pengujian di komputer, belum dipastikan di Disc:** terjemahan online (1.12.2), terjemahan dari file lirik dan berpindah headphone di tengah lagu (1.12.1), rangkuman bulanan, pemakaian baterai tiap jam, kabar versi baru, pencarian yang memaafkan salah ketik, dan susunan Pengaturan yang lebih ringkas. Begitu juga sebagian fitur dari versi sebelumnya; daftarnya ada di [Yang perlu dipastikan di Disc](#yang-perlu-dipastikan-di-disc). **Jangan memakai 1.1.0: pada percobaan pertama, Disc memulai ulang.**
 
 Yang baru di tiap versi tertulis di [Releases](https://github.com/devarify/rimakata/releases), dan di Disc di **Pengaturan → Tentang Rimakata → Yang baru**.
 
@@ -141,10 +141,24 @@ Rimakata memakai lirik pertama yang tersedia, dengan urutan ini:
 
 Judul, artis, dan durasi (selisih kurang dari 3 detik) harus cocok. Kalau meragukan, lirik tidak ditampilkan, jadi lagu dengan tag yang rapi paling mudah ditemukan. Lirik yang diunduh disimpan sebagai `.lrc` di samping lagu, sehingga berikutnya tidak perlu Wi-Fi. File yang sudah ada tidak pernah ditimpa.
 
-**Terjemahan lirik.** Banyak file `.lrc` memuat dua bahasa: tiap baris ditulis dua kali dengan waktu yang sama, aslinya dulu, lalu terjemahannya. Terjemahannya tampil kecil di bawah barisnya. Matikan di **••• → Terjemahan lirik** di layar lirik, atau di **Pengaturan → Tampilan**. Rimakata tidak menerjemahkan sendiri, dan LRCLIB hampir selalu hanya punya bahasa aslinya, jadi terjemahan baru ada kalau file liriknya memuatnya.
+### Terjemahan lirik
+Terjemahannya tampil kecil di bawah tiap baris, dan bisa datang dari dua tempat:
+- **File liriknya sendiri.** Banyak file `.lrc` memuat dua bahasa: tiap baris ditulis dua kali dengan waktu yang sama, aslinya dulu, lalu terjemahannya. Ini tidak butuh internet.
+- **Internet, kalau kamu mengizinkannya.** Di layar lirik, ketuk **••• → Terjemahan lirik**, baca apa yang akan terjadi, lalu pilih **Pakai**. Liriknya diterjemahkan [MyMemory](https://mymemory.translated.net) ke bahasa menu Rimakata.
 
-![Terjemahan di bawah baris lirik, baris yang panjang, dan terjemahan yang dimatikan](docs/gambar/terjemahan.png)
+![Izin terjemahan online, hasilnya di bawah tiap baris, dan sisa jatahnya di Pengaturan](docs/gambar/terjemah-online.png)
 
+Terjemahan lewat internet **terbatas**:
+- **Sekitar 7 lagu sehari.** MyMemory memberi 5.000 huruf sehari tanpa akun. Sisanya terlihat di **Pengaturan → Lirik & internet → Terjemahan online**. Kalau habis, liriknya tetap tampil seperti biasa, dan jatah baru datang paling lama 24 jam kemudian.
+- **Jatahnya dihemat.** Lagu yang sudah diterjemahkan disimpan di Disc, jadi berikutnya tampil tanpa Wi-Fi dan tanpa memakai jatah. Lagu yang dikenali sudah berbahasa sama dengan menu tidak dikirim, begitu juga lagu yang cuma kamu lewati.
+- **Hasil mesin.** Lirik penuh kiasan, jadi artinya bisa keliru.
+- **Liriknya dikirim ke MyMemory dan disimpan di sana.** Karena itu pilihan ini mati sejak awal; lihat [privasi](docs/privasi.md#terjemahan-online).
+
+Mau menyembunyikan semua terjemahan? Matikan di menu yang sama, atau di **Pengaturan → Tampilan**.
+
+![Terjemahan dari file lirik, baris yang panjang, dan terjemahan yang dimatikan](docs/gambar/terjemahan.png)
+
+### Lirik tanpa waktu
 **Tanpa waktu, geser sendiri** di atas lirik berarti yang ada baru kata-katanya, tanpa catatan kapan tiap baris dinyanyikan. Lirik seperti itu tidak bergerak sendiri. Ketuk ikon putar ulang di kiri bawah untuk mencari yang sinkron. **Instrumental** berarti lagu itu tercatat memang tidak berlirik.
 
 ![Lirik tanpa waktu, halaman Lirik & internet, dan izin Sumber cadangan](docs/gambar/sumber.png)
@@ -321,6 +335,7 @@ Pada pemakaian pertama, mulai dengan volume rendah dan periksa:
 - [x] tombol di headphone Bluetooth memutar, menjeda, dan memilih lagu berikutnya (1.12.0)
 - [x] jeda pendek lewat Bluetooth tidak lagi diikuti senyap 2 detik (1.4.0)
 - [ ] tombol di headphone juga bekerja saat layar mati, dan untuk lagu sebelumnya (1.12.0)
+- [ ] terjemahan online muncul beberapa detik setelah lirik lagunya dibuka, dan sisa jatahnya terlihat di Pengaturan (1.12.2)
 - [ ] berpindah ke headphone lain di tengah lagu: lagunya menunggu, lalu lanjut di sana (1.12.1)
 - [ ] lirik dua bahasa tampil dengan terjemahan di bawah barisnya (1.12.1)
 - [ ] ketukan ganda di baris Bluetooth hanya mematikan atau menyalakan sekali (1.12.1)

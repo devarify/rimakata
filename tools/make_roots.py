@@ -5,7 +5,8 @@ WANT = ["GTS Root R1", "GTS Root R2", "GTS Root R3", "GTS Root R4", "GlobalSign 
         "DigiCert Global Root G3", "SSL.com TLS ECC Root CA 2022", "SSL.com TLS RSA Root CA 2022",
         "SSL.com Root Certification Authority ECC", "SSL.com Root Certification Authority RSA", "USERTrust ECC Certification Authority",
         "USERTrust RSA Certification Authority", "Sectigo Public Server Authentication Root E46",
-        "Sectigo Public Server Authentication Root R46"]
+        "Sectigo Public Server Authentication Root R46", "Amazon Root CA 1", "Amazon Root CA 2", "Amazon Root CA 3", "Amazon Root CA 4",
+        "Starfield Services Root Certificate Authority - G2"]
 text = open(sys.argv[1], encoding="utf-8").read()
 found = dict(re.findall(r"\n([^\n]+)\n=+\n(?:#[^\n]*\n)*(-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----)", text, re.S))
 have = [n for n in WANT if n in found]

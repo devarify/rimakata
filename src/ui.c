@@ -46,12 +46,13 @@
 #include "store.h"
 #include "tags.h"
 #include "text.h"
+#include "translate.h"
 #include "update.h"
 #include "usage.h"
 #include "util.h"
 
 typedef enum { S_HOME, S_ALBUMS, S_ARTISTS, S_GENRES, S_LISTS, S_RECENT, S_TRACKS, S_PLAYER, S_LYRICS, S_QUEUE, S_MENU, S_INFO, S_SHARE, S_ADD, S_FILES, S_BAD_LRC,
-               S_DELETE, S_ACTIONS, S_ARRANGE, S_FILL, S_SETTINGS, S_BLUETOOTH, S_USB, S_DISC, S_EQ, S_CROSS, S_LANGUAGE, S_COLOR, S_NAP, S_WIFI, S_KEYS, S_CHECK, S_EARS, S_LOUD, S_VOLUME, S_CHARGE, S_PRIVACY, S_SCREEN, S_PICK, S_BACK, S_BATTERY, S_SPARE, S_ABOUT, S_SIZE, S_FETCH, S_GUIDE, S_STORAGE, S_ORDER, S_NIGHT, S_HOURS, S_LIGHT, S_LETTERS, S_SOUND, S_LOOKS, S_DEVICE, S_NEWS, S_MONTHS, S_MONTH } screen_id;
+               S_DELETE, S_ACTIONS, S_ARRANGE, S_FILL, S_SETTINGS, S_BLUETOOTH, S_USB, S_DISC, S_EQ, S_CROSS, S_LANGUAGE, S_COLOR, S_NAP, S_WIFI, S_KEYS, S_CHECK, S_EARS, S_LOUD, S_VOLUME, S_CHARGE, S_PRIVACY, S_SCREEN, S_PICK, S_BACK, S_BATTERY, S_SPARE, S_ABOUT, S_SIZE, S_FETCH, S_GUIDE, S_STORAGE, S_ORDER, S_NIGHT, S_HOURS, S_LIGHT, S_LETTERS, S_SOUND, S_LOOKS, S_DEVICE, S_NEWS, S_MONTHS, S_MONTH, S_TRANSLATE } screen_id;
 typedef enum { FINE, BAD_SONG, NO_CARD, NO_SOUND } trouble_id;
 typedef enum { FROM_ALL, FROM_ALBUM, FROM_ARTIST, FROM_GENRE, FROM_LIST, FROM_LIKES, FROM_SEARCH, FROM_NEW, FROM_OFTEN, FROM_FOLDER } source_kind; /* saved by number: new ones come last */
 
@@ -116,6 +117,7 @@ static bool menu_large;           /* larger letters there */
 static sort_by album_sort, song_sort;
 static enum { NIGHT_OFF, NIGHT_HOURS, NIGHT_ALWAYS } night;
 static int night_from, night_to, night_light; /* hours; percent, 0 when none was chosen yet */
+static bool translate_on; /* what isn't in the listener's language may be sent to be translated */
 static bool online_on, spare_on, disc_wifi; /* allowed to look for lyrics on the internet, there also in the second source, and to use the Disc's networks */
 
 static place trail[12];        /* the way back; the last one is on the screen */
@@ -552,7 +554,7 @@ static struct {
 static void save(void)
 {
     saved_state s = {.position_ms = position(), .playing = playing || bt_first, .on_lyrics = screen == S_LYRICS, .volume = volumes[0], .far_volume = volumes[1], .usb_volume = ear.remembered ? ear.wanted : volumes[2], .color = color_choice, .ears = ears, .eq = cable_eq, .cross = cable_cross,
-                     .shuffle = queue_shuffle(), .carry_on = carries, .lock = lock_on, .lock_shows = lock_shows, .lock_after = lock_after, .dark_after = dark_after, .lyrics_dark = lyrics_dark, .lyrics_back = lyrics_back, .lyrics_size = lyrics_size, .translated = translated, .menu_large = menu_large, .album_sort = (int)album_sort, .song_sort = (int)song_sort, .night = (int)night, .night_from = night_from, .night_to = night_to, .night_light = night_light, .battery_mah = cell_mah(), .used = {usage_of(0), usage_of(1), usage_of(2)}, .online = online_on, .spare = spare_on, .disc_wifi = disc_wifi, .notice = notice.on, .notice_known = notice.known, .notice_visits = notice.visits, .repeat = (int)queue_repeat(), .source = (int)playing_from.kind, .source_since = (int)playing_from.since};
+                     .shuffle = queue_shuffle(), .carry_on = carries, .lock = lock_on, .lock_shows = lock_shows, .lock_after = lock_after, .dark_after = dark_after, .lyrics_dark = lyrics_dark, .lyrics_back = lyrics_back, .lyrics_size = lyrics_size, .translated = translated, .translate = translate_on, .menu_large = menu_large, .album_sort = (int)album_sort, .song_sort = (int)song_sort, .night = (int)night, .night_from = night_from, .night_to = night_to, .night_light = night_light, .battery_mah = cell_mah(), .used = {usage_of(0), usage_of(1), usage_of(2)}, .online = online_on, .spare = spare_on, .disc_wifi = disc_wifi, .notice = notice.on, .notice_known = notice.known, .notice_visits = notice.visits, .repeat = (int)queue_repeat(), .source = (int)playing_from.kind, .source_since = (int)playing_from.since};
     snprintf(s.path, sizeof(s.path), "%s", song.path);
     snprintf(s.source_name, sizeof(s.source_name), "%s", playing_from.name);
     snprintf(s.bluetooth, sizeof(s.bluetooth), "%s", last_bt);
@@ -820,8 +822,21 @@ static struct {
     bool asked;  /* the listener asked for better ones and wants to know how that went */
 } reading;
 
+static struct {
+    bool in_file;   /* the words came with a translation of their own */
+    bool asked;     /* these words were handed over to be translated, */
+    language into;  /* into this language */
+    translate_state state;
+    bool told_full, told_later; /* once is enough, until it works again */
+} translation;
+
 static void take_lines(lrc *l)
 {
+    if (translation.asked)
+        translate_song(NULL, translation.into);
+    translation.asked = translation.in_file = false;
+    for (int i = 0; l && i < l->count && !translation.in_file; ++i)
+        translation.in_file = l->lines[i].also != NULL;
     sheet_close(); /* the page still shows the old words until it is built again */
     lrc_free(lines);
     lines = l;
@@ -2854,20 +2869,37 @@ static const char *cross_name(int strength);
 static const char *back_name(int i);
 static uint32_t back_color(int choice, const cover *c);
 
-static bool two_languages(void)
+/* No lyrics from the internet means no translations from there either. */
+static bool translates(void)
 {
-    for (int i = 0; lines && i < lines->count; ++i)
-        if (lines->lines[i].also)
-            return true;
-    return false;
+    return online_on && translate_on;
 }
 
 static void turn_translated(int unused)
 {
     (void)unused;
     translated = !translated;
+    if (translated)
+        translate_retry();
     save();
     dirty = true;
+}
+
+static void menu_translated(int unused)
+{
+    if (!translation.in_file && !translate_on) /* first who gets to know what, and how much there is of it */
+        go(S_TRANSLATE);
+    else
+        turn_translated(unused);
+}
+
+static const char *translation_text(void)
+{
+    if (!translated || !translates())
+        return text(T_TRANSLATE_OFF);
+    static const int says[] = {[TRANSLATE_IDLE] = T_TRANSLATE_BUSY, [TRANSLATE_BUSY] = T_TRANSLATE_BUSY, [TRANSLATE_OWN] = T_TRANSLATE_OWN, [TRANSLATE_DONE] = T_TRANSLATE_BY, [TRANSLATE_NONE] = T_TRANSLATE_NONE,
+                               [TRANSLATE_USED_UP] = T_TRANSLATE_USED_UP, [TRANSLATE_OFFLINE] = T_TRANSLATE_OFFLINE, [TRANSLATE_SERVER] = T_TRANSLATE_SERVER};
+    return text(says[translate_get()]);
 }
 
 static void show_menu(void)
@@ -2902,8 +2934,12 @@ static void show_menu(void)
         if (trail[depth - 1].id == S_LYRICS) {
             option(IC_WALLPAPER, text(T_BACKGROUND), back_name(lyrics_back), false, open_page, S_BACK);
             option(IC_FORMAT_SIZE, text(T_LYRICS_SIZE), text(T_SIZES + lyrics_size), false, open_page, S_SIZE);
-            if (two_languages())
-                option(IC_LYRICS, text(T_TRANSLATED), text(translated ? T_ON : T_OFF), translated, turn_translated, 0);
+            if (timed() && (translation.in_file || online_on)) {
+                bool shown = translated && (translation.in_file || translate_on);
+                option(IC_LYRICS, text(T_TRANSLATED), text(shown ? T_ON : T_OFF), shown, menu_translated, 0);
+                if (!translation.in_file)
+                    option_sub(translation_text());
+            }
         }
     }
     option(IC_FOLDER, text(T_GO_FOLDER), "", false, menu_open, FROM_FOLDER);
@@ -4014,8 +4050,10 @@ static const char *also_text(int i)
 {
     static char both[900];
     const lrc_line *l = &lines->lines[i];
-    if (!translated || lines->plain || !l->more)
-        return translated && !lines->plain ? l->also : NULL;
+    if (!translated || lines->plain || (lines->given && !translates()))
+        return NULL;
+    if (!l->more)
+        return l->also;
     snprintf(both, sizeof(both), "%s\n%s", l->also, l->more);
     return both;
 }
@@ -4438,6 +4476,7 @@ static wifi_net joining;
 /* Back to what the Wi-Fi was wanted for. */
 static void joined(void)
 {
+    translate_retry();
     while (depth && (screen == S_KEYS || screen == S_WIFI))
         go_back(0);
     bool wanted = screen == S_LYRICS || screen == S_SHARE; /* those show what becomes of it; from elsewhere nothing is sent */
@@ -5363,12 +5402,12 @@ static void turn_carry(int unused)
     dirty = true;
 }
 
-enum { PRIVATE_ONLINE, PRIVATE_SPARE, PRIVATE_WIFI, PRIVATE_NOTICE };
+enum { PRIVATE_ONLINE, PRIVATE_SPARE, PRIVATE_WIFI, PRIVATE_NOTICE, PRIVATE_TRANSLATE };
 
 static void turn_private(int which)
 {
-    if (which == PRIVATE_SPARE && !spare_on) { /* first who gets to know what */
-        go(S_SPARE);
+    if ((which == PRIVATE_SPARE && !spare_on) || (which == PRIVATE_TRANSLATE && !translate_on)) { /* first who gets to know what */
+        go(which == PRIVATE_SPARE ? S_SPARE : S_TRANSLATE);
         return;
     }
     if (which == PRIVATE_NOTICE) {
@@ -5384,10 +5423,14 @@ static void turn_private(int which)
         wifi_use_disc(disc_wifi);
         if (!disc_wifi)
             lyrics_reconnect();
+        translate_retry();
     } else if (which == PRIVATE_ONLINE)
         online_on = !online_on;
+    else if (which == PRIVATE_TRANSLATE)
+        translate_on = false;
     else
         spare_on = false;
+    translate_ask(false);
     lyrics_use_spare(online_on && spare_on);
     if (!online_on)
         lyrics_fetch_stop();
@@ -5411,6 +5454,17 @@ static void allow_spare(int unused)
     save();
 }
 
+static void allow_translate(int unused)
+{
+    (void)unused;
+    go_back(0);
+    if (screen == S_MENU) /* on to the words themselves, that is where it will be seen */
+        go_back(0);
+    translate_on = translated = true;
+    translate_retry();
+    save();
+}
+
 static void show_privacy(void)
 {
     option(IC_WIFI, "Wi-Fi", "", false, pick_wifi, 0);
@@ -5421,6 +5475,10 @@ static void show_privacy(void)
     if (online_on) {
         option(IC_TRAVEL_EXPLORE, text(T_SPARE), text(spare_on ? T_ALLOWED : T_REFUSED), spare_on, turn_private, PRIVATE_SPARE);
         option_sub(text(spare_on ? T_SPARE_ON : T_SPARE_OFF));
+        option(IC_LANGUAGE, text(T_TRANSLATE), text(translate_on ? T_ALLOWED : T_REFUSED), translate_on, turn_private, PRIVATE_TRANSLATE);
+        char left[80];
+        snprintf(left, sizeof(left), text(T_TRANSLATE_LEFT), translate_left());
+        option_sub(translate_on ? left : text(T_TRANSLATE_OFF));
     }
     if (online_on && lib && lib->track_count) {
         option(IC_FILE_DOWNLOAD, text(T_FETCH_ALL), "", false, fetch_all, 0);
@@ -5647,7 +5705,7 @@ static void show_looks(void)
     option(IC_FORMAT_SIZE, text(T_LYRICS_SIZE), "", false, open_page, S_SIZE);
     option_sub(text(T_SIZES + lyrics_size));
     option(IC_LYRICS, text(T_TRANSLATED), text(translated ? T_ON : T_OFF), translated, turn_translated, 0);
-    option_sub(text(T_TRANSLATED_SUB));
+    option_sub(text(translates() ? T_TRANSLATED_BOTH : T_TRANSLATED_SUB));
     option(IC_WALLPAPER, text(T_LYRICS_BACK), "", false, open_page, S_BACK);
     option_sub(back_name(lyrics_back));
     option(IC_LANGUAGE, text(T_LANGUAGE), "", false, open_page, S_LANGUAGE);
@@ -6523,6 +6581,7 @@ static void build(void)
     case S_ABOUT: about_show(page, pick_wifi, open_news); break;
     case S_NEWS: show_news(); break;
     case S_SPARE: message(M_SPARE, NULL, allow_spare, 0, go_back, 0, 40, 280); break;
+    case S_TRANSLATE: message(M_TRANSLATE, NULL, allow_translate, 0, go_back, 0, 40, 280); break;
     case S_SCREEN: show_screen(); break;
     case S_PICK: show_pick(); break;
     case S_BACK: show_back(); break;
@@ -6751,6 +6810,35 @@ static void watch_lyrics(void)
     seen = now;
 }
 
+/* Translations are asked for while somebody reads the words, and only then: there are only so many in a day. */
+static void watch_translation(void)
+{
+    bool wanted = translates() && translated && timed() && !translation.in_file;
+    if (wanted != translation.asked || (wanted && translation.into != text_lang())) {
+        translation.asked = wanted;
+        translation.into = text_lang();
+        translate_song(wanted ? lines : NULL, translation.into);
+    }
+    bool read = (screen == S_LYRICS || (screen == S_MENU && depth && trail[depth - 1].id == S_LYRICS)) && !locked && !power_screen_off();
+    lyrics_expect(translates() && translated ? translate_connected : NULL);
+    translate_ask(wanted && read && !trouble);
+    if (wanted && !hand.down && !sheet.touched && translate_give(lines)) { /* who reads somewhere else isn't pulled away from there */
+        sheet_close();
+        dirty |= screen == S_LYRICS;
+    }
+    translate_state now = wanted ? translate_get() : TRANSLATE_IDLE;
+    dirty |= screen == S_MENU && now != translation.state;
+    if (now == TRANSLATE_DONE && translation.state == TRANSLATE_BUSY)
+        translation.told_full = translation.told_later = false;
+    translation.state = now;
+    bool full = now == TRANSLATE_USED_UP, *told = full ? &translation.told_full : &translation.told_later;
+    if (!read || *told || !(full || now == TRANSLATE_OFFLINE || now == TRANSLATE_SERVER))
+        return;
+    *told = true;
+    if (screen == S_LYRICS)
+        toast(text(full ? T_TRANSLATE_NO_MORE : T_TRANSLATE_LATER));
+}
+
 /* Wakes up again when the next line is due, so the words are never late. */
 static int follow_lines(int next)
 {
@@ -6849,6 +6937,7 @@ int ui_step(void)
     watch_player();
     look_ahead();
     watch_lyrics();
+    watch_translation();
     watch_fetch();
     watch_bluetooth();
     watch_remote();
@@ -7136,6 +7225,8 @@ void ui_start(void)
     carries = s.carry_on;
     online_on = s.online;
     spare_on = s.spare;
+    translate_on = s.translate;
+    memset(&translation, 0, sizeof(translation));
     memset(&notice, 0, sizeof(notice));
     notice.on = s.notice;
     notice.known = s.notice_known;
@@ -7193,6 +7284,7 @@ void ui_start(void)
     player_start(wake);
     lyrics_use_spare(online_on && spare_on);
     lyrics_start(wake, opt.server, opt.spare);
+    translate_start(opt.translate, wake);
     storage_start(opt.music, opt.data, wake);
     update_start(opt.app, opt.update, opt.update_again, wake);
     snprintf(path, sizeof(path), "%s/bt.sh", opt.app);
@@ -7290,6 +7382,7 @@ void ui_stop(void)
     library_free(scan_result);
     scan_result = NULL;
     lyrics_stop();
+    translate_stop();
     report_stop();
     storage_stop();
     remote_stop();

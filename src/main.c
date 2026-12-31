@@ -392,10 +392,11 @@ int main(int argc, char **argv)
 
         static const http_server server = {.host = "lrclib.net", .port = "443", .base = "/api"};
         static const http_server spare = {.host = "api.lrcmux.dev", .port = "443", .base = "/compat/lrclib/api"};
+        static const http_server translator = {.host = "api.mymemory.translated.net", .port = "443", .base = ""};
         static const http_server files = {.host = "raw.githubusercontent.com", .port = "443", .base = "/devarify/rimakata/main/dist", .accept = "*/*"};
         static const http_server api = {.host = "api.github.com", .port = "443", .base = "/repos/devarify/rimakata/contents/dist", .accept = "application/vnd.github.raw+json"};
         ui_options options = {.music = "/tmp/sdcard", .data = "/usr/data/rimakata", .app = app,
-                              .cjk_font = "/usr/project/config/fonts/SourceHanSans-Regular.ttc", .server = &server, .spare = &spare, .update = &files, .update_again = &api, .stock_songs = STOCK_SONGS, .stock_settings = STOCK_SETTINGS, .stock_wifi = STOCK_WIFI,
+                              .cjk_font = "/usr/project/config/fonts/SourceHanSans-Regular.ttc", .server = &server, .spare = &spare, .translate = &translator, .update = &files, .update_again = &api, .stock_songs = STOCK_SONGS, .stock_settings = STOCK_SETTINGS, .stock_wifi = STOCK_WIFI,
                               .can_switch_off = access(POWEROFF, X_OK) == 0 && geteuid() == 0};
         if (again)
             guard_goes_on();

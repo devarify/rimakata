@@ -14,7 +14,9 @@ typedef struct {
 
 bool http_init(void);
 void http_free(void);
-/* HTTPS GET. Returns the status code, or -1 when there is no usable answer. *body is NUL-terminated; caller frees.
+#define HTTP_UNHEARD -2
+/* HTTPS GET. Returns the status code, or less than 0 when there is no usable answer: HTTP_UNHEARD when it was sent all the same.
+ * *body is NUL-terminated; caller frees.
  * *rest is how many seconds the server wants to be left alone, 0 when it doesn't say. */
 int http_get(const http_server *server, const char *path, char **body, int *rest, atomic_bool *stop);
 /* The same for a file of at most so many bytes, of any kind; *size says how many there are. It may take as long as it likes,

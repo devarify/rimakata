@@ -29,6 +29,7 @@
 #include "library.h"
 #include "lists.h"
 #include "lrc.h"
+#include "translate.h"
 #include "months.h"
 #include "plays.h"
 #include "power.h"
@@ -44,6 +45,27 @@
 static lrc *parse(const char *t) { return lrc_parse(t, strlen(t)); }
 static lrc *words(const char *t) { return lrc_words(t, strlen(t)); }
 
+/* Translations that come later: beside their lines, and no reason to think that these are other words. */
+static void test_given(void)
+{
+    static const char song[] = "[00:01.00]satu\n[00:02.00]dua\n[00:03.00]tiga"; lrc *l = parse(song), *m = parse(song); const char *some[] = {"one", NULL, "three"}, *none[3] = {NULL}; CHECK(lrc_give(l, some) && l->given); some[0] = "x";
+    CHECK(!strcmp(l->lines[0].also, "one") && !l->lines[1].also && !strcmp(l->lines[2].also, "three") && !strcmp(l->lines[0].text, "satu")); CHECK(lrc_equal(l, m) && lrc_equal(m, l)); CHECK(lrc_give(l, some) && !strcmp(l->lines[0].also, "x")); CHECK(lrc_give(l, none) && !l->lines[0].also && !l->lines[2].also);
+    lrc_free(m); m = parse("[00:01.00]satu\n[00:02.00]dua\n[00:03.00]empat"); CHECK(!lrc_equal(l, m)); lrc_free(l); lrc_free(m);
+}
+/* Invented songs: which of them needn't be translated? */
+static void test_speaks(void)
+{
+    static const struct { const char *words; int is; } songs[] = { /* is: a language, -1 for none of the four, 9 for either kind of Chinese */
+        {"Aku menunggu di bawah hujan\nKau tak akan datang lagi\nDan malam ini untuk kita\nYang tersisa hanya sunyi", LANG_ID}, {"Rumahku di tepi sawah\nPagi datang bersama kabut\nIbu menanak nasi di dapur\nBapak pergi ke ladang", -1}, {"KU INGIN PULANG KE RUMAH ITU\nTAPI JALANNYA SUDAH TIADA\nHANYA ADA AKU DAN ANGIN", LANG_ID},
+        {"Gue nggak tau kenapa lo pergi\nKalau bisa gue mau ikut\nTapi semua udah jadi cerita\nMasih seperti dalam mimpi", LANG_ID},
+        {"I left the kettle on the stove\nAnd the garden gate wide open\nYou said that you'd be home by ten", LANG_EN}, {"Paper boats and lemon trees\nCandles burning slowly\nSilver rivers, golden leaves", -1}, {"La la la\nOh oh oh\nNa na na", -1},
+        {"Aku dan kamu di sini\nI will wait for you my love\nDi bawah langit yang sama\nThe night is still so young", -1}, {"La petite lampe est encore allumée\nEt je t'attends dans la cuisine\nLe thé est froid", -1}, {"El perro duerme en la casa\nY yo me voy a la playa\nNo me digas que no", -1},
+        {"夜里的城市下着雨\n我听见你的声音\n直到早晨", 9}, {"夜の街に雨が降る\n君の声が聞こえる\n朝が来るまで", -1}, {"좁은 골목에 불이 켜지고\n고양이가 창문에서 하품해", -1}, {"我在這裡等你\nOh baby baby\n直到天亮", 9}, {"I love you\nBaby, stay with me tonight\nI will not let you go away\n我愛你", LANG_EN}};
+    for (size_t i = 0; i < ARRAY_LEN(songs); ++i) {
+        char s[900]; int n = 0, at = 1; char *copy = text_dup(songs[i].words); for (char *p = strtok(copy, "\n"); p; p = strtok(NULL, "\n")) n += snprintf(s + n, sizeof(s) - (size_t)n, "[00:%02d.00]%s\n", at++, p); free(copy); lrc *l = lrc_parse(s, (size_t)n); CHECK(l != NULL, "%zu", i); if (!l) continue;
+        for (int to = 0; to < LANG_COUNT; ++to) { bool chinese = to == LANG_HANS || to == LANG_HANT; CHECK(translate_speaks(l, (language)to) == (songs[i].is == to || (songs[i].is == 9 && chinese)), "lagu %zu, bahasa %d", i, to); } lrc_free(l);
+    }
+}
 static void test_lrc(void)
 {
     lrc *l = parse("[ti:x]\n[00:01.50]satu\r\n[00:03.5]dua\r[00:02]tengah\n[01:00.123]akhir");
@@ -909,12 +931,13 @@ static void test_store(const char *root)
     store_init(dir);
     CHECK(store_shift("/m/c") == 0);
     { /* The order of the pages, the night and the size of the menus. Also beside the longest names there can be, and one change alone is a change. */
-        store_init(dir); saved_state a = store_load(); CHECK(a.album_sort == 0 && a.song_sort == 0 && a.night == 0 && a.night_from == 21 && a.night_to == 6 && a.night_light == 0 && !a.menu_large);
+        store_init(dir); saved_state a = store_load(); CHECK(a.album_sort == 0 && a.song_sort == 0 && a.night == 0 && a.night_from == 21 && a.night_to == 6 && a.night_light == 0 && !a.menu_large && a.translated && !a.translate);
         saved_state b = {0}; memset(b.path, 'p', sizeof(b.path) - 1); b.path[0] = '/'; memset(b.source_name, 'n', sizeof(b.source_name) - 1); strcpy(b.bluetooth, "AA:BB:CC:DD:EE:FF"); strcpy(b.lang, "zh-Hans"); b.position_ms = 86400000; b.volume = b.far_volume = b.usb_volume = 100; b.dark_after = b.lyrics_dark = 3600; b.lock_shows = 120; b.battery_mah = 5000; b.source = 9; b.source_since = b.order_first = b.order_count = b.list_at = INT_MAX; b.order_seed = UINT_MAX;
-        b.album_sort = 3; b.song_sort = 2; b.night = 1; b.night_from = 23; b.night_to = 22; b.night_light = 100; b.menu_large = true; store_save(&b); store_init(dir); a = store_load();
+        b.album_sort = 3; b.song_sort = 2; b.night = 1; b.night_from = 23; b.night_to = 22; b.night_light = 100; b.menu_large = b.translate = true; store_save(&b); store_init(dir); a = store_load(); CHECK(a.translate && !a.translated);
         CHECK(!strcmp(a.path, b.path) && !strcmp(a.source_name, b.source_name) && a.list_at == INT_MAX && a.album_sort == 3 && a.song_sort == 2 && a.night == 1 && a.night_from == 23 && a.night_to == 22 && a.night_light == 100 && a.menu_large);
         int *const one[] = {&b.album_sort, &b.song_sort, &b.night, &b.night_from, &b.night_to, &b.night_light}; for (size_t i = 0; i < ARRAY_LEN(one); ++i) { *one[i] = i == 4 ? 3 : 2; store_save(&b); store_init(dir); a = store_load(); CHECK(a.album_sort == b.album_sort && a.song_sort == b.song_sort && a.night == b.night && a.night_from == b.night_from && a.night_to == b.night_to && a.night_light == b.night_light, "%zu", i); }
         static const char *const odd[] = {"malam=1 5 5 8", "malam=1 24 3 8", "malam=1 2 -3 8", "malam=1 2 3 0", "malam=1 2 3", "malam=7 2 3 8", "malam=", "urut-album=9", "urut-lagu=-1"}; for (size_t i = 0; i < ARRAY_LEN(odd); ++i) { put(dir, "terakhir", odd[i]); a = store_load(); CHECK(!a.night && a.night_from == 21 && a.night_to == 6 && a.night_light == 0 && !a.album_sort && !a.song_sort, "%s", odd[i]); }
+        static const char *const no[] = {"terjemahan-online=9999999999999", "terjemahan-online=-1", "terjemahan-online=2", "terjemahan-online=ya", "terjemahan-online=", "terjemahan=1"}; for (size_t i = 0; i < ARRAY_LEN(no); ++i) { put(dir, "terakhir", no[i]); a = store_load(); CHECK(!a.translate, "%s", no[i]); } /* that is no permission */
         /* The same again isn't written again. */
         char file[400]; snprintf(file, sizeof(file), "%s/terakhir", dir); store_init(dir); store_save(&b); unlink(file); store_save(&b); CHECK(!file_exists(file)); ++b.position_ms; store_save(&b); CHECK(file_exists(file));
     }
@@ -1479,6 +1502,8 @@ int main(int argc, char **argv)
         return CHECK_DONE("preset");
     }
     test_lrc();
+    test_given();
+    test_speaks();
     test_words();
     test_text();
     test_language();

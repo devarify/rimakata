@@ -179,6 +179,7 @@ static int talk(const http_server *server, const char *path, size_t most, char *
         else if (!again(result, fd, end, stop))
             goto done;
     }
+    status = HTTP_UNHEARD;
     for (;;) {
         if (used + 4096 > room) {
             char *more = room < limit ? realloc(data, room + step + 1) : NULL;
@@ -203,8 +204,9 @@ static int talk(const http_server *server, const char *path, size_t most, char *
     if (used && !*stop) {
         data[used] = '\0';
         char *start;
-        status = http_parse(data, used, &start, size, rest);
-        if (status > 0) {
+        int said = http_parse(data, used, &start, size, rest);
+        if (said > 0) {
+            status = said;
             clock_hear(data, came); /* the head ends in '\0' now */
             memmove(data, start, *size + 1);
             *body = data;

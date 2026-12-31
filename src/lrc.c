@@ -333,12 +333,31 @@ static bool same(const char *a, const char *b)
     return a && b ? !strcmp(a, b) : a == b;
 }
 
+bool lrc_give(lrc *lyrics, const char *const *texts)
+{
+    size_t size = 1;
+    for (int i = 0; i < lyrics->count; ++i)
+        size += texts[i] ? strlen(texts[i]) + 1 : 0;
+    char *memory = malloc(size), *at = memory;
+    if (!memory)
+        return false;
+    for (int i = 0; i < lyrics->count; ++i) {
+        lyrics->lines[i].also = texts[i] ? strcpy(at, texts[i]) : NULL;
+        lyrics->lines[i].more = NULL;
+        at += texts[i] ? strlen(texts[i]) + 1 : 0;
+    }
+    free(lyrics->given);
+    lyrics->given = memory;
+    return true;
+}
+
 bool lrc_equal(const lrc *a, const lrc *b)
 {
     if (!a || !b || a->count != b->count || a->plain != b->plain)
         return false;
+    bool given = a->given || b->given;
     for (int i = 0; i < a->count; ++i)
-        if (a->lines[i].at_ms != b->lines[i].at_ms || !same(a->lines[i].text, b->lines[i].text) || !same(a->lines[i].also, b->lines[i].also) || !same(a->lines[i].more, b->lines[i].more))
+        if (a->lines[i].at_ms != b->lines[i].at_ms || !same(a->lines[i].text, b->lines[i].text) || (!given && (!same(a->lines[i].also, b->lines[i].also) || !same(a->lines[i].more, b->lines[i].more))))
             return false;
     return true;
 }
@@ -349,6 +368,7 @@ void lrc_free(lrc *lyrics)
         return;
     free(lyrics->lines);
     free(lyrics->memory);
+    free(lyrics->given);
     free(lyrics);
 }
 

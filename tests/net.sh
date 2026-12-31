@@ -1,5 +1,5 @@
 #!/bin/bash
-# net.sh <program> [banyak|banyak2]: runs test_net or test_update with a local server and pretend Wi-Fi tools. Those two parts have a
+# net.sh <program> [banyak|banyak2|terjemah|terjemah2|terjemah3|terjemah4]: runs test_net or test_update with a local server and pretend Wi-Fi tools. Those parts have a
 # pretend wifi.sh as well, so they needn't wait for the others.
 [ -n "$2" ] || exec 9> /tmp/rimakata-net.kunci; [ -n "$2" ] || flock 9 # both use the real wifi.sh, and that has one folder for the whole computer: one after the other
 program=$1; R=$(mktemp -d /tmp/rimakata-net-XXXXXX); mkdir -p "$R/bin" "$R/musik"
@@ -20,7 +20,7 @@ tool udhcpc '[ ! -f "$R/tanpa-alamat" ] && touch "$R/ip"'
 tool ifconfig 'if [ $# = 1 ]; then [ -f "$R/ip" ] && [ -f "$R/radio" ] && echo "          inet addr:10.0.0.7  Bcast:10.0.0.255"; elif [ "$2" = down ]; then rm -f "$R/ip"; fi; exit 0'
 # Quick sleeps: the script waits whole seconds for real hardware.
 tool sleep '/bin/sleep 0.05'
-[ -n "$2" ] && echo "case \$1 in up) touch '$R/radio'; echo -n u >> '$R/ups'; /bin/sleep 0.2; [ ! -f '$R/salah' ];; down) rm -f '$R/radio';; esac" > "$R/wifi.sh"
+[ -n "$2" ] && echo "case \$1 in up) touch '$R/radio'; echo -n u >> '$R/ups'; /bin/sleep \$(cat '$R/lama' 2>/dev/null || echo 0.2); [ ! -f '$R/salah' ];; down) rm -f '$R/radio';; esac" > "$R/wifi.sh"
 [ -n "$2" ] || rm -rf /tmp/rimakata-wifi/pid /tmp/rimakata-wifi/ctrl # not the folder: the parts for the screens write to it at the same time
 python3 -I "$(dirname "$0")/server.py" "$R/s.pem" "$R/s.key" "$R/port" & server=$!
 for i in $(seq 100); do [ -s "$R/port" ] && break; /bin/sleep 0.05; done

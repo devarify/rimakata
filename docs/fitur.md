@@ -63,7 +63,8 @@ Halaman layarnya ada di `ui.c` untuk semua fitur, dan tulisannya di `text.c`. Ko
 | Lirik berjalan, geser waktunya | `lrc.c` | **`layar-lyrics`** `inti` |
 | Lirik tanpa waktu | `lrc.c` | **`layar-polos`** `layar-huruf2` |
 | Ukuran lirik | `draw.c` | **`layar-huruf`** **`layar-huruf2`** **`layar-huruf3`** |
-| Terjemahan lirik | `lrc.c` | **`layar-terjemah`** `inti` |
+| Terjemahan lirik, dari file | `lrc.c` | **`layar-terjemah`** `inti` |
+| Terjemahan lirik, lewat internet | `translate.c` `lyrics.c` | **`terjemahan`** **`terjemahan2`** **`terjemahan3`** **`terjemahan4`** **`layar-terjemah2`** **`layar-terjemah3`** **`layar-terjemah4`** **`layar-terjemah5`** **`layar-terjemah6`** **`layar-terjemah7`** **`layar-terjemah8`** **`layar-terjemah9`** `inti` `jaringan` `layar-besar3` |
 | Latar lirik | `cover.c` `draw.c` | **`layar-latar`** |
 | Mencari lirik: LRCLIB, sumber cadangan, HTTPS | `lyrics.c` `http.c` `roots.c` | **`jaringan`** **`layar-net`** **`layar-sumber`** |
 | Unduh lirik sekaligus | `lyrics.c` | **`lirik-banyak`** **`lirik-banyak2`** **`layar-unduh`** **`layar-unduh2`** **`layar-unduh3`** **`layar-unduh4`** |

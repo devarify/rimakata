@@ -14,7 +14,7 @@ typedef struct {
 typedef struct {
     int count;
     lrc_line *lines;
-    char *memory;
+    char *memory, *given; /* given: the translations that came later */
     bool plain; /* words without times: to be read, not followed */
 } lrc;
 
@@ -24,6 +24,9 @@ typedef struct {
 lrc *lrc_parse(const char *data, size_t length);
 /* Words without times, a line each; an empty line stands between two verses. NULL when this can't be a song's words. */
 lrc *lrc_words(const char *data, size_t length);
+/* Puts a translation beside each line, or none where it is NULL. They are copied. */
+bool lrc_give(lrc *lyrics, const char *const *texts);
+/* Translations that were given don't count. */
 bool lrc_equal(const lrc *a, const lrc *b);
 void lrc_free(lrc *lyrics);
 /* Line being sung at a position, -1 before the first one and for plain words. */

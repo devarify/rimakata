@@ -52,7 +52,7 @@ static struct { int x, y; bool down; } hand;
 static int hand_read;
 static void shot(const char *name);
 static char *ca;
-static http_server server, spare, releases;
+static http_server server, spare, releases, translator;
 static const char *cjk = "/mnt/c/Windows/Fonts/msyh.ttc";
 
 static char *at(const char *name) { static char p[6][600]; static int i; i = (i + 1) % 6; snprintf(p[i], 600, "%s/%s", root, name); return p[i]; }
@@ -202,7 +202,7 @@ static void to_group(const char *s)
 {
     static const struct { int group, row; const char *name; } held[] = {
         {T_SOUND, 0, "Crossfeed"}, {T_SOUND, T_EARS}, {T_SOUND, T_CARRY_ON}, {T_LOOKS, T_NIGHT}, {T_LOOKS, T_COLOR}, {T_LOOKS, T_MENU_SIZE}, {T_LOOKS, T_LYRICS_SIZE}, {T_LOOKS, T_TRANSLATED}, {T_LOOKS, T_LYRICS_BACK}, {T_LOOKS, T_LANGUAGE},
-        {T_SCREEN, T_DARK_AFTER}, {T_SCREEN, T_LYRICS_DARK}, {T_SCREEN, T_LOCK}, {T_SCREEN, T_LOCK_SHOWS}, {T_SCREEN, T_LOCK_AFTER}, {T_PRIVACY, 0, "Wi-Fi"}, {T_PRIVACY, T_ONLINE}, {T_PRIVACY, T_SPARE}, {T_PRIVACY, T_DISC_WIFI}, {T_PRIVACY, T_FETCH_ALL}, {T_PRIVACY, T_NOTICE},
+        {T_SCREEN, T_DARK_AFTER}, {T_SCREEN, T_LYRICS_DARK}, {T_SCREEN, T_LOCK}, {T_SCREEN, T_LOCK_SHOWS}, {T_SCREEN, T_LOCK_AFTER}, {T_PRIVACY, 0, "Wi-Fi"}, {T_PRIVACY, T_ONLINE}, {T_PRIVACY, T_SPARE}, {T_PRIVACY, T_TRANSLATE}, {T_PRIVACY, T_DISC_WIFI}, {T_PRIVACY, T_FETCH_ALL}, {T_PRIVACY, T_NOTICE},
         {T_DEVICE, T_BATTERY}, {T_DEVICE, T_STORAGE}, {T_DEVICE, T_FROM_DISC}, {T_DEVICE, T_CHECK}, {T_DEVICE, T_GUIDE}};
     static const int groups[] = {T_SOUND, T_LOOKS, T_SCREEN, T_PRIVACY, T_DEVICE}, beside[] = {T_SOUND, T_LOOKS, T_SCREEN, T_PRIVACY, T_DEVICE, T_BLUETOOTH, T_EQ, T_ABOUT};
     lv_obj_t *all = lv_scr_act(); if (label_of(all, s) || !label_of(all, IC_CHEVRON_LEFT)) return;
@@ -278,7 +278,7 @@ static void welcome(void)
     static char data[600], app[600], music[600], songs[600], settings[600], wifi[600];
     snprintf(data, 600, "%s/data", root); snprintf(app, 600, "%s/app", root); snprintf(music, 600, "%s/musik", root);
     snprintf(songs, 600, "%s/stok/song.db", root); snprintf(settings, 600, "%s/stok/sysconfig.db", root); snprintf(wifi, 600, "%s/stok/wpa.conf", root);
-    ui_options o = {.music = music, .data = data, .app = app, .cjk_font = cjk, .server = &server, .spare = &spare, .update = &releases, .stock_songs = songs, .stock_settings = settings, .stock_wifi = wifi, .can_switch_off = !cannot_off, .nap = handed};
+    ui_options o = {.music = music, .data = data, .app = app, .cjk_font = cjk, .server = &server, .spare = &spare, .translate = &translator, .update = &releases, .stock_songs = songs, .stock_settings = settings, .stock_wifi = wifi, .can_switch_off = !cannot_off, .nap = handed};
     ui_welcome(&o);
 }
 static void open_app(void) { welcome(); ui_start(); usleep((useconds_t)slow_start * 1000); run(80); }
@@ -289,7 +289,7 @@ static bool is_playing(void) { return player_get().state == PLAYER_PLAYING; }
 /* The sound must really move on, not only say so. */
 static bool sounds(void) { long long f = hw.frames; run(500); return is_playing() && hw.frames - f > 8000 && hw.silent == 0; }
 static void ready(void) { home(); for (int i = 0; i < 150 && !at_home(); ++i) run(20); for (int i = 0; i < 100 && !file_exists(at("data/koleksi")); ++i) run(50); run(100); }
-static void to_song(const char *album, const char *title) { home(); tap_text("Album"); run(80); tap_text(album); run(80); tap_text(title); run(150); }
+static void to_song(const char *album, const char *title) { home(); tap_text(text(T_ALBUMS)); run(80); tap_text(album); run(80); tap_text(title); run(150); }
 
 /* Nobody looks at a black screen while it opens: the logo is there at once, and a card that takes its time doesn't keep the first page waiting. */
 static void part_pembuka(void)
@@ -731,8 +731,8 @@ static void part_terjemah(void)
     tap_icon(IC_SETTINGS); run(60); tap_text("Tampilan"); run(100); for (int i = 0; i < 6 && !label_of(lv_scr_act(), "Terjemahan lirik"); ++i) { drag(180, 250, 180, 130); run(300); } tap_text("Terjemahan lirik"); run(100); CHECK(holds("data/terakhir", "terjemahan=1\n")); close_app();
     /* Nonsense in the saved file is no reason to lose it, and the card to share has the song's own words. */
     put("data/terakhir", "bahasa=id\nvolume-dac=40\nterjemahan=9999999999999\n"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); up(); CHECK(wait_for("Hujan turun di", 3000)); player_seek(5600); run(700); tap_icon(IC_MORE_HORIZ); run(100); for (int i = 0; i < 8 && !label_of(lv_scr_act(), "Bagikan"); ++i) { drag(180, 260, 180, 190); run(300); } tap_text("Bagikan"); run(600); for (int i = 0; i < 3 && !sees("夜の街に"); ++i) { drag(270, 180, 90, 180); run(600); } CHECK(sees("夜の街に") && !sees("Hujan turun di")); shot("V5-bagikan"); close_app();
-    /* A song without any has no such row in its menu. */
-    put("musik/Senja/01 Lampu Jalan.lrc", "[00:01.00]Baris satu\n[00:05.00]Baris dua\n[00:09.00]Baris tiga\n"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); up(); CHECK(wait_for("Baris dua", 3000)); tap_icon(IC_MORE_HORIZ); run(80); CHECK(sees("Timer tidur")); bool sizes = false; for (int i = 0; i < 10; ++i) { CHECK(!find(lv_scr_act(), "Terjemahan lirik")); sizes = sizes || sees("Ukuran lirik"); if (sees("Bagikan")) break; drag(180, 260, 180, 190); run(300); } CHECK(sizes && sees("Bagikan")); close_app();
+    /* A song without any, for who wants nothing from the internet, has no such row in its menu. */
+    put("data/terakhir", "bahasa=id\nvolume-dac=40\nlirik-online=0\n"); put("musik/Senja/01 Lampu Jalan.lrc", "[00:01.00]Baris satu\n[00:05.00]Baris dua\n[00:09.00]Baris tiga\n"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); up(); CHECK(wait_for("Baris dua", 3000)); tap_icon(IC_MORE_HORIZ); run(80); CHECK(sees("Timer tidur")); bool sizes = false; for (int i = 0; i < 10; ++i) { CHECK(!find(lv_scr_act(), "Terjemahan lirik")); sizes = sizes || sees("Ukuran lirik"); if (sees("Bagikan")) break; drag(180, 260, 180, 190); run(300); } CHECK(sizes && sees("Bagikan")); close_app();
 }
 
 static void nap_menu(const char *what);
@@ -1461,6 +1461,132 @@ static void part_sumber(void)
     for (int i = 0; i < 3; ++i) { char name[40]; put("data/terakhir", ""); language(l[i]); put("jawab.txt", "polos"); unlink(at("musik/Band/02 Ragu.lrc")); open_app(); ready(); home(); tap_icon(IC_SETTINGS); run(60); tap_text(t[i]); run(100); snprintf(name, 40, "96-lirik-internet-%s", l[i]); shot(name); whole(name); tap_text(s[i]); run(100); snprintf(name, 40, "97-cadangan-%s", l[i]); shot(name); whole(name); close_app(); }
 }
 
+/* ---- translations from the internet ---- */
+
+#define SENT rows_in("kirim.txt")
+#define LAMP "The lamp is on the hill|And you are on your way|Stay with me|The road is long and the night is cold|I'll wait for the rain"
+#define TRAIN "Kereta terakhir sudah pergi|Dan aku masih di peron ini|Menunggu kamu yang tak kembali|Sampai lampu kota padam"
+/* Lyrics with a line every three seconds. */
+static void write_words(const char *file, const char *rows) { char s[6000]; int n = 0, when = 1; char *copy = text_dup(rows); for (char *p = strtok(copy, "|"); p; p = strtok(NULL, "|"), when += 3) n += snprintf(s + n, sizeof(s) - (size_t)n, "[%02d:%02d.00]%s\n", when / 60, when % 60, p); free(copy); put(file, s); }
+static void write_stairs(const char *file, const char *what, int count) { char s[5000] = ""; for (int i = 1; i <= count; ++i) sprintf(s + strlen(s), "%sThe %s is number %d of them", i > 1 ? "|" : "", what, i); write_words(file, s); }
+static void knows_wifi(void) { put("stok/wpa.conf", "network={\n\tssid=\"Rumah\"\n\tpsk=\"rahasia rumah\"\n}\n"); }
+static void translates(const char *more) { char s[300]; snprintf(s, sizeof(s), "bahasa=id\nvolume-dac=40\nterjemahan-online=1\n%s", more); put("data/terakhir", s); }
+static void words_menu(void) { tap_icon(IC_MORE_HORIZ); run(150); CHECK(to_row("Terjemahan lirik")); run(100); }
+static void to_words(void) { tap(180, 25); run(200); }
+static bool radio_goes(void) { for (int i = 0; i < 200 && file_exists(at("radio")); ++i) run(50); return !file_exists(at("radio")); }
+/* The line that begins with this, wherever it is folded. */
+static lv_obj_t *line_of(lv_obj_t *o, const char *s)
+{
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return NULL;
+    if (lv_obj_check_type(o, &lv_label_class)) { char t[600]; snprintf(t, sizeof(t), "%s", lv_label_get_text(o)); for (char *c = t; *c; ++c) if (*c == '\n') *c = ' '; if (!strncmp(t, s, strlen(s))) return o; }
+    lv_obj_t *r = NULL; for (uint32_t i = 0; !r && i < lv_obj_get_child_cnt(o); ++i) r = line_of(lv_obj_get_child(o, (int32_t)i), s); return r;
+}
+static int line_at(const char *s) { int x = 0, y = -999; middle(line_of(lv_scr_act(), s), &x, &y); return y; }
+
+/* It is off until somebody has read what it means, and then it is there by itself. */
+static void part_terjemah2(void)
+{
+    language("id"); knows_wifi(); write_words("musik/Senja/01 Lampu Jalan.lrc", LAMP); write_words("musik/Teduh/01 Pasang.lrc", "The tide is in the harbour|And the boats are all at home|The moon is on the water");
+    open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); up(); CHECK(wait_for("The lamp is on", 3000)); run(2500); CHECK(!SENT && !file_exists(at("radio")));
+    words_menu(); CHECK(sees("Sekitar 7 lagu sehari")); shot("V6-menu-mati"); tap_text("Terjemahan lirik"); run(200); CHECK(sees("MyMemory") && sees("7 lagu sehari") && sees("disimpan") && sees("Pakai") && sees("Batal")); shot("V7-izin"); whole_still("izin terjemahan");
+    tap_text("Batal"); run(200); CHECK(sees("Sekitar 7 lagu sehari")); tap_text("Terjemahan lirik"); run(200); drag(8, 180, 140, 180); run(200); CHECK(sees("Sekitar 7 lagu sehari")); to_words(); run(2000); CHECK(!SENT && !file_exists(at("radio")) && !holds("data/terakhir", "terjemahan-online=1"));
+    /* Yes: back to the words, and the translation comes to them. */
+    words_menu(); tap_text("Terjemahan lirik"); run(200); player_seek(1200); tap_text("Pakai"); run(200); CHECK(sees("The lamp is on") && !sees("Timer tidur") && !sees("MyMemory")); CHECK(holds("data/terakhir", "terjemahan-online=1\n")); CHECK(wait_for("Arti: The lamp is on", 9000)); player_seek(1200); run(600); CHECK(SENT == 1 && sees("Arti: And you are") && !sees("Arti: Stay") && times_seen("Stay with me") == 1); LIT("The lamp is on"); shot("V8-terjemahan-online");
+    { lv_obj_t *a = line_of(lv_scr_act(), "The lamp is on"), *b = line_of(lv_scr_act(), "Arti: The lamp"); CHECK(a && b); if (a && b) { lv_area_t u, v; lv_obj_get_coords(a, &u); lv_obj_get_coords(b, &v); CHECK(v.y1 >= u.y2 && v.y1 - u.y2 < 12, "%d %d", u.y2, v.y1); } } CHECK(is_playing() && radio_goes());
+    words_menu(); CHECK(sees("Oleh MyMemory")); shot("V9-menu-nyala"); whole("menu dengan terjemahan");
+    /* Left out, it is gone and none is asked for; and what there was is there again at once. */
+    int before = SENT; tap_text("Terjemahan lirik"); run(200); CHECK(sees("Sekitar 7 lagu sehari") && holds("data/terakhir", "terjemahan=0\n") && holds("data/terakhir", "terjemahan-online=1\n")); to_words(); player_seek(1200); run(300); CHECK(sees("The lamp is on") && !sees("Arti"));
+    to_song("Garis Pantai", "Pasang"); up(); CHECK(wait_for("The tide is in", 3000)); run(2500); CHECK(SENT == before && !sees("Arti")); to_song("Kota Selepas Hujan", "Lampu Jalan"); up(); run(300); words_menu(); tap_text("Terjemahan lirik"); run(200); CHECK(!sees("7 lagu")); player_seek(1200); to_words(); CHECK(wait_for("Arti: The lamp is on", 1500) && SENT == before); close_app();
+}
+
+/* A long song comes in pieces, one in the listener's own language costs nothing, and nobody asks while nobody looks. */
+static void part_terjemah5(void)
+{
+    knows_wifi(); write_stairs("musik/Senja/02 Lantai Dua.lrc", "stair", 34); write_words("musik/Senja/03 Kereta Terakhir.lrc", TRAIN); write_words("musik/Teduh/01 Pasang.lrc", "The tide is in the harbour|And the boats are all at home|The moon is on the water"); translates("");
+    /* Who reads somewhere else meanwhile is left alone, and gets the translations after that. */
+    put("pelan.txt", "1.4"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lantai Dua"); up(); CHECK(wait_for("The stair is number 1 ", 4000)); for (int i = 0; i < 300 && !SENT; ++i) run(20); CHECK(SENT == 1); slide(180, 260, 180, 130); const char *mark = "The stair is number 5 "; int y = -1; for (int i = 0; i < 12 && line_at(mark) != y; ++i) { y = line_at(mark); run(90); } /* until it lies still */ CHECK(y > 60 && y < 330, "%d", y); for (int i = 0; i < 40; ++i) { run(50); if (line_at(mark) != y) break; } CHECK(line_at(mark) == y && !sees("Arti"), "%d lalu %d", y, line_at(mark)); CHECK(wait_for("Arti: The stair is number 2 ", 6000));
+    put("pelan.txt", "0"); for (int i = 0; i < 400 && SENT < 3; ++i) run(20); CHECK(SENT >= 3); player_seek(96500); CHECK(wait_for("Arti: The stair is number 33 ", 6000)); shot("V10-panjang"); int before = SENT; CHECK(before >= 3 && before <= 4, "%d", before); CHECK(radio_goes());
+    left(); CHECK(wait_for("Kereta terakhir sudah", 4000)); run(2600); CHECK(SENT == before && !file_exists(at("radio")) && !sees("Arti")); words_menu(); CHECK(sees("Sudah dalam bahasa ini")); shot("V11-bahasa-sendiri"); to_words();
+    /* Only once the screen is lit again. */
+    to_song("Garis Pantai", "Pasang"); up(); run(100); power_key(); run(3000); CHECK(SENT == before && hw.screen == 0); awake(); CHECK(wait_for("Arti: The tide is in", 9000) && SENT == before + 1); CHECK(radio_goes()); close_app();
+    /* The next time it needs no internet. */
+    before = SENT; open_app(); run(300); CHECK(wait_for("Arti: The tide is in", 3000)); run(2000); CHECK(SENT == before && !file_exists(at("radio"))); close_app();
+}
+
+/* No more today, no network, no answer: the words of the song are there all the same, and it says once what is the matter. */
+static void part_terjemah3(void)
+{
+    static const char *const files[] = {"musik/Senja/01 Lampu Jalan.lrc", "musik/Senja/02 Lantai Dua.lrc", "musik/Senja/03 Kereta Terakhir.lrc"}, *const what[] = {"lamp", "stair", "train"};
+    for (size_t i = 0; i < ARRAY_LEN(files); ++i) write_stairs(files[i], what[i], 6); write_words(files[2], TRAIN); knows_wifi(); put("terjemah.txt", "habis"); translates("");
+    open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); up(); CHECK(wait_for("Jatah terjemahan habis", 9000)); shot("V12-habis"); CHECK(sees("The lamp is number 1 ") && !sees("Arti") && !sees("MYMEMORY") && is_playing() && SENT == 1); CHECK(radio_goes()); words_menu(); CHECK(sees("Habis untuk hari ini")); shot("V13-menu-habis"); whole("menu dengan jatah habis"); to_words();
+    left(); CHECK(wait_for("The stair is number 1 ", 4000)); for (int i = 0; i < 60; ++i) { run(50); if (sees("Jatah terjemahan")) break; } CHECK(!sees("Jatah terjemahan") && SENT == 1 && !file_exists(at("radio")));
+    /* Said once, also with a song in between that needs none. */
+    left(); CHECK(wait_for("Kereta terakhir sudah", 4000)); run(2500); words_menu(); CHECK(sees("Sudah dalam bahasa ini")); to_words(); player_seek(500); right(); CHECK(wait_for("The stair is number 1 ", 4000)); for (int i = 0; i < 60; ++i) { run(50); if (sees("Jatah terjemahan")) break; } CHECK(!sees("Jatah terjemahan") && SENT == 1); words_menu(); CHECK(sees("Habis untuk hari ini")); to_words();
+    home(); tap_icon(IC_SETTINGS); run(60); tap_text("Lirik & internet"); run(100); CHECK(sees("Terjemahan online") && sees("Sisa jatah hari ini 0%")); shot("V14-setelan"); close_app();
+    /* Used up before the words are opened: that is said as well, there where the translation is missing. */
+    open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); run(1500); CHECK(!sees("Jatah terjemahan")); up(); CHECK(wait_for("Jatah terjemahan habis", 4000) && SENT == 1 && !file_exists(at("radio"))); close_app();
+    /* Tomorrow it goes on. */
+    { char s[60]; char *kept = read_file(at("data/jatah"), 100, NULL); long long until = kept ? atoll(kept) : 0; free(kept); CHECK(until > 1700000000, "%lld", until); snprintf(s, sizeof(s), "%lld 5000\n", until - 86400); put("data/jatah", s); } unlink(at("terjemah.txt")); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); player_seek(500); up(); CHECK(wait_for("Arti: The lamp is number 1 ", 9000) && radio_goes());
+    close_app();
+}
+
+/* Without a network, and with one that leads nowhere. */
+static void part_terjemah9(void)
+{
+    write_stairs("musik/Senja/02 Lantai Dua.lrc", "stair", 6); write_stairs("musik/Senja/03 Kereta Terakhir.lrc", "train", 6); knows_wifi(); translates(""); put("salah", "1"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lantai Dua"); up(); CHECK(wait_for("Belum bisa diterjemahkan", 9000)); CHECK(sees("The stair is number 1 ")); words_menu(); CHECK(sees("Tidak ada internet")); shot("V15-tanpa-wifi");
+    /* There is one now: who switches it off and on again doesn't wait, */
+    unlink(at("salah")); tap_text("Terjemahan lirik"); run(200); CHECK(sees("Sekitar 7 lagu sehari")); tap_text("Terjemahan lirik"); run(200); player_seek(500); to_words(); CHECK(wait_for("Arti: The stair is number 1 ", 9000) && radio_goes());
+    /* and neither do lyrics that just came from there. */
+    put("salah", "1"); to_song("Kota Selepas Hujan", "Kereta Terakhir"); up(); run(4000); words_menu(); CHECK(sees("Tidak ada internet")); to_words(); unlink(at("salah")); to_song("Album", "Baru"); player_seek(500); up(); CHECK(wait_for("Arti: satu", 12000)); close_app();
+    put("terjemah.txt", "hotel"); open_app(); ready(); to_song("Kota Selepas Hujan", "Kereta Terakhir"); up(); CHECK(wait_for("Belum bisa diterjemahkan", 9000)); CHECK(!sees("Arti") && !sees("login")); words_menu(); CHECK(sees("Belum ada jawaban")); to_words(); close_app();
+    /* What goes wrong while the screen is dark is said when it is lit again. */
+    put("pelan.txt", "1"); open_app(); ready(); int before = SENT; to_song("Kota Selepas Hujan", "Kereta Terakhir"); up(); for (int i = 0; i < 300 && SENT == before; ++i) run(20); CHECK(SENT == before + 1); power_key(); run(2500); CHECK(hw.screen == 0); awake(); CHECK(wait_for("Belum bisa diterjemahkan", 3000) && SENT == before + 1); close_app();
+}
+
+static void not_offered(void) { tap_icon(IC_MORE_HORIZ); run(80); bool sizes = false; for (int i = 0; i < 10; ++i) { CHECK(!find(lv_scr_act(), "Terjemahan lirik")); sizes = sizes || sees("Ukuran lirik"); if (sees("Bagikan")) break; drag(180, 260, 180, 190); run(300); } CHECK(sizes && sees("Bagikan")); }
+/* A no holds at once, also for what was already there; and where there is nothing to translate it isn't offered. */
+static void part_terjemah6(void)
+{
+    write_stairs("musik/Teduh/01 Pasang.lrc", "tide", 60); write_stairs("musik/Kawan/01 Tengah Hari.lrc", "noon", 6); knows_wifi(); translates("");
+    put("pelan.txt", "0.8"); open_app(); ready(); to_song("Garis Pantai", "Pasang"); up(); CHECK(wait_for("Arti: The tide is number 1 ", 12000)); home(); tap_icon(IC_SETTINGS); run(60); tap_text("Lirik & internet"); run(80); CHECK(tap_text("Terjemahan online")); run(200); CHECK(sees("Sekitar 7 lagu sehari") && holds("data/terakhir", "terjemahan-online=0\n")); int n = SENT; run(2500); CHECK(SENT == n && n > 0 && !file_exists(at("radio")), "%d lalu %d", n, SENT); to_song("Garis Pantai", "Pasang"); up(); CHECK(wait_for("The tide is number 1 ", 3000)); run(2500); CHECK(!sees("Arti") && SENT == n);
+    /* It is asked for again on this way too. */
+    home(); tap_icon(IC_SETTINGS); run(60); tap_text("Lirik & internet"); run(80); tap_text("Terjemahan online"); run(200); CHECK(sees("7 lagu sehari")); tap_text("Pakai"); run(200); CHECK(sees("Terjemahan online") && sees("Sisa jatah hari ini") && SENT == n); put("pelan.txt", "0");
+    /* Who doesn't want lyrics from the internet doesn't get translations from there either, and isn't offered them. */
+    tap_text("Lirik online"); run(150); CHECK(!sees("Terjemahan online")); to_song("Musim Kemarau", "Tengah Hari"); up(); CHECK(wait_for("The noon is number 1 ", 3000)); run(2500); CHECK(SENT == n && !file_exists(at("radio"))); not_offered(); close_app();
+    /* A file with two languages has its own, and words without times have none. */
+    put("musik/Kawan/02 Debu.lrc", "[00:01.00]The dust is on the road\n[00:01.00]Debu di jalan\n[00:04.00]And the sun is in the sky\n[00:04.00]Dan matahari di langit\n[00:07.00]The end is near\n[00:07.00]Sudah hampir selesai\n"); translates(""); open_app(); ready(); to_song("Musim Kemarau", "Debu"); up(); CHECK(wait_for("Debu di jalan", 3000)); run(2500); CHECK(SENT == n && !sees("Arti")); words_menu(); CHECK(!sees("Oleh MyMemory") && !sees("Sekitar 7")); close_app();
+    put("musik/Kawan/02 Debu.lrc", "The dust is on the road\nAnd the sun is in the sky\nThe end is near\nAnd so are we\n"); open_app(); ready(); to_song("Musim Kemarau", "Debu"); up(); CHECK(wait_for("The dust is on", 6000)); run(2500); CHECK(SENT == n); not_offered(); close_app();
+}
+
+/* Everything that may stand there has room where this stands now, though most of it is seldom seen. */
+static void all_fit(const char *there, const int *ids, int count, const char *where)
+{
+    lv_obj_t *l = line_of(lv_scr_act(), there); CHECK(l, "%s: %s", where, there); if (!l) return; const lv_font_t *f = lv_obj_get_style_text_font(l, 0); int room = lv_obj_get_width(l);
+    for (int i = 0; i < count; ++i) { const char *s = text(ids[i]); int w = lv_txt_get_width(s, (uint32_t)strlen(s), f, 0, LV_TEXT_FLAG_NONE); CHECK(w <= room, "%s: %s, %d lebih dari %d", where, s, w, room); }
+}
+/* Every language: the pages are whole, and the words come in that language. */
+static void translated_in(int i)
+{
+    static const int says[] = {T_TRANSLATE_BY, T_TRANSLATE_BUSY, T_TRANSLATE_OWN, T_TRANSLATE_NONE, T_TRANSLATE_USED_UP, T_TRANSLATE_OFFLINE, T_TRANSLATE_SERVER};
+    static const char *const l[] = {"en", "zh-Hans", "zh-Hant", "id"}, *const pair[] = {NULL, "Autodetect|zh-CN", "Autodetect|zh-TW", "Autodetect|id"}; char s[200], name[60]; snprintf(s, sizeof(s), "bahasa=%s\nvolume-dac=40\n", l[i]); put("data/terakhir", s);
+    open_app(); ready(); home(); tap_icon(IC_SETTINGS); run(60); tap_text(text(T_PRIVACY)); run(100); CHECK(tap_text(text(T_TRANSLATE))); run(200); CHECK(sees("MyMemory") && sees(text(M_TRANSLATE)) && sees(text(M_TRANSLATE + 2)), "%s", l[i]); snprintf(name, sizeof(name), "V16-izin-%s", l[i]); shot(name); whole_still(name); tap_text(text(M_TRANSLATE + 2)); run(200); snprintf(name, sizeof(name), "V17-setelan-%s", l[i]); shot(name); whole(name);
+    int before = SENT; to_song("Kota Selepas Hujan", "Lampu Jalan"); up(); CHECK(wait_for("The lamp is on", 3000)); if (i) CHECK(wait_for("Arti: The lamp is on", 9000)); else run(2500); CHECK(SENT == before + (i > 0), "%s", l[i]); if (i) CHECK(holds("kirim.txt", pair[i])); tap_icon(IC_MORE_HORIZ); run(150); CHECK(to_row(text(T_TRANSLATED)) && sees(text(i ? T_TRANSLATE_BY : T_TRANSLATE_OWN)), "%s", l[i]); all_fit(text(i ? T_TRANSLATE_BY : T_TRANSLATE_OWN), says, ARRAY_LEN(says), l[i]); snprintf(name, sizeof(name), "V18-menu-%s", l[i]); shot(name); whole(name);
+    home(); tap_icon(IC_SETTINGS); run(60); tap_text(text(T_LOOKS)); run(100); CHECK(to_row(text(T_TRANSLATED)) && sees(text(T_TRANSLATED_BOTH)), "%s", l[i]); snprintf(name, sizeof(name), "V19-tampilan-%s", l[i]); shot(name); whole(name); CHECK(radio_goes()); close_app();
+}
+static void part_terjemah4(void) { knows_wifi(); write_words("musik/Senja/01 Lampu Jalan.lrc", LAMP); translated_in(0); translated_in(1); }
+static void part_terjemah7(void) { knows_wifi(); write_words("musik/Senja/01 Lampu Jalan.lrc", LAMP); translated_in(2); translated_in(3); }
+/* Another language while the song plays: the other words come instead. */
+static void part_terjemah8(void)
+{
+    knows_wifi(); write_words("musik/Senja/03 Kereta Terakhir.lrc", TRAIN); translates(""); open_app(); ready(); to_song("Kota Selepas Hujan", "Kereta Terakhir"); up(); CHECK(wait_for("Kereta terakhir sudah", 3000)); run(2500); int before = SENT;
+    home(); tap_icon(IC_SETTINGS); run(60); tap_text("Bahasa"); run(100); tap_text("English"); run(200); player_seek(1200); to_song("Kota Selepas Hujan", "Kereta Terakhir"); up(); CHECK(wait_for("Arti: Kereta terakhir", 9000) && SENT == before + 1 && holds("kirim.txt", "Autodetect|en"));
+    home(); tap_icon(IC_SETTINGS); run(60); tap_text("Language"); run(100); tap_text("Indonesia"); run(200); to_song("Kota Selepas Hujan", "Kereta Terakhir"); up(); CHECK(wait_for("Kereta terakhir sudah", 3000)); run(600); CHECK(!sees("Arti") && SENT == before + 1); close_app();
+    /* A picture for the documents. */
+    write_words("musik/Senja/01 Lampu Jalan.lrc", LAMP); put("terjemah.txt", "arti"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lampu Jalan"); up(); CHECK(wait_for("Lentera ada di bukit", 9000)); player_seek(4200); run(900); CHECK(sees("Dan kau sedang dalam") && sees("Tetaplah bersamaku")); shot("V20-arti"); unlink(at("terjemah.txt")); close_app();
+    /* The Disc's networks may be used after all: then it is tried at once. */
+    write_stairs("musik/Senja/02 Lantai Dua.lrc", "stair", 6); translates("wifi-disc=0\n"); open_app(); ready(); to_song("Kota Selepas Hujan", "Lantai Dua"); up(); CHECK(wait_for("Belum bisa diterjemahkan", 9000)); home(); tap_icon(IC_SETTINGS); run(60); tap_text("Lirik & internet"); run(100); tap_text("Pakai Wi-Fi Disc"); run(200); to_song("Kota Selepas Hujan", "Lantai Dua"); player_seek(500); up(); CHECK(wait_for("Arti: The stair is number 1 ", 9000)); close_app();
+}
+
 /* Close and open again: same song, same second, same screen. */
 static void part_resume(void)
 {
@@ -1961,13 +2087,13 @@ static void part_tentang(void)
     CHECK(sees("Rimakata") && sees("Versi " RK_VERSION) && sees("github.com/devarify/rimakata") && sees("Lisensi MIT") && sees("Cek pembaruan") && ringing(&lit) && lit == 0); shot("F0-tentang"); whole("tentang");
     later(20); CHECK(!file_exists(at("rilis.txt")) && !file_exists(at("radio"))); /* nothing is asked for by itself */
     /* What came with this version, and with those before it, without any network. */
-    tap_text("Yang baru"); run(150); CHECK(sees("Yang baru") && sees("Versi " RK_VERSION) && sees("Terjemahan lirik") && sees("Dari file lirik dua bahasa") && !sees("tersedia") && !sees("terpasang")); shot("F13-yang-baru"); whole("yang baru");
+    tap_text("Yang baru"); run(150); CHECK(sees("Yang baru") && sees("Versi " RK_VERSION) && sees("Terjemahan online") && sees("Nyalakan di menu lirik") && !sees("tersedia") && !sees("terpasang")); shot("F13-yang-baru"); whole("yang baru");
     for (int i = 0; i < 40 && !sees("Disc mati sendiri"); ++i) { drag(180, 260, 180, 120); run(300); } CHECK(sees("Versi 1.6.0") && sees("Disc mati sendiri")); shot("F14-yang-pertama"); tap(180, 25); run(100); CHECK(sees("Cek pembaruan") && sees("Lisensi MIT") && is_playing() && !file_exists(at("rilis.txt")));
     /* No Wi-Fi yet: from there it is one tap to choose one, and then it goes on by itself. */
     tap_text("Cek pembaruan"); CHECK(wait_for("Belum ada Wi-Fi", 3000)); shot("F1-tanpa-wifi"); tap_text("Pilih Wi-Fi"); CHECK(wait_for("Kafe Sudut", 5000)); tap_text("Kafe Sudut"); CHECK(wait_for(of_next("Versi %s tersedia"), 9000) && sees("1,5 MB") && sees("Perbarui") && ringing(&lit) && lit == 0); shot("F3-tersedia");
     /* Before anything is fetched it says what for: the first few there, all of them one tap further, and none that is here already. */
-    CHECK(sees("Terjemahan lirik") && sees("Ganti headphone") && sees("Sakelar Bluetooth") && !sees("Tombol di headphone") && sees("Yang baru") && beside(IC_LYRICS, "Terjemahan lirik") && beside(IC_BLUETOOTH, "Sakelar Bluetooth")); whole_still("tersedia"); int asked = rows_in("rilis.txt"); tap_text("Yang baru"); run(150);
-    CHECK(sees("Yang baru") && sees(of_next("Versi %s tersedia")) && sees(of_next("Versi %s")) && sees("Terjemahan lirik") && !sees("Versi " RK_VERSION)); shot("F15-yang-akan-baru"); whole("yang akan baru"); for (int i = 0; i < 6; ++i) { drag(180, 260, 180, 120); run(200); } CHECK(sees("Sakelar Bluetooth") && !sees("Tombol di headphone"));
+    CHECK(sees("Terjemahan online") && sees("Jatahnya terbatas") && !sees("Terjemahan lirik") && sees("Yang baru") && beside(IC_LANGUAGE, "Terjemahan online") && beside(IC_SCHEDULE, "Jatahnya terbatas")); whole_still("tersedia"); int asked = rows_in("rilis.txt"); tap_text("Yang baru"); run(150);
+    CHECK(sees("Yang baru") && sees(of_next("Versi %s tersedia")) && sees(of_next("Versi %s")) && sees("Terjemahan online") && !sees("Versi " RK_VERSION)); shot("F15-yang-akan-baru"); whole("yang akan baru"); for (int i = 0; i < 6; ++i) { drag(180, 260, 180, 120); run(200); } CHECK(sees("Jatahnya terbatas") && !sees("Terjemahan lirik"));
     tap(180, 25); run(100); CHECK(sees("Perbarui") && sees("1,5 MB") && update_get().state == UPDATE_THERE && rows_in("rilis.txt") == asked);
     CHECK(is_playing() && holds("app/rimakata", "lama")); CHECK(!file_exists(at("cadangan.txt")) && !file_exists(at("utama.txt"))); /* and no song was told to anybody */
     /* Somebody who thinks better of it goes back: nothing was changed, and the Wi-Fi is off. */
@@ -1978,8 +2104,8 @@ static void part_tentang(void)
     for (int i = 0; i < 1000 && !ui_done(); ++i) run(20); CHECK(ui_done() && ui_opens_again() && !ui_switch_off() && sees("Membuka versi baru") && ringing(&lit) && lit == 55 && replaced()); keep("F5-membuka"); CHECK(is_playing()); close_app(); CHECK(hw.screen == 60 && hw.screen_changes - lights <= 1 && holds("data/terakhir", "putar=1") && holds("data/versi", RK_VERSION));
     { char *s = read_file(at("app/jejak.txt"), 1 << 18, NULL); CHECK(s && strstr(s, of_next("update: %s is there, 15")) && strstr(s, of_next("update: %s is on the card")) && strstr(s, "update: opening the new version") && !strcmp(s + strlen(s) - 7, "closed\n")); free(s); }
     /* The new one goes on with the song, and says once what came with it. One step back is what one was at. */
-    put("data/versi", "0.9.0\n"); unlink(at("ulah.txt")); open_app(); CHECK(!ui_done() && !ui_opens_again() && sees("Yang baru") && sees("Rimakata " RK_VERSION " terpasang") && sees("Tombol di headphone")); shot("F6-terpasang"); whole("terpasang"); CHECK(sounds()); tap(180, 25); run(200); CHECK(sees("Lampu Jalan") && sees(IC_MORE_HORIZ) && !sees("terpasang") && is_playing());
-    about(); tap_text("Yang baru"); run(150); CHECK(sees("Tombol di headphone") && !sees("terpasang")); close_app(); open_app(); run(200); CHECK(!sees("terpasang") && !sees("Yang baru") && sees("Lampu Jalan")); close_app();
+    put("data/versi", "0.9.0\n"); unlink(at("ulah.txt")); open_app(); CHECK(!ui_done() && !ui_opens_again() && sees("Yang baru") && sees("Rimakata " RK_VERSION " terpasang") && sees("Terjemahan lirik")); shot("F6-terpasang"); whole("terpasang"); CHECK(sounds()); tap(180, 25); run(200); CHECK(sees("Lampu Jalan") && sees(IC_MORE_HORIZ) && !sees("terpasang") && is_playing());
+    about(); tap_text("Yang baru"); run(150); CHECK(sees("Terjemahan lirik") && !sees("terpasang")); close_app(); open_app(); run(200); CHECK(!sees("terpasang") && !sees("Yang baru") && sees("Lampu Jalan")); close_app();
     /* After a visit that broke off it only says that. What is new waits in the page about the app. */
     put("data/versi", "0.9.0\n"); put("data/belum-selesai", "1\n"); open_app(); run(200); CHECK(sees("mode aman") && !sees("Yang baru")); close_app();
     put("data/versi", "99.9.9\n"); open_app(); run(200); CHECK(!sees("terpasang")); close_app(); /* an older one put back by hand is no news */
@@ -2040,7 +2166,7 @@ static void part_tentang2(void)
     static const char *const codes[] = {"en", "zh-Hans", "zh-Hant"}; unlink(at("ulah.txt"));
     for (int i = 0; i < 3; ++i) {
         char n[60]; language(codes[i]); open_app(); ready(); home(); tap_icon(IC_SETTINGS); run(80); tap_text(i == 0 ? "About Rimakata" : i == 1 ? "关于 Rimakata" : "關於 Rimakata"); run(100); snprintf(n, 60, "F0-tentang-%s", codes[i]); shot(n); whole(codes[i]);
-        static const char *const news[] = {"What's new", "新功能", "新功能"}, *const first[] = {"Lyrics translation", "歌词翻译", "歌詞翻譯"}; tap_text(news[i]); run(150); CHECK(sees(news[i]) && sees(first[i]) && sees("1.12.0")); snprintf(n, 60, "F13-yang-baru-%s", codes[i]); shot(n); whole(n); tap(180, 25); run(100);
+        static const char *const news[] = {"What's new", "新功能", "新功能"}, *const first[] = {"Online translation", "在线翻译", "線上翻譯"}; tap_text(news[i]); run(150); CHECK(sees(news[i]) && sees(first[i]) && sees("1.12.1")); snprintf(n, 60, "F13-yang-baru-%s", codes[i]); shot(n); whole(n); tap(180, 25); run(100);
         tap_text(i == 0 ? "Check for updates" : i == 1 ? "检查更新" : "檢查更新"); CHECK(wait_for("99.3.0", 9000) && sees(first[i])); snprintf(n, 60, "F3-tersedia-%s", codes[i]); shot(n); whole_still(n);
         put("ulah.txt", "putus:rimakata"); tap_text(i == 0 ? "Update" : "更新"); CHECK(wait_for(i == 0 ? "GitHub isn't responding" : i == 1 ? "没有响应" : "沒有回應", 9000)); snprintf(n, 60, "F8-tidak-menjawab-%s", codes[i]); shot(n); whole(codes[i]); unlink(at("ulah.txt")); close_app();
     }
@@ -2571,11 +2697,12 @@ static void part_besar(int i, int piece)
         home(); tap_icon(IC_SETTINGS); run(100); if (piece == 1) { shot(BIG("6-setelan")); whole(name); home(); tap_icon(IC_SETTINGS); run(100); }
         static const struct { int row; const char *name; bool rests; } pages[] = {{T_BLUETOOTH, "7-bluetooth"}, {T_EQ, "7-eq"}, {T_SOUND, "7-suara"}, {T_LOOKS, "7-tampilan"}, {T_SCREEN, "7-layar"}, {T_DEVICE, "7-bantuan"}, {T_FROM_DISC, "7-disc"}, {T_EARS, "7-telinga"}, {T_BATTERY, "7-baterai"}, {T_STORAGE, "7-penyimpanan", true}, {T_LANGUAGE, "7-bahasa"}, {T_PRIVACY, "7-privasi"}, {T_CHECK, "7-cek", true}, {T_ABOUT, "7-tentang", true}, {T_GUIDE, "7-panduan", true}};
         for (int half = ARRAY_LEN(pages) / 2, p = piece == 1 ? 0 : half; piece < 3 && p < (piece == 1 ? half : (int)ARRAY_LEN(pages)); ++p) { CHECK(tap_text(text(pages[p].row)), "%s", pages[p].name); run(200); CHECK(page_is(pages[p].row) || pages[p].rests, "%s", pages[p].name); shot(BIG(pages[p].name)); if (pages[p].rests) whole_still(name); else whole(name); tap(180, 25); run(100); }
+        if (piece == 2) { CHECK(tap_text(text(T_TRANSLATE))); run(200); CHECK(sees("MyMemory") && sees(text(M_TRANSLATE + 3))); shot(BIG("7-terjemahan")); whole_still(name); tap(180, 25); run(100); }
         if (piece == 2) { CHECK(tap_text(text(T_ABOUT))); run(200); CHECK(tap_text(text(T_NEWS))); CHECK(page_is(T_NEWS)); shot(BIG("7-yang-baru")); whole(name); }
         if (piece < 3) { close_app(); return; }
         tap_text(text(T_NIGHT)); run(150); CHECK(sees(text(T_NIGHT_LIGHT))); shot(BIG("8-malam")); whole(name); tap_text(text(T_NIGHT_SPAN)); run(150); shot(BIG("8-jam")); whole_still(name); static const int rows[] = {T_DARK_AFTER, T_LYRICS_DARK, T_LOCK_AFTER, T_LYRICS_BACK, T_LYRICS_SIZE}; tap(180, 25); run(100); tap(180, 25); run(100); for (int p = 0; p < 5; ++p) { CHECK(tap_text(text(rows[p])), "%d", p); run(150); char k[20]; snprintf(k, 20, "8-layar%d", p); shot(BIG(k)); if (p > 2) whole_still(name); else whole(name); tap(180, 25); run(100); }
         /* The player, the words of a song and the keyboard have their own sizes. */
-        home(); tap_icon(IC_ALBUM); run(100); tap_text("Kota Selepas Hujan"); run(100); tap_text("Lampu Jalan"); run(200); shot(BIG("9-pemutar")); CHECK(high("Senja Utara") == now); apart(name); tap_icon(IC_MORE_HORIZ); run(150); shot(BIG("9-menu")); whole(name); tap(180, 25); run(100); tap_icon(IC_QUEUE_MUSIC); run(200); shot(BIG("9-antrean")); apart(name); home(); shot(BIG("9-depan-memutar")); apart(name); CHECK(is_playing());
+        home(); tap_icon(IC_ALBUM); run(100); tap_text("Kota Selepas Hujan"); run(100); tap_text("Lampu Jalan"); run(200); shot(BIG("9-pemutar")); CHECK(high("Senja Utara") == now); apart(name); tap_icon(IC_MORE_HORIZ); run(150); shot(BIG("9-menu")); whole(name); tap(180, 25); run(100); up(); run(300); tap_icon(IC_MORE_HORIZ); run(150); CHECK(to_row(text(T_TRANSLATED))); shot(BIG("9-menu-lirik")); whole(name); tap(180, 25); run(100); tap(180, 25); run(200); tap_icon(IC_QUEUE_MUSIC); run(200); shot(BIG("9-antrean")); apart(name); home(); shot(BIG("9-depan-memutar")); apart(name); CHECK(is_playing());
         tap_icon(IC_SEARCH); run(150); shot(BIG("9-cari")); close_app();
     }
 }
@@ -2859,7 +2986,7 @@ static void part_atur(void)
 {
     static const char *const tiles[] = {"Bluetooth", "USB Audio", "Equalizer"}, *const rows[] = {"Suara", "Tampilan", "Layar & kunci", "Lirik & internet", "Disc & bantuan", "Tentang Rimakata", "Keluar ke player Disc"};
     static const struct { const char *group, *rows[7]; } held[] = {{"Suara", {"Crossfeed", "Jaga telinga", "Lanjut otomatis"}}, {"Tampilan", {"Mode malam", "Warna menu", "Huruf menu", "Ukuran lirik", "Latar lirik", "Bahasa"}}, {"Layar & kunci", {"Layar mati setelah", "Saat membaca lirik", "Kunci layar", "Lama layar kunci", "Mulai mengunci"}},
-        {"Lirik & internet", {"Wi-Fi", "Pakai Wi-Fi Disc", "Lirik online", "Sumber cadangan", "Unduh lirik semua lagu"}}, {"Disc & bantuan", {"Baterai", "Penyimpanan", "Setelan dari Disc", "Cek perangkat", "Cara pakai"}}};
+        {"Lirik & internet", {"Wi-Fi", "Pakai Wi-Fi Disc", "Lirik online", "Sumber cadangan", "Terjemahan online", "Unduh lirik semua lagu"}}, {"Disc & bantuan", {"Baterai", "Penyimpanan", "Setelan dari Disc", "Cek perangkat", "Cara pakai"}}};
     static char battery[600]; snprintf(battery, 600, "%s/battery", root); port.battery = battery; put("battery", "36\n"); has_room(THE_CARD, 38100000000, 120 * 1000000, 45 * 1000000);
     language("id"); open_app(); ready(); tap_icon(IC_SETTINGS); run(150); int x[3] = {0}, y[3] = {0}; for (int i = 0; i < 3; ++i) CHECK(middle(label_of(lv_scr_act(), tiles[i]), &x[i], &y[i]), "%s", tiles[i]);
     CHECK(y[0] == y[1] && y[1] == y[2] && y[0] < 180 && x[0] < 110 && near(x[1], 180, 2) && x[2] > 250, "%d,%d %d,%d %d,%d", x[0], y[0], x[1], y[1], x[2], y[2]); CHECK(sees("Pengaturan") && sees("Mati") && sees("Ikuti Disc")); shot("60-pengaturan");
@@ -3004,7 +3131,7 @@ int main(int argc, char **argv)
 {
     if (argc < 5) return 2;
     const char *part = argv[1]; root = argv[2]; ca = read_file(argv[4], 100000, NULL);
-    server = (http_server){"localhost", argv[3], "/api", ca}; spare = (http_server){"localhost", argv[3], "/cadangan/api", ca}; releases = (http_server){"localhost", argv[3], "/rilis", ca, "*/*"}; test_update_key = read_file(at("kunci.pub"), 10000, NULL);
+    server = (http_server){"localhost", argv[3], "/api", ca}; spare = (http_server){"localhost", argv[3], "/cadangan/api", ca}; releases = (http_server){"localhost", argv[3], "/rilis", ca, "*/*"}; translator = (http_server){"localhost", argv[3], "/terjemah", ca}; test_update_key = read_file(at("kunci.pub"), 10000, NULL);
     if (!ca || !decoder_load()) return 2;
     ao_take_back = fake_take_back;
     test_clock_lost = true; /* as on the Disc, which begins in 2020 */
@@ -3029,6 +3156,14 @@ int main(int argc, char **argv)
     else if (!strcmp(part, "pindah3")) part_pindah3();
     else if (!strcmp(part, "pindah4")) part_pindah4();
     else if (!strcmp(part, "terjemah")) part_terjemah();
+    else if (!strcmp(part, "terjemah2")) part_terjemah2();
+    else if (!strcmp(part, "terjemah3")) part_terjemah3();
+    else if (!strcmp(part, "terjemah4")) part_terjemah4();
+    else if (!strcmp(part, "terjemah5")) part_terjemah5();
+    else if (!strcmp(part, "terjemah6")) part_terjemah6();
+    else if (!strcmp(part, "terjemah7")) part_terjemah7();
+    else if (!strcmp(part, "terjemah8")) part_terjemah8();
+    else if (!strcmp(part, "terjemah9")) part_terjemah9();
     else if (!strcmp(part, "tombol")) part_tombol();
     else if (!strcmp(part, "tombol2")) part_tombol2();
     else if (!strcmp(part, "tombol3")) part_tombol3();

@@ -13,6 +13,7 @@ typedef struct {
 typedef struct {
     const char *music, *data, *app, *cjk_font;
     const http_server *server, *spare;
+    const http_server *translate; /* who puts lyrics into another language, for who allows that */
     const http_server *update, *update_again; /* where newer versions of the app are published, and the same place once more by another way */
     /* What belongs to the Disc's own player: its databases and its Wi-Fi networks. Read, never written. */
     const char *stock_songs, *stock_settings, *stock_wifi;

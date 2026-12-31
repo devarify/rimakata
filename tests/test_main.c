@@ -175,8 +175,9 @@ static void pretend_welcome(const ui_options *o)
     static char p[6][600]; static const char *const names[] = {"musik", "data", "app", "stok/song.db", "stok/sysconfig.db", "stok/wpa.conf"};
     for (int i = 0; i < 6; ++i) snprintf(p[i], sizeof(p[i]), "%s/%s", root, names[i]);
     CHECK(o->server && o->spare && o->music && o->data && o->cjk_font && strcmp(o->server->host, o->spare->host) && o->can_switch_off);
+    CHECK(o->translate && !strcmp(o->translate->host, "api.mymemory.translated.net") && !o->translate->extra_root);
     CHECK(!strcmp(o->update->host, "raw.githubusercontent.com") && !strcmp(o->update->base, "/devarify/rimakata/main/dist") && !strcmp(o->update_again->host, "api.github.com") && !strcmp(o->update_again->base, "/repos/devarify/rimakata/contents/dist") && !o->update->extra_root && !o->update_again->extra_root);
-    ui_options mine = {.music = p[0], .data = p[1], .app = p[2], .stock_songs = p[3], .stock_settings = p[4], .stock_wifi = p[5], .cjk_font = "/mnt/c/Windows/Fonts/msyh.ttc", .server = o->server, .spare = o->spare, .update = &releases, .can_switch_off = o->can_switch_off, .nap = o->nap};
+    ui_options mine = {.music = p[0], .data = p[1], .app = p[2], .stock_songs = p[3], .stock_settings = p[4], .stock_wifi = p[5], .cjk_font = "/mnt/c/Windows/Fonts/msyh.ttc", .server = o->server, .spare = o->spare, .translate = o->translate, .update = &releases, .can_switch_off = o->can_switch_off, .nap = o->nap};
     ui_welcome(&mine);
     /* Someone taps on the logo, where "Album" is going to be, and then leaves the finger there until the first page has come. */
     finger(120, 170, 1); finger(120, 170, 0); finger(120, 170, 1);

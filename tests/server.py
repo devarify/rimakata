@@ -1,6 +1,7 @@
 """Pretend LRCLIB over HTTPS, under /cadangan the second source, and under /rilis and /rilis2 the two places of a release.
 server.py cert.pem key.pem port_file
 What they are asked goes into utama.txt and cadangan.txt beside the port file; jawab.txt there changes what is answered for the title Ragu,
+terjemah.txt how translations are answered, and what is to be translated goes into kirim.txt, the moment in ms into kapan.txt;
 with pelan.txt every answer but the one for Baru takes that many seconds, with mogok.txt nothing works, with macet.txt not for the title in it, and sibuk.txt sends the next one away once."""
 import http.server, json, os, ssl, sys, time, urllib.parse
 BESIDE = os.path.dirname(os.path.abspath(sys.argv[3]))
@@ -23,6 +24,7 @@ class H(http.server.BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path); q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}; t = q.get("track_name", "")
         assert self.headers["User-Agent"].startswith("Rimakata/")
         if u.path.startswith("/cadangan/"): return self.second(u.path, t, q)
+        if u.path.startswith("/terjemah/"): return self.translate(u.path, q)
         if u.path.startswith(("/rilis/", "/rilis2/")): return self.release(*u.path[1:].split("/", 1))
         with open(f"{BESIDE}/utama.txt", "a") as f: f.write(f"{u.path} {t}\n")
         if t != "Baru": time.sleep(float(beside("pelan.txt") or 0))
@@ -69,6 +71,34 @@ class H(http.server.BaseHTTPRequestHandler):
         if t == "Ragu": r = [rec(trackName="Ragu", duration=214), rec(trackName="Ragu 2"), rec(trackName="Ragu", syncedLyrics="tanpa waktu")]
         if t == "Baru": r = [rec(trackName="Baru")]
         self.reply(200, json.dumps(r).encode())
+    # As MyMemory answers, tried on 31 December 2026. How it says that the day's share is used up is only known from what others tell:
+    # github.com/GilgameshCaw/Caw/pull/753 (December 2026), github.com/terryyin/translate-python/issues/84
+    def translate(self, path, q):
+        said, pair, how = q.get("q", ""), q.get("langpair", ""), beside("terjemah.txt")
+        with open(f"{BESIDE}/kirim.txt", "a") as f: f.write(json.dumps([path, pair, len(said.encode()), said, sorted(q)], ensure_ascii=False) + "\n")
+        with open(f"{BESIDE}/kapan.txt", "a") as f: f.write(f"{time.monotonic() * 1000:.0f}\n")
+        time.sleep(float(beside("pelan.txt") or 0))
+        def tell(text, state=200, code=200, full=False, **more): self.reply(code, json.dumps(dict(responseData=dict(translatedText=text, match=0.85), quotaFinished=full, responseDetails="", responseStatus=state, matches=[], **more)).encode())
+        warning = "MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS FOR TODAY. NEXT AVAILABLE IN  " + ("00 HOURS 00 MINUTES 03" if how == "habis-sebentar" else "09 HOURS 12 MINUTES 05") + " SECONDS VISIT HTTPS://MYMEMORY.TRANSLATED.NET/DOC/USAGELIMITS.PHP TO TRANSLATE MORE"
+        if len(said) > 500: return tell("QUERY LENGTH LIMIT EXCEEDED. MAX ALLOWED QUERY : 500 CHARS", "403")
+        if how in ("habis", "habis-sebentar"): return tell(warning, 429, 429)
+        if how == "habis-rinci": return self.reply(429, json.dumps(dict(responseData=dict(translatedText=""), quotaFinished=None, responseDetails=warning, responseStatus=429)).encode())
+        if how == "habis-200": return tell(warning, 200, 200, True)
+        if how == "habis-kata": return tell(warning, "200")
+        if how == "sama" or (how == "sama-sebagian" and said.startswith("baleni")): return tell("PLEASE SELECT TWO DISTINCT LANGUAGES", "403")
+        if how == "tolak": return tell("INVALID LANGUAGE PAIR SPECIFIED. EXAMPLE: LANGPAIR=EN|IT USING 2 LETTER ISO OR RFC3066 LIKE ZH-CN. ALMOST ALL LANGUAGES SUPPORTED BUT SOME MAY HAVE NO CONTENT", "403")
+        if how == "mogok": return self.reply(500, b"{}")
+        if how == "padat": return self.reply(429, b"too many requests")
+        if how == "hotel": return self.reply(200, b"<html>login hotel</html>")
+        if how == "hampa": return self.reply(200, b'{"responseData":null,"responseStatus":200}')
+        if how == "angka": return self.reply(200, b'{"responseData":{"translatedText":7},"responseStatus":200}')
+        if how == "arti": # what it really answered on 31 December 2026, for the pictures in docs/
+            means = {"The lamp is on the hill": "Lentera ada di bukit", "And you are on your way": "Dan kau sedang dalam perjalanan", "Stay with me": "Tetaplah bersamaku", "The road is long and the night is cold": "Jalannya panjang dan malamnya dingin", "I'll wait for the rain": "Aku akan menunggu hujan"}
+            return tell("\n".join(means.get(r, r) for r in said.split("\n")))
+        rows = [r if r == "Stay with me" else "Arti: " + r for r in said.split("\n")]
+        if how == "kurang": rows = rows[:-1]
+        if how == "aneh": rows = ["Don&#39;t &quot;go&quot; &amp;lt;\x07x", "p" * 900, "", *rows[3:]]
+        tell("\n".join(rows))
     def second(self, path, t, q):
         with open(f"{BESIDE}/cadangan.txt", "a") as f: f.write(f"{path} {q.get('artist_name')}|{t}|{q.get('album_name')}|{q.get('duration')}\n")
         time.sleep(float(beside("pelan.txt") or 0))

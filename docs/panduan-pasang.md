@@ -4,7 +4,7 @@ Rimakata adalah pemutar musik dengan lirik berjalan. Aplikasinya disimpan di kar
 
 ![Beranda, layar putar, dan lirik](gambar/layar.png)
 
-> **Versi 1.12.1.** Memutar lagu, lirik lewat Wi-Fi, unduh banyak lirik sekaligus, headphone Bluetooth yang menyambung ulang sendiri, USB Audio, pengisian baterai, pencarian, lagu tanpa jeda, kunci layar, pembukaan yang cepat, dan memperbarui langsung dari Disc sudah berjalan di Disc sungguhan. Fitur yang lebih baru sebagian baru lulus di simulator; [daftarnya ada di sini](../README.md#yang-perlu-dipastikan-di-disc). Cadangkan isi kartu TF dulu, dan mulai mendengarkan dengan volume rendah. Aplikasi pihak ketiga di Disc berjalan dengan akses penuh ke sistem, jadi pasang hanya dari sumber yang kamu percaya. Jangan memakai 1.1.0, karena Disc bisa memulai ulang.
+> **Versi 1.12.2.** Memutar lagu, lirik lewat Wi-Fi, unduh banyak lirik sekaligus, headphone Bluetooth yang menyambung ulang sendiri, USB Audio, pengisian baterai, pencarian, lagu tanpa jeda, kunci layar, pembukaan yang cepat, dan memperbarui langsung dari Disc sudah berjalan di Disc sungguhan. Fitur yang lebih baru sebagian baru lulus di simulator; [daftarnya ada di sini](../README.md#yang-perlu-dipastikan-di-disc). Cadangkan isi kartu TF dulu, dan mulai mendengarkan dengan volume rendah. Aplikasi pihak ketiga di Disc berjalan dengan akses penuh ke sistem, jadi pasang hanya dari sumber yang kamu percaya. Jangan memakai 1.1.0, karena Disc bisa memulai ulang.
 
 ## Siapkan
 - Snowsky Disc dengan firmware terbaru. Pastikan ada menu **Settings → App management**. Kalau belum ada, [perbarui firmware](https://www.fiio.com/newsinfo/1111807.html) dulu. Aplikasi sejenis, Disc Albums, meminta V2.73 ke atas.
@@ -111,7 +111,7 @@ Ketuk ikon roda gigi di beranda. Yang paling sering dibuka ada di tiga petak pal
 | **Suara** | Crossfeed, Jaga telinga, Lanjut otomatis |
 | **Tampilan** | Mode malam, Warna menu, Huruf menu, Ukuran lirik, Terjemahan lirik, Latar lirik, Bahasa |
 | **Layar & kunci** | Kapan layar mati, juga saat membaca lirik, dan layar kunci |
-| **Lirik & internet** | Wi-Fi, Pakai Wi-Fi Disc, Lirik online, Sumber cadangan, Unduh lirik semua lagu, Kabar versi baru |
+| **Lirik & internet** | Wi-Fi, Pakai Wi-Fi Disc, Lirik online, Sumber cadangan, Terjemahan online, Unduh lirik semua lagu, Kabar versi baru |
 | **Disc & bantuan** | Baterai, Penyimpanan, Setelan dari Disc, Cek perangkat, Cara pakai |
 | **Tentang Rimakata** | Versi, Cek pembaruan, Yang baru |
 
@@ -164,7 +164,8 @@ Pertanyaan volume dan pengingat bisa dimatikan di **Pengaturan → Suara → Jag
 | Mengatur layar kunci | **Pengaturan → Layar & kunci**: **Kunci layar** untuk menyalakan atau mematikannya, **Lama layar kunci**, dan **Mulai mengunci** |
 | Mengganti warna di belakang lirik | `•••` → **Latar lirik** di layar lirik, atau **Pengaturan → Tampilan** |
 | Huruf lirik lebih besar | `•••` → **Ukuran lirik** di layar lirik, atau **Pengaturan → Tampilan** |
-| Menampilkan atau menyembunyikan terjemahan lirik | `•••` → **Terjemahan lirik** di layar lirik, atau **Pengaturan → Tampilan**. Hanya ada kalau file liriknya memuat dua bahasa: tiap baris dua kali dengan waktu yang sama, aslinya dulu |
+| Menerjemahkan lirik | `•••` → **Terjemahan lirik** di layar lirik, lalu **Pakai**. Liriknya dikirim ke MyMemory, sekitar 7 lagu sehari. Sisa jatahnya ada di **Pengaturan → Lirik & internet → Terjemahan online**. Kalau file liriknya sudah memuat dua bahasa, itu yang dipakai, tanpa internet |
+| Menyembunyikan terjemahan lirik | `•••` → **Terjemahan lirik** di layar lirik, atau **Pengaturan → Tampilan** |
 | Tulisan di menu lebih besar | **Pengaturan → Tampilan → Huruf menu → Besar** |
 | Layar tidak menyilaukan di malam hari | **Pengaturan → Tampilan → Mode malam**, lalu **Menurut jam** atau **Selalu**. Kecerahannya kamu pilih sendiri. **Menurut jam** baru bekerja setelah jamnya diketahui, lihat baris berikut |
 | Melihat jam dan tanggal di layar kunci | Pakai Wi-Fi sekali setelah Disc dinyalakan: buka lirik lagu yang belum punya lirik di kartu, atau ketuk **Cek pembaruan**. Jam Disc sendiri bisa kembali ke tahun 2020 begitu dinyalakan, jadi Rimakata membaca jam dari jawaban server |
@@ -251,6 +252,7 @@ Lirik, playlist, dan pengaturanmu tetap ada. Setelah pembaruan, koleksi bisa dib
 | "Wi-Fi gagal tersambung" | Dekati router, lalu ketuk **Coba lagi**. Kalau sandinya salah, ketuk **Pilih Wi-Fi** dan ketik lagi. Jaringan khusus WPA3 dan Wi-Fi kantor yang meminta nama pengguna belum didukung. |
 | "Lirik tidak ditemukan" | Periksa judul, artis, dan album di tag lagu, lalu ketuk **Cari lagi**. Tanpa itu, Rimakata baru mencari lagi setelah 14 hari, atau setelah lagunya diputar 10 kali bila jam Disc kembali ke tahun 2020. Kalau memang belum ada di LRCLIB, nyalakan **Pengaturan → Lirik & internet → Sumber cadangan**, atau pakai file `.lrc`. |
 | "Kartu TF tidak bisa ditulis" saat mengunduh lirik | Kartunya penuh, terkunci, atau perlu diperiksa di komputer. Lihat sisa ruangnya di **Pengaturan → Disc & bantuan → Penyimpanan**. Lirik yang sudah diunduh tetap ada; setelah kartunya beres, ketuk **Coba lagi**. |
+| Terjemahan lirik tidak muncul | Buka `•••` di layar lirik; alasannya tertulis di bawah **Terjemahan lirik**. **Habis untuk hari ini:** jatahnya kembali paling lama 24 jam kemudian. **Tidak ada internet:** periksa Wi-Fi-nya. **Belum ada jawaban:** layanannya sedang terganggu. Keduanya dicoba lagi sendiri; untuk mencobanya sekarang juga, matikan lalu nyalakan lagi **Terjemahan lirik** di menu itu. **Sudah dalam bahasa ini:** liriknya dianggap sudah berbahasa sama dengan menu. Barisnya tidak ada di menu? Berarti liriknya tanpa waktu, atau **Lirik online** kamu tolak. |
 | Lirik tidak bergerak dan tertulis "Tanpa waktu, geser sendiri" | Yang ditemukan baru kata-katanya, tanpa catatan waktu. Geser dengan jari, atau ketuk ikon putar ulang di kiri bawah untuk mencari yang sinkron. |
 | Tertulis "Instrumental" padahal lagunya berlirik | Catatan di LRCLIB keliru. Ketuk **Buka file .lrc** untuk memakai lirik sendiri. |
 | Lirik terlalu cepat atau lambat | Ketuk ikon pengatur di kiri bawah layar lirik, lalu − atau +. |

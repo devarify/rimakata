@@ -4,7 +4,7 @@ Halaman ini menjelaskan apa saja yang dibaca, disimpan, dan dikirim Rimakata, se
 
 ## Ringkasnya
 - Tidak ada akun, iklan, atau pelacakan.
-- Yang dihubungi sendiri hanya [LRCLIB](https://lrclib.net), untuk mencari lirik. Ini bisa dimatikan. Server kedua, [LRCMux](https://lrcmux.dev), baru dihubungi kalau kamu menyalakan **Sumber cadangan**. GitHub hanya dihubungi saat kamu mengetuk **Cek pembaruan**, atau sekali sehari kalau kamu menyalakan **Kabar versi baru**.
+- Yang dihubungi sendiri hanya [LRCLIB](https://lrclib.net), untuk mencari lirik. Ini bisa dimatikan. Server kedua, [LRCMux](https://lrcmux.dev), baru dihubungi kalau kamu menyalakan **Sumber cadangan**, dan [MyMemory](https://mymemory.translated.net) kalau kamu menyalakan **Terjemahan online**. GitHub hanya dihubungi saat kamu mengetuk **Cek pembaruan**, atau sekali sehari kalau kamu menyalakan **Kabar versi baru**.
 - Sandi Wi-Fi tidak pernah dikirim dan tidak pernah ditulis ke laporan.
 - Setelan dan basis data Disc hanya dibaca. Firmware tidak diubah.
 
@@ -13,15 +13,16 @@ Halaman ini menjelaskan apa saja yang dibaca, disimpan, dan dikirim Rimakata, se
 |---|---|
 | Judul, artis, album, dan durasi lagu yang diputar serta sampai 5 lagu berikutnya di antrean | Saat layar lirik atau kartu lirik dibuka dan lirik sinkron lagu itu belum ada di kartu |
 | Judul, artis, album, dan durasi tiap lagu dari album, playlist, atau koleksi yang kamu pilih, kecuali yang liriknya sudah ada | Setelah kamu mengetuk **Unduh lirik**, lalu **Mulai** (sejak 1.8.0) |
+| Baris-baris lirik lagu yang kamu buka, dan bahasa menu Rimakata. Judul, artis, dan nama file tidak ikut | Hanya kalau kamu menyalakan **Terjemahan online**: selagi layar lirik terbuka dan menyala, dan bukan untuk lagu yang dikenali sudah berbahasa sama (sejak 1.12.2) |
 | Permintaan daftar rilis dan file aplikasinya, tanpa data apa pun tentangmu atau lagumu | Saat kamu mengetuk **Cek pembaruan** atau **Perbarui** (sejak 1.6.0) |
 | Permintaan daftar rilis yang sama, tanpa file aplikasinya | Paling banyak sekali sehari, hanya kalau kamu menyalakan **Kabar versi baru** (sejak 1.12.0) |
-| Nama dan versi aplikasi (`Rimakata/1.12.1`) | Bersama semua permintaan di atas |
+| Nama dan versi aplikasi (`Rimakata/1.12.2`) | Bersama semua permintaan di atas |
 
 Seperti semua server, yang dihubungi juga melihat alamat internetmu. Permintaannya lewat HTTPS dan sertifikat servernya diperiksa. Kalau server lirik meminta waktu istirahat, Rimakata menurutinya. Tidak ada laporan atau statistik yang dikirim; `laporan.txt` dan `jejak.txt` hanya ada di kartumu sampai kamu sendiri membagikannya.
 
 **Jam dan tanggal di layar kunci** tidak menambah apa pun yang dikirim. Setiap jawaban server menyebutkan jamnya, dan Rimakata membacanya dari jawaban untuk permintaan di tabel di atas. Tidak ada yang dihubungi hanya untuk mengetahui jam, dan jam Disc tidak diubah.
 
-**Menolak pencarian lirik:** ketuk **Pengaturan → Lirik & internet → Lirik online** sampai tertulis **Tidak**. Pencarian dan unduhan lirik yang sedang berjalan langsung berhenti. Setelah itu, Rimakata hanya memakai lirik di kartu dan di dalam file lagu. Wi-Fi baru menyala kalau kamu sendiri membuka **Pengaturan → Lirik & internet → Wi-Fi** atau mengetuk **Cek pembaruan**, atau kalau **Kabar versi baru** menyala.
+**Menolak pencarian lirik:** ketuk **Pengaturan → Lirik & internet → Lirik online** sampai tertulis **Tidak**. Pencarian dan unduhan lirik yang sedang berjalan langsung berhenti, dan tidak ada lagi yang diterjemahkan. Setelah itu, Rimakata hanya memakai lirik di kartu dan di dalam file lagu. Wi-Fi baru menyala kalau kamu sendiri membuka **Pengaturan → Lirik & internet → Wi-Fi** atau mengetuk **Cek pembaruan**, atau kalau **Kabar versi baru** menyala.
 
 ### Pembaruan
 Rimakata tidak mengecek versi baru dengan sendirinya, kecuali kamu menyalakan **Pengaturan → Lirik & internet → Kabar versi baru**. Pilihan itu mati sejak awal. Setelah dinyalakan, daftar rilis dibaca paling banyak sekali sehari, selagi Wi-Fi menyala untuk lirik; kalau tiga hari tidak ada kesempatan seperti itu, Wi-Fi dinyalakan sebentar untuk itu saja. Disc lupa tanggalnya setiap kali dimatikan; selama itu, sepuluh kali pemakaian dianggap tiga hari. Yang terjadi sesudahnya hanya sebuah titik di ikon roda gigi. Tidak ada yang diunduh atau dipasang sampai kamu mengetuk **Perbarui**.
@@ -43,6 +44,18 @@ Yang perlu kamu tahu sebelum menyalakannya, menurut keadaan pada 28 Desember 202
 - Layanan-layanan itu ditanyai lewat jalur yang tidak didokumentasikan pemiliknya, jadi sumber ini bisa berhenti bekerja sewaktu-waktu.
 
 Mengetuknya sekali lagi langsung mematikannya. Pencarian yang sedang berjalan ikut dihentikan, juga untuk lagu-lagu berikutnya. Lirik yang sudah tersimpan di kartu tetap ada.
+
+### Terjemahan online
+Mati sejak awal. Sebelum dinyalakan, sebuah halaman menyebutkan apa yang dikirim, ke mana, dan batasnya. Setelah itu, baris-baris lirik yang kamu buka dikirim ke [MyMemory](https://mymemory.translated.net), layanan milik Translated di Italia, untuk diterjemahkan. Tiap baris hanya dikirim sekali, dan hasilnya disimpan di Disc; ia baru dikirim lagi kalau jawabannya tidak sampai atau tidak bisa dipakai, kalau bahasa menunya diganti, atau kalau memori Disc terlalu penuh untuk menyimpannya (sisa 16 MB atau kurang). Permintaan yang sudah dimulai saat kamu menutup layar liriknya masih diselesaikan. Lagu yang dikenali sudah berbahasa sama dengan menu tidak dikirim. Kalau Rimakata tidak mengenali bahasanya, liriknya tetap dikirim, dan layanannya yang menjawab bahwa bahasanya sudah sama.
+
+Yang perlu kamu tahu sebelum menyalakannya, menurut [syarat layanannya](https://mymemory.translated.net/terms-and-conditions) pada 31 Desember 2026:
+- **Teks yang dikirim disimpan jangka panjang di sana**, dipakai untuk memperbaiki layanan mereka dan mitranya, dan bisa diteruskan ke mesin penerjemah mitra itu.
+- Alamat internet dan waktunya bisa ikut dicatat.
+- [Tanpa akun, jatahnya](https://mymemory.translated.net/doc/usagelimits.php) 5.000 huruf sehari, sekitar 7 lagu.
+
+Judul, artis, dan nama file tidak ikut dikirim, kecuali kalau tertulis sebagai baris di dalam liriknya sendiri. Alamat surel tidak pernah dikirim: MyMemory memberi jatah sepuluh kali lebih banyak kepada yang menyebutkan alamat surelnya, tetapi Rimakata sengaja tidak menawarkannya.
+
+Mematikannya berlaku seketika: tidak ada baris baru yang dikirim, dan terjemahan dari internet tidak ditampilkan lagi. Yang sudah tersimpan di Disc tetap ada untuk dipakai kalau kamu menyalakannya lagi.
 
 ## Yang diberitahukan ke headphone Bluetooth
 Supaya tombol di headphone bekerja, Rimakata mendaftar sebagai pemutar di layanan Bluetooth milik Disc sendiri (sejak 1.12.0). Headphone hanya diberi tahu apakah musik sedang berjalan atau dijeda. Judul, artis, dan panjang lagu tidak dikirim ke sana.
@@ -66,7 +79,7 @@ File Wi-Fi itu memang berisi sandi, jadi begini perlakuannya:
 ## Yang disimpan
 | Tempat | Isi |
 |---|---|
-| `/usr/data/rimakata` di memori Disc | Lagu dan posisi terakhir, pilihan di Pengaturan, kapasitas baterai yang terukur, alamat headphone Bluetooth terakhir, daftar koleksi, berapa kali tiap lagu kamu dengarkan, rangkuman tiap bulan, rata-rata pemakaian baterai, 20 daftar yang terakhir kamu putar, equalizer dan crossfeed untuk tiap headphone dan DAC, tempat terakhir di lagu yang lebih dari 20 menit, jam yang terakhir disebut server, antrean yang kamu ubah sendiri, geseran waktu lirik, lirik unduhan tanpa waktu, jaringan Wi-Fi yang ditambahkan di Rimakata, versi yang terakhir dibuka, kapan versi baru terakhir dicek dan nomornya, kecerahan layar biasa selama mode malam meredupkannya, dan tiga tanda: kunjungan yang belum ditutup, setelan yang gagal dibaca, dan chip Bluetooth yang perlu dinyalakan dengan cara lama |
+| `/usr/data/rimakata` di memori Disc | Lagu dan posisi terakhir, pilihan di Pengaturan, kapasitas baterai yang terukur, alamat headphone Bluetooth terakhir, daftar koleksi, berapa kali tiap lagu kamu dengarkan, rangkuman tiap bulan, rata-rata pemakaian baterai, 20 daftar yang terakhir kamu putar, equalizer dan crossfeed untuk tiap headphone dan DAC, tempat terakhir di lagu yang lebih dari 20 menit, jam yang terakhir disebut server, antrean yang kamu ubah sendiri, geseran waktu lirik, lirik unduhan tanpa waktu, terjemahan lirik dan jatahnya, jaringan Wi-Fi yang ditambahkan di Rimakata, versi yang terakhir dibuka, kapan versi baru terakhir dicek dan nomornya, kecerahan layar biasa selama mode malam meredupkannya, dan tiga tanda: kunjungan yang belum ditutup, setelan yang gagal dibaca, dan chip Bluetooth yang perlu dinyalakan dengan cara lama |
 | `apps/rimakata` di kartu TF | Playlist, sampul yang diperkecil, `laporan.txt`, `jejak.txt`, dan `jejak-lalu.txt` |
 | Di samping lagu | Lirik unduhan yang sinkron (`.lrc`) |
 
@@ -76,6 +89,7 @@ File Wi-Fi itu memang berisi sandi, jadi begini perlakuannya:
 - Antrean yang kamu susun sendiri disimpan dengan nomor yang sama (`antrean`), tanpa judul dan tanpa nama file. File itu dihapus begitu kamu memutar daftar lain.
 - Tempat terakhir di lagu panjang disimpan dengan nomor yang sama, paling banyak untuk 100 lagu.
 - **Terakhir diputar** (`riwayat`, sejak 1.9.0) disimpan dengan namanya, karena tanpa nama halamannya tidak bisa dibuka lagi: nama album, artis, genre, playlist, atau folder, dan kata yang kamu cari. Paling banyak 20, dan yang lebih lama dihapus. File itu hanya ada di memori Disc, tidak di kartu. Isinya tidak pernah dikirim, dan tidak ikut ditulis di `laporan.txt` maupun `jejak.txt`.
+- Terjemahan dari internet (folder `terjemah`, sejak 1.12.2) disimpan dengan nomor yang dihitung dari liriknya, tanpa judul. Isinya hanya baris-baris terjemahannya. Di sebelahnya, `jatah` memuat berapa huruf yang sudah dikirim dan kapan jatah barunya datang.
 - Pilihan suara untuk tiap headphone dan DAC (`suara`, sejak 1.9.0) disimpan dengan nomor yang dihitung dari alamat headphone atau nama DAC-nya, tanpa alamat dan nama itu sendiri. Paling banyak untuk 50 alat.
 - `wifi.txt` dihapus dari kartu setiap kali Rimakata dibuka, baik isinya bisa dipakai maupun tidak.
 - `jejak.txt` memuat langkah aplikasi beserta waktunya, sisa memori, dan nama DAC USB. Sejak 1.5.0 juga berapa lama Wi-Fi menyambung dan lirik dicari, dan berapa banyak jaringan yang terlihat. Sejak 1.9.0 juga di tahap mana Wi-Fi gagal menyambung, serta ukuran dan sisa ruang kartu dan memori Disc. Nama lagu, nama Wi-Fi, dan alamat perangkat tidak ditulis. Sejak 1.12.0 juga tombol headphone yang ditekan, rata-rata pemakaian baterai, dan hasil pengecekan versi. `jejak-lalu.txt` adalah jejak kunjungan sebelumnya, `jejak-restart.txt` kunjungan terakhir yang terputus, dan `jejak-menyala.txt` disimpan kalau Disc tidak mau mati; jenis isinya sama.
@@ -93,6 +107,7 @@ Kodenya ada di repositori ini. Tempat yang paling berguna untuk dibaca:
 |---|---|
 | Alamat yang dihubungi | [`src/main.c`](../src/main.c) |
 | Yang dikirim, dan pemeriksaan sertifikat | [`src/lyrics.c`](../src/lyrics.c), [`src/http.c`](../src/http.c) |
+| Lirik yang dikirim untuk diterjemahkan | [`src/translate.c`](../src/translate.c) |
 | Perlakuan terhadap sandi Wi-Fi | [`src/wifi.c`](../src/wifi.c), [`src/wifi.sh`](../src/wifi.sh) |
 | Pembaruan dan tanda tangannya | [`src/update.c`](../src/update.c), [`assets/pembaruan.pub`](../assets/pembaruan.pub) |
 | Isi laporan | [`src/report.c`](../src/report.c) |

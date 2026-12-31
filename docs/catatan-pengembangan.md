@@ -20,6 +20,7 @@ Tujuannya pemutar musik dengan lirik berjalan untuk Snowsky Disc (layar bulat 36
 | Tag dibaca sendiri (`src/tags.c`) | Fungsi info ringkas milik firmware tidak memberi data yang bisa dipakai (lihat 1.0.0). Decoder juga jadi khusus untuk pemutar. |
 | Rimakata tidak berjalan bersama player bawaan | Firmware menghentikan `mq_player` saat aplikasi pihak ketiga dibuka dan memulihkannya saat ditutup. SDK baru mengusulkan mode layanan untuk player bawaan; mode itu belum ada. Karena itu Rimakata harus menjadi player lengkap. |
 | Lirik dari LRCLIB | Permintaan awal pengguna adalah sumber seperti Musixmatch. Pengguna lalu menyetujui LRCLIB. |
+| Terjemahan lirik oleh MyMemory, mati sejak awal, dengan jatah yang disebut di layar (1.12.2) | Pilihan pengguna, setelah melihat bahwa hampir semua file liriknya hanya satu bahasa; yang lain dibandingkan di [1.12.2](#1122) |
 | LRCMux sebagai sumber cadangan yang mati sejak awal (1.4.0) | Pengguna meminta Genius dan YouTube. API resmi keduanya tidak memberi lirik; alasannya ada di [riwayat 1.4.0](#sumber-lirik-lain) |
 | Pencocokan ketat: judul, artis, dan durasi (selisih kurang dari 3 detik) | Lirik yang salah lebih mengganggu daripada tidak ada lirik. Kalau ragu, tidak ditampilkan. |
 | Wi-Fi jalur utama, `.lrc` jalur cadangan | Permintaan pengguna. Hasil unduhan disimpan sebagai `.lrc` di samping lagu, jadi Wi-Fi hanya perlu sekali. File yang sudah ada tidak pernah ditimpa. |
@@ -522,6 +523,46 @@ Pengguna ingin mencoba pembaruan dari Disc, jadi perlu versi yang lebih baru dar
 | "Lyrics background" terpotong di menu lirik berbahasa Inggris. Sudah ada di 1.6.0 | Di menu itu cukup "Background" |
 | Tidak ada pengujian yang tahu kalau isi playlist diberi nama sebelum benar-benar ada di kartu | Kartu tiruannya sekarang menolak file seperti itu |
 
+### 1.12.2
+**Terjemahan online.** Nomornya pilihan pemilik proyek. 1.12.1 hanya menampilkan terjemahan yang sudah ada di file lirik. Di kartu pengguna tidak satu pun dari 392 file `.lrc` memuatnya: LRCLIB hampir selalu hanya punya bahasa aslinya. Pengguna lalu memilih supaya Rimakata menerjemahkannya lewat internet, asalkan batasnya disebut.
+
+Layanan yang dibandingkan pada 31 Desember 2026:
+
+| Layanan | Jatah gratis | Kenapa ya atau tidak |
+|---|---|---|
+| [MyMemory](https://mymemory.translated.net/doc/usagelimits.php) | 5.000 huruf sehari, tanpa akun | **Dipakai.** Satu-satunya yang ditemukan yang boleh dipanggil program tanpa akun atau kunci, dan mengenal bahasa Indonesia |
+| [DeepL](https://support.deepl.com/hc/en-us/articles/360021200939-DeepL-API-Free), Google Cloud, Azure | 500.000 sampai 2 juta huruf sebulan | Tiap pengguna harus membuat akun, umumnya dengan kartu pembayaran, lalu mengetik kunci yang panjang di layar 360 piksel. Satu kunci bersama di dalam program bisa dibaca siapa pun |
+| LibreTranslate | Yang dihosting berbayar | Memasang server sendiri terlalu banyak diminta dari pengguna |
+| Alamat Google Terjemahan yang tidak resmi | Tidak disebut | Tidak diizinkan, dan bisa berhenti kapan saja |
+
+| Keputusan | Alasan |
+|---|---|
+| Batasnya disebut di halaman izin, di Pengaturan, dan di menu lirik | Permintaan pengguna. "Sekitar 7 lagu" dihitung dari lirik di kartunya: rata-rata 702 huruf tiap lagu setelah baris yang berulang dibuang |
+| Alamat surel tidak ditawarkan, walau jatahnya menjadi sepuluh kali | Data pribadi tidak pernah keluar dari Disc, juga dengan izin |
+| Dikirim per potongan paling besar 480 byte, satu per satu | Layanannya menolak lebih dari 500 byte, dan [syaratnya](https://mymemory.translated.net/terms-and-conditions) melarang menerjemahkan lebih dari satu paragraf sekaligus |
+| Bahasa yang sama dikenali di Disc | Mengirim lagu Indonesia ke penerjemah Indonesia hanya membuang jatah |
+| Jatahnya dihitung di Disc | Layanannya baru memberi tahu setelah habis. Yang dijawab dengan kesalahan tidak dihitung, jadi angkanya bisa sedikit lebih besar daripada yang sebenarnya |
+| Disimpan di memori Disc, bukan di samping lagunya | Kartu pengguna tidak ditulisi tanpa diminta, dan terjemahan mesin tidak boleh tampak seperti lirik aslinya |
+| Tidak ada unduhan terjemahan untuk seluruh album | Jatahnya habis dalam satu album, dan lagu yang sedang dibuka tidak kebagian |
+
+Yang ditemukan selama membuatnya:
+
+| Yang terjadi | Sekarang |
+|---|---|
+| Semua pengujian dengan server tiruan lulus, tetapi layanan yang sesungguhnya ditolak. Sertifikatnya ditandatangani Amazon, yang belum ada di daftar kepercayaan Rimakata | Lima sertifikat akar ditambahkan (`tools/make_roots.py`), dan bagian uji `jaringan` memastikan semuanya ada |
+| Jatahnya dianggap kembali tengah malam UTC, sedangkan layanannya menyebut waktunya sendiri, bisa sampai 24 jam | `jatah` menyimpan kapan jatah barunya datang, menurut jawaban layanannya |
+| "Jatah terjemahan habis" hanya muncul kalau jatahnya habis selagi layar lirik terbuka. Kalau sudah habis sebelumnya, atau kabarnya datang saat layar mati, tidak ada yang tahu kenapa terjemahannya tidak ada | Disebut sekali, saat liriknya dilihat |
+| Setelah lama tanpa Wi-Fi, percobaan berikutnya bisa sejam lagi. Di rumah, menunya tetap menyebut "Tidak ada internet" walau lirik lagu itu sendiri baru saja datang lewat Wi-Fi | Tanpa sambungan selalu dicoba lagi tiap 5 menit, dan seketika begitu pencarian lirik mendapat sambungan (`translate_connected`). Yang makin lama hanya jeda setelah jawaban yang tidak berguna |
+| Beberapa tulisan di menu terpotong, misalnya "Wi-Fi belum…" | Kalimatnya dipendekkan, dan semua tulisan yang bisa muncul di baris itu diperiksa muat dalam empat bahasa |
+| Satu potongan yang sudah berbahasa sama membuat seluruh lagunya dianggap begitu. Lagu dua bahasa berhenti diterjemahkan di tengah, untuk seterusnya (peninjauan) | Jawaban itu hanya berlaku untuk baris-baris di potongannya |
+| Layar menitipkan pekerjaan ke utas jaringan, dan utas itu menyalakan Wi-Fi tanpa bertanya lagi. Tanpa sambungan, tiap lagu yang dilihat sekilas menyalakan radionya sekali lagi. Yang keluar dari layar lirik lalu kembali membaca "Sedang diterjemahkan", padahal tidak ada yang berjalan (peninjauan) | Tepat sebelum Wi-Fi menyala utas itu bertanya (`due` di `src/translate.c`) apakah masih diinginkan, dan berapa lama lagi. Sambungan yang gagal diingat walau tidak ada yang melihat |
+| Berpindah lagu di tengah permintaan membuang jawabannya, dan jatah yang ditampilkan tidak berkurang (peninjauan) | Yang sudah berangkat dihitung (`HTTP_UNHEARD` di `src/http.h`) |
+| Karena perbaikan di atas, pekerjaan lain sempat menyela di jeda 1,5 detik sebelum terjemahannya dimulai. Yang terberat: selama **Unduh lirik** menunggu server lirik yang sibuk, terjemahannya ikut menunggu sampai dua menit (peninjauan kedua) | Selama ada terjemahan yang akan datang, **Unduh lirik** dan pengecekan versi baru tidak dimulai (`run` di `src/lyrics.c`) |
+| Di album yang liriknya belum ada, terjemahan lagu pertama menunggu pencarian lirik sampai lima lagu berikutnya: 5 detik dengan server yang butuh 0,7 detik tiap jawaban (peninjauan kedua) | Didahulukan, juga di tengah pencarian itu (`beside_step`) |
+| Layar lirik yang dibuka setengah detik di tengah lagu tetap menyalakan Wi-Fi, karena 1,5 detiknya dihitung sejak lagunya mulai (peninjauan kedua) | Dihitung sejak layarnya dibuka |
+
+**Tentang MyMemory:** `langpair=Autodetect|id` mengenali bahasanya sendiri. Baris baru di dalam teks dipertahankan. Bahasa yang sama dijawab HTTP 200 dengan `responseStatus` 403. Jatah yang habis, menurut [laporan orang lain](https://github.com/terryyin/translate-python/issues/84), dijawab 429 dengan sisa waktunya; itu belum pernah dialami sendiri. Jatahnya tampaknya dihitung untuk tiap alamat internet, jadi dua Disc di rumah yang sama berbagi.
+
 ### 1.12.1
 **Terjemahan lirik**, atas permintaan pengguna, dan ketukan ganda pada baris Bluetooth. Sisanya memperbaiki perpindahan headphone.
 
@@ -972,6 +1013,10 @@ Bagian uji mana yang menjaga fitur mana ada di [peta fitur](fitur.md).
 
 Basis data Disc dibuat oleh `tests/make_stock.py`; `tests/alat/sqlite3` menggantikan perintah `sqlite3` firmware.
 
+**Hasil 1.12.2:** 96.596 pemeriksaan di PC dalam 187 bagian, 5.599 pemeriksaan layar sebagai kode MIPS dalam 38 bagian, dan inti, pemutar, sampul, serta jejak juga sebagai kode MIPS. Program yang dirilis dijalankan apa adanya dengan layar dan jari tiruan, 59 pemeriksaan, dan versi-versi yang sudah beredar mengambil versi ini lalu membukanya sendiri. ThreadSanitizer untuk bagian yang baru hanya menunjuk kode uji. Tiap perbaikan dicoba juga dengan merusaknya lagi di salinan; kalau itu tidak ketahuan, ujinya yang dipertajam. Semuanya lulus pada akhirnya; dua hal gagal dulu, dan sebabnya ujinya sendiri:
+- File baru di `src` yang dipakai uji inti juga harus masuk ke daftar di `tests/mips.sh`. `semua` dan `bangun` tidak memakai daftar itu, jadi baru `mips` yang menemukannya.
+- Uji tombol headphone menghitung utas tepat sesudah `pthread_join`. Sistem membangunkan penunggunya sedikit sebelum utas itu hilang dari `/proc/self/task`, dan di emulator yang sibuk selisihnya cukup untuk salah hitung: 16 dari 60 kali. Sekarang ia menunggu utas itu sungguh hilang, dan 60 dari 60 kali lulus.
+
 **Hasil 1.12.1:** 90.374 pemeriksaan di PC dalam 175 bagian, 5.133 pemeriksaan layar sebagai kode MIPS dalam 37 bagian, dan inti, pemutar, sampul, serta jejak juga sebagai kode MIPS. Program yang dirilis dijalankan apa adanya dengan layar dan jari tiruan, 59 pemeriksaan, dan versi-versi yang sudah beredar mengambil versi ini lalu membukanya sendiri. Semuanya lulus pada akhirnya; empat uji gagal dulu, dan sebabnya selalu ujinya sendiri:
 - Halaman **Yang baru** masih dicari dengan isi versi sebelumnya. Jalankan `layar-tentang*` begitu `assets/yang-baru.txt` berubah, sebelum pemeriksaan lengkap.
 - Sesudah lagu terakhir, lanjutannya dipilih acak dari seluruh kartu, dan kali ini yang terpilih file yang sengaja rusak. Di Disc itu juga bisa terjadi: lagu rusak yang terpilih sendiri menghentikan musik dengan pesan, selama layarnya menyala.
@@ -1035,6 +1080,7 @@ Setiap baris berisi detik sejak dibuka, memori yang masih tersedia, dan langkahn
   - `joined but no address`: tersambung, tetapi router tidak memberi alamat.
   - `another program has it`: Wi-Fi sedang dipegang program lain.
   - `looking called off`: pencarian jaringannya dibatalkan, bukan gagal.
+- **`translation: … lines, … requests in … ms, …% of the day left`** (sejak 1.12.2): satu giliran terjemahan online, dihitung sejak Wi-Fi tersambung. `0 requests`: tidak ada sambungan; sebabnya di baris `wifi:` di atasnya. `0 lines` dengan sedikitnya satu permintaan: jawabannya tidak bisa dipakai, lagunya sudah berbahasa sama, atau lagunya diganti sebelum jawabannya datang. Dua yang pertama disebut di `laporan.txt`: `translation from …: 200, the same language, after … ms`. Angka di tengahnya jawaban server; `-2` berarti permintaannya berangkat tetapi jawabannya tidak sampai, `-1` berarti berangkat pun tidak.
 - **`storage: card … of … MB left, … ms; inside …`**: ruang kartu dan memori Disc, dan berapa lama kartunya butuh untuk menjawab.
 - **`sound: equalizer …, crossfeed …`**: pilihan suara berganti karena alatnya berganti.
 - **`bluetooth: back soon, the music goes on`**: headphone kembali dalam dua menit, jadi lagunya diteruskan.
@@ -1042,7 +1088,7 @@ Setiap baris berisi detik sejak dibuka, memori yang masih tersedia, dan langkahn
 - **`report`**: sebuah laporan mulai ditulis. Langkah-langkah di atasnya juga ada di akhir `laporan.txt`.
 - **`battery: music through … takes … mA, … % an hour, in the dark`**: rata-rata pemakaian baterai dengan layar mati, setelah menit-menit pertama lalu tiap jam.
 - **`update: a newer version was heard of`** dan **`this is the newest`**: hasil Kabar versi baru.
-- **`page N`**: halaman yang dibuka, menurut urutan `screen_id` di `src/ui.c`. Sejak 1.12.0 juga 52 Suara, 53 Tampilan, 54 Disc & bantuan, 55 Yang baru, 56 Rangkuman bulanan, 57 satu bulan.
+- **`page N`**: halaman yang dibuka, menurut urutan `screen_id` di `src/ui.c`. Sejak 1.12.0 juga 52 Suara, 53 Tampilan, 54 Disc & bantuan, 55 Yang baru, 56 Rangkuman bulanan, 57 satu bulan. Sejak 1.12.2 juga 58 Terjemahan online.
 - **`the Disc was not switched off: …`**, baris terakhir `jejak-menyala.txt`: Rimakata sudah menutup semuanya dan meminta Disc mati, tetapi Disc tetap menyala. `poweroff ended with …`: sistem menolak. `it is still on`: perintahnya diterima, tetapi tidak terjadi apa-apa dalam 30 detik.
 - **`crash: signal 11 at …`**: kesalahan kode. Alamatnya bisa dicari dengan `mips-linux-gnu-addr2line`.
 - **Berhenti di tempat lain dengan memori lega**: bandingkan jarak waktunya dengan 10 detik watchdog.
@@ -1081,6 +1127,7 @@ File ini ada di `apps/rimakata/` pada kartu TF. Rimakata menulisnya sendiri saat
 - **USB Audio**: penjaga volumenya, dan DAC selain PD6. Suaranya sudah terbukti di 1.1.4, dan 192 kHz di 1.5.0.
 - **Lanjut otomatis dan timer tidur.** Lagu tanpa jeda sudah terbukti: 12 kali di `jejak.txt` 1.2.1 lewat AkLIAM PD6 (29 sampai 45 ms), dan sekali di 1.3.0 lewat Bluetooth (43 ms).
 - **Mematikan Disc** setelah timer tidur dan setelah lama tidak dipakai (1.5.1), termasuk apakah layarnya tetap gelap sampai mati.
+- **Yang baru di 1.12.2:** terjemahan online. Layanannya sudah menjawab kode yang sama di komputer, tiga detik setelah liriknya dibuka; di Disc belum. Yang paling belum pasti: berapa lama menunggunya lewat Wi-Fi Disc, apakah jatahnya sungguh cukup untuk tujuh lagu, dan kapan tepatnya jatah baru datang.
 - **Yang baru di 1.12.1:** terjemahan lirik, ketukan ganda pada baris Bluetooth, berpindah headphone di tengah lagu, dan melepasnya. Yang paling belum pasti: berapa lama lagunya menunggu sampai headphone yang baru bersuara.
 - **Yang baru di 1.12.0:** rangkuman bulanan, pemakaian baterai, dan Kabar versi baru. Tombol di headphone sudah terbukti untuk jeda, putar, dan lagu berikutnya dengan layar menyala; belum untuk lagu sebelumnya, dan belum dengan layar mati. Yang paling belum pasti: apakah persen tiap jam yang ditampilkan (7,4% lewat Bluetooth) cocok dengan lamanya baterai yang sesungguhnya.
 - **Yang baru di 1.11.0:** papan ketik QWERTY dan teks yang digeser; keduanya sudah terlihat di Disc, kenyamanannya belum diketahui. Yang paling belum pasti: apakah tombol selebar 31 piksel, sekitar 4 mm, kena di huruf yang dimaksud.

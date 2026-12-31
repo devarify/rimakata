@@ -1,4 +1,5 @@
 /* Lyrics search against a local HTTPS server, with pretend Wi-Fi tools. argv: folder, port, ca.pem */
+#include <mbedtls/x509_crt.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,6 +13,7 @@
 #include "lyrics.h"
 #include "store.h"
 #include "fake_song.h"
+#include "translate.h"
 #include "util.h"
 
 static const char *root;
@@ -165,6 +167,157 @@ static void test_many_trouble(void)
     s = fetch(600, 7); CHECK(s.state == FETCH_OVER, TOLD(s)); odd = 2; many_from = 620; CHECK(lyrics_fetch(8, many)); s = wait_over(30000); CHECK(s.state == FETCH_OVER && s.done == 8 && flag("musik/Massal 625.lrc") && flag("musik/Massal 620.lrc"), TOLD(s)); odd = -1;
 }
 
+/* ---- translations ---- */
+
+static http_server translator;
+extern atomic_int test_settle_ms, test_rest_ms;
+/* A line each, two seconds apart. */
+static lrc *sung(const char *rows)
+{
+    static char s[60000]; int n = 0, at = 1; char *copy = text_dup(rows);
+    for (char *p = strtok(copy, "|"); p; p = strtok(NULL, "|"), at += 2) n += snprintf(s + n, sizeof(s) - (size_t)n, "[%02d:%02d.00]%s\n", at / 60, at % 60, p);
+    free(copy); lrc *l = lrc_parse(s, (size_t)n); if (!l) exit(2); return l;
+}
+static translate_state wait_translated(int ms) { translate_state s = translate_get(); for (uint64_t end = now_ms() + (uint64_t)ms; now_ms() < end && (s = translate_get()) == TRANSLATE_BUSY; usleep(5000)) {} return s; }
+static translate_state translated(lrc *l, language to) { translate_song(l, to); translate_ask(true); translate_state s = wait_translated(20000); translate_give(l); return s; }
+static bool means(const lrc *l, int i, const char *text) { const char *a = l->lines[i].also; return text ? a && !strcmp(a, text) : !a; }
+#define MEANS(l, i, text) CHECK(means(l, i, text), "baris %d: %s", i, (l)->lines[i].also ? (l)->lines[i].also : "-")
+static void afresh(const http_server *server, const http_server *second) { translate_ask(false); lyrics_stop(); translate_stop(); lyrics_start(NULL, server, second); translate_start(&translator, NULL); }
+static char *sent(void) { return read_file(at("kirim.txt"), 1 << 20, NULL); }
+/* How often the Wi-Fi was switched on. */
+static int ups(void) { char *s = read_file(at("ups"), 1000, NULL); int n = s ? (int)strlen(s) : 0; free(s); return n; }
+/* Goes on wanting translations until so many more were asked for. */
+static bool asks(int more, int ms) { int n = rows("kirim.txt") + more; for (uint64_t end = now_ms() + (uint64_t)ms; now_ms() < end; usleep(5000)) { translate_ask(true); if (rows("kirim.txt") >= n) return true; } return false; }
+/* The time between the latest requests, as the server saw them. */
+static void between(long long *gap, int count) { char *s = read_file(at("kapan.txt"), 1 << 20, NULL); int k = rows("kapan.txt") - count - 1; long long last = -1; for (char *p = s, *end; p && *p; p = end + (*end == '\n'), --k) { long long t = strtoll(p, &end, 10); if (end == p) break; if (k < 0) *gap++ = t - last; last = t; } free(s); }
+static void day_says(int letters, int days_ago) { char s[60]; translate_ask(false); lyrics_stop(); /* or the last answer would still be counted into it */ snprintf(s, sizeof(s), "%lld %d\n", (long long)(time(NULL) / 86400 - days_ago + 1) * 86400, letters); put("data/jatah", s); }
+/* What is kept of the share: until when it holds, as seconds from now. */
+static long long share_holds(void) { char *s = read_file(at("data/jatah"), 100, NULL); long long t = s ? atoll(s) - (long long)time(NULL) : -1; free(s); return t; }
+static void share_says(int seconds, int letters) { char s[60]; translate_ask(false); lyrics_stop(); snprintf(s, sizeof(s), "%lld %d\n", (long long)time(NULL) + seconds, letters); put("data/jatah", s); }
+#define HILLS "The lamp is on the hill|And you are on your way|♪|Stay with me|The lamp is on the hill|I'll wait for the \"rain\" & the snow"
+
+static void test_translate(const http_server *server, const http_server *second)
+{
+    /* Nothing is sent before it may be, and then each line once: neither the ones that come again nor signs without words. */
+    lrc *l = sung(HILLS); translate_song(l, LANG_ID); usleep(300000); CHECK(translate_get() == TRANSLATE_IDLE && !flag("kirim.txt") && !flag("ups") && !translate_give(l) && translate_left() == 100);
+    translate_ask(true); CHECK(translate_get() == TRANSLATE_BUSY); CHECK(wait_translated(9000) == TRANSLATE_DONE, "%d", (int)translate_get()); CHECK(translate_give(l) && !translate_give(l));
+    MEANS(l, 0, "Arti: The lamp is on the hill"); MEANS(l, 1, "Arti: And you are on your way"); MEANS(l, 2, NULL); MEANS(l, 3, NULL); /* the same as the line itself */ MEANS(l, 4, "Arti: The lamp is on the hill"); MEANS(l, 5, "Arti: I'll wait for the \"rain\" & the snow");
+    char *s = sent(); CHECK(rows("kirim.txt") == 1 && s && strstr(s, "[\"/terjemah/get\", \"Autodetect|id\", 96, \"The lamp is on the hill\\nAnd you are on your way\\nStay with me\\nI'll wait for the \\\"rain\\\" & the snow\", [\"langpair\", \"q\"]]"), "%s", s ? s : "-"); free(s);
+    s = read_file(at("ups"), 100, NULL); CHECK(s && strlen(s) == 1 && radio_off()); free(s); CHECK(translate_left() == 98, "%d", translate_left());
+    /* Opened again, on another day even without a network, it is there at once. In another language it isn't. */
+    lrc_free(l); afresh(server, second); unlink(at("ups")); l = sung(HILLS); translate_song(l, LANG_ID); CHECK(translate_get() == TRANSLATE_DONE && translate_give(l)); MEANS(l, 1, "Arti: And you are on your way"); MEANS(l, 3, NULL); translate_ask(true); usleep(200000); CHECK(rows("kirim.txt") == 1 && !flag("ups") && translate_get() == TRANSLATE_DONE);
+    lrc_free(l); l = sung(HILLS); CHECK(translated(l, LANG_HANT) == TRANSLATE_DONE); MEANS(l, 1, "Arti: And you are on your way"); s = sent(); CHECK(rows("kirim.txt") == 2 && s && strstr(s, "Autodetect|zh-TW")); free(s); lrc_free(l);
+    l = sung("夜の街に雨が降る|君の声が聞こえる|朝が来るまで"); CHECK(translated(l, LANG_HANS) == TRANSLATE_DONE); MEANS(l, 1, "Arti: 君の声が聞こえる"); { char far[9000] = ""; for (int i = 0; i < 14; ++i) sprintf(far + strlen(far), "%s夜の街に雨が降る朝が来るまで%d", i ? "|" : "", i); lrc *m = sung(far); CHECK(translated(m, LANG_ID) == TRANSLATE_DONE); MEANS(m, 13, "Arti: 夜の街に雨が降る朝が来るまで13"); lrc_free(m); } s = sent(); CHECK(s && strstr(s, "Autodetect|zh-CN") && strstr(s, "夜の街に雨が降る\\n君の声が聞こえる\\n朝が来るまで")); free(s); lrc_free(l);
+    /* A song that is in that language already costs nothing. */
+    int before = rows("kirim.txt"); CHECK(radio_off()); unlink(at("ups")); static const struct { language to; const char *words; } own[] = {{LANG_ID, "Aku menunggu di bawah hujan|Kau tak akan datang lagi|Dan malam ini untuk kita|Yang tersisa hanya sunyi"}, {LANG_EN, HILLS}, {LANG_HANS, "夜里的城市下着雨|我听见你的声音|直到早晨"}, {LANG_HANT, "夜裡的城市下著雨|我聽見你的聲音|直到早晨"}};
+    for (size_t i = 0; i < ARRAY_LEN(own); ++i) { l = sung(own[i].words); CHECK(translated(l, own[i].to) == TRANSLATE_OWN && !translate_give(l), "%zu", i); MEANS(l, 0, NULL); lrc_free(l); } usleep(200000); CHECK(rows("kirim.txt") == before && !flag("ups"));
+    l = sung("♪|...|1, 2, 3"); CHECK(translated(l, LANG_ID) == TRANSLATE_NONE && rows("kirim.txt") == before); lrc_free(l);
+    /* The service finds out that it is, and that is remembered; */
+    put("terjemah.txt", "sama"); char many_rows[9000] = ""; for (int i = 0; i < 40; ++i) sprintf(many_rows + strlen(many_rows), "%sbaleni maneh lagune nomer %d", i ? "|" : "", i); l = sung(many_rows); CHECK(translated(l, LANG_ID) == TRANSLATE_OWN); int times_said = rows("kirim.txt") - before; CHECK(times_said >= 2 && times_said <= 3, "%d", times_said); MEANS(l, 0, NULL); afresh(server, second); unlink(at("terjemah.txt")); CHECK(translated(l, LANG_ID) == TRANSLATE_OWN && rows("kirim.txt") == before + times_said); lrc_free(l);
+    /* but only for the lines it said it of: a song in two languages still gets the rest. */
+    put("terjemah.txt", "sama-sebagian"); *many_rows = 0; for (int i = 0; i < 40; ++i) sprintf(many_rows + strlen(many_rows), i < 20 ? "%sbaleni maneh tembange nomer %d" : "%sThe star is over number %d", i ? "|" : "", i); l = sung(many_rows); CHECK(translated(l, LANG_ID) == TRANSLATE_DONE); MEANS(l, 0, NULL); MEANS(l, 39, "Arti: The star is over number 39"); before = rows("kirim.txt"); afresh(server, second); unlink(at("terjemah.txt")); CHECK(translated(l, LANG_ID) == TRANSLATE_DONE && rows("kirim.txt") == before); MEANS(l, 39, "Arti: The star is over number 39"); lrc_free(l); before = rows("kirim.txt");
+    /* A long song goes in pieces that the service accepts, without cutting a line. Called off in the middle, it goes on there. */
+    *many_rows = 0; for (int i = 0; i < 60; ++i) sprintf(many_rows + strlen(many_rows), "%sThe %dth star is über the water", i ? "|" : "", i + 100); l = sung(many_rows); put("pelan.txt", "0.3"); translate_song(l, LANG_ID); translate_ask(true); for (int i = 0; i < 2000 && rows("kirim.txt") < before + 2; ++i) usleep(5000); translate_ask(false); CHECK(radio_off()); usleep(400000);
+    CHECK(translate_get() == TRANSLATE_IDLE && rows("kirim.txt") == before + 2 && translate_give(l), "%d", rows("kirim.txt") - before); MEANS(l, 0, "Arti: The 100th star is über the water"); MEANS(l, 20, "Arti: The 120th star is über the water"); MEANS(l, 59, NULL); unlink(at("pelan.txt"));
+    afresh(server, second); CHECK(translated(l, LANG_ID) == TRANSLATE_DONE); MEANS(l, 0, "Arti: The 100th star is über the water"); MEANS(l, 59, "Arti: The 159th star is über the water"); int pieces = rows("kirim.txt") - before; CHECK(pieces >= 4 && pieces <= 6, "%d", pieces); s = sent(); int most = 0, times = 0; for (char *p = s; p && (p = strstr(p, "\"Autodetect|id\", ")); ++p) { int n = atoi(p + 17); most = n > most ? n : most; } for (char *p = s; p && (p = strstr(p, "The 115th")); ++p) ++times; CHECK(most <= 500 && most > 400 && times == 1, "%d byte, %d kali", most, times); free(s); lrc_free(l);
+    /* What comes back is only text: signs are written out, nothing breaks the page, and an empty line is no translation. */
+    put("terjemah.txt", "aneh"); l = sung("The first one of the four|And the second is for you|The third is all I have|And this is the last of them"); CHECK(translated(l, LANG_ID) == TRANSLATE_DONE); MEANS(l, 0, "Don't \"go\" &lt; x"); CHECK(l->lines[1].also && strlen(l->lines[1].also) <= 400); MEANS(l, 2, NULL); MEANS(l, 3, "Arti: And this is the last of them"); lrc_free(l);
+    /* An answer with fewer lines could stand beside the wrong ones, so it isn't used, nor asked for again. */
+    put("terjemah.txt", "kurang"); before = rows("kirim.txt"); l = sung("The moon is on the river|And the boat is on its way"); CHECK(translated(l, LANG_ID) == TRANSLATE_NONE); MEANS(l, 0, NULL); unlink(at("terjemah.txt")); translate_ask(false); translate_ask(true); usleep(200000); afresh(server, second); CHECK(translated(l, LANG_ID) == TRANSLATE_NONE && rows("kirim.txt") == before + 1); lrc_free(l);
+    /* What was kept is damaged: as if there were nothing. */
+    l = sung("The road is all we have|And the night is in the car"); CHECK(translated(l, LANG_ID) == TRANSLATE_DONE); lrc_free(l); translate_ask(false); lyrics_stop(); /* it may still be writing it down */ before = rows("kirim.txt"); char order[700]; snprintf(order, sizeof(order), "for f in '%s'/data/terjemah/*; do head -c 30 \"$f\" > \"$f.x\"; mv \"$f.x\" \"$f\"; done", root); CHECK(system(order) == 0); afresh(server, second); l = sung("The road is all we have|And the night is in the car"); CHECK(translated(l, LANG_ID) == TRANSLATE_DONE && rows("kirim.txt") == before + 1); MEANS(l, 1, "Arti: And the night is in the car"); lrc_free(l);
+    /* Bytes in there that are no letters are never drawn. */
+    translate_ask(false); lyrics_stop(); snprintf(order, sizeof(order), "LC_ALL=C sed -i 's/Arti: And the night/Arti: \\xff\\xfe night/' '%s'/data/terjemah/*", root); CHECK(system(order) == 0); before = rows("kirim.txt"); afresh(server, second); l = sung("The road is all we have|And the night is in the car"); CHECK(translated(l, LANG_ID) == TRANSLATE_DONE && rows("kirim.txt") == before); MEANS(l, 1, "Arti: ?? night is in the car"); lrc_free(l);
+}
+
+static void test_translate_share(const http_server *server, const http_server *second)
+{
+    int before; lrc *l; static const char *const words = "The kettle is on the stove|And the door is open for you";
+    /* The day's share is used up, in whatever way that is said. It isn't shown as words, and nobody is asked any more today, whatever song it is. */
+    static const char *const full[] = {"habis", "habis-200", "habis-kata", "habis-rinci"}; for (size_t i = 0; i < ARRAY_LEN(full); ++i) {
+        day_says(0, 0); afresh(server, second); before = rows("kirim.txt"); put("terjemah.txt", full[i]); l = sung(words); CHECK(translated(l, LANG_ID) == TRANSLATE_USED_UP && rows("kirim.txt") == before + 1 && translate_left() == 0, "%s: %d", full[i], (int)translate_get()); MEANS(l, 0, NULL); unlink(at("terjemah.txt")); CHECK(radio_off()); unlink(at("ups")); CHECK(share_holds() > 33100 && share_holds() <= 33125, "%s: %lld", full[i], share_holds());
+        lrc *other = sung("Another song is on the air|And the band is on the run"); CHECK(translated(other, LANG_ID) == TRANSLATE_USED_UP); afresh(server, second); CHECK(translated(other, LANG_ID) == TRANSLATE_USED_UP && rows("kirim.txt") == before + 1 && !flag("ups"), "%s", full[i]); lrc_free(other); lrc_free(l); }
+    /* It says itself when there is a new one, and that needn't be at midnight. Until then nobody asks; and from then on it works, also while the app is open. */
+    share_says(7200, 5000); afresh(server, second); before = rows("kirim.txt"); l = sung("The share is used until tonight|And the rest is for the morning"); CHECK(translated(l, LANG_ID) == TRANSLATE_USED_UP && rows("kirim.txt") == before); share_says(-5, 5000); afresh(server, second); CHECK(translate_left() == 100 && translated(l, LANG_ID) == TRANSLATE_DONE); lrc_free(l);
+    share_says(200000, 5000); afresh(server, second); CHECK(translate_left() == 100, "%d", translate_left()); /* no share holds that long: the clock was wrong */
+    day_says(0, 0); afresh(server, second); put("terjemah.txt", "habis-sebentar"); l = sung("The wait is only for a moment|And the song is not yet over"); CHECK(translated(l, LANG_ID) == TRANSLATE_USED_UP && translate_left() == 0); unlink(at("terjemah.txt")); before = rows("kirim.txt"); for (uint64_t end = now_ms() + 1500; now_ms() < end; usleep(5000)) translate_ask(true); CHECK(translate_get() == TRANSLATE_USED_UP && rows("kirim.txt") == before);
+    for (uint64_t end = now_ms() + 6000; now_ms() < end && translate_get() != TRANSLATE_DONE; usleep(5000)) translate_ask(true); CHECK(translate_get() == TRANSLATE_DONE && rows("kirim.txt") == before + 1 && translate_left() == 98, "%d", translate_left()); lrc_free(l);
+    /* The next day there is a new one. */
+    day_says(5000, 1); afresh(server, second); l = sung(words); CHECK(translate_left() == 100 && translated(l, LANG_ID) == TRANSLATE_DONE); MEANS(l, 0, "Arti: The kettle is on the stove"); lrc_free(l);
+    /* It is counted here too, so the service needn't say no. What was translated before still comes. */
+    day_says(4960, 0); afresh(server, second); before = rows("kirim.txt"); CHECK(translate_left() == 0); l = sung("The wind is in the wires tonight, and there it is all day long|And the wires are in the wind"); CHECK(translated(l, LANG_ID) == TRANSLATE_USED_UP && rows("kirim.txt") == before); lrc_free(l); l = sung(words); CHECK(translated(l, LANG_ID) == TRANSLATE_DONE); lrc_free(l);
+    l = sung("The sea|is the sea"); CHECK(translated(l, LANG_ID) == TRANSLATE_DONE && rows("kirim.txt") == before + 1); lrc_free(l); static const char *const junk[] = {"", "x", "-5 -5", "99999999999999999999 7", "20000"}; for (size_t i = 0; i < ARRAY_LEN(junk); ++i) { day_says(0, 0); put("data/jatah", junk[i]); afresh(server, second); CHECK(translate_left() == 100, "%s: %d", junk[i], translate_left()); } day_says(0, 0);
+    /* What is left is used, down to the last line that fits. */
+    day_says(4700, 0); afresh(server, second); before = rows("kirim.txt"); { char far[3000] = ""; for (int i = 0; i < 40; ++i) sprintf(far + strlen(far), "%sThe %dth of them is in the rain", i ? "|" : "", i + 10); l = sung(far); } CHECK(translated(l, LANG_ID) == TRANSLATE_USED_UP && translate_left() == 0 && rows("kirim.txt") == before + 1, "sisa %d", translate_left()); MEANS(l, 0, "Arti: The 10th of them is in the rain"); MEANS(l, 8, "Arti: The 18th of them is in the rain"); MEANS(l, 9, NULL); lrc_free(l);
+    /* Without a clock the share of an earlier day can't stand in the way; it is known again from the first answer on. */
+    extern atomic_bool test_clock_lost; test_clock_lost = true; day_says(5000, 0); clock_start(at("data/jam-uji")); afresh(server, second); before = rows("kirim.txt"); l = sung("The clock is on the wall|And the time is in the sand"); if (!clock_now()) { CHECK(translated(l, LANG_ID) == TRANSLATE_DONE && rows("kirim.txt") == before + 1); CHECK(clock_now() && translate_left() == 0, "%d", translate_left()); } else CHECK(translated(l, LANG_ID) == TRANSLATE_USED_UP); test_clock_lost = false; lrc_free(l); day_says(0, 0);
+}
+
+static void test_translate_trouble(const http_server *server, const http_server *second)
+{
+    int before, n; lrc *l; char *s;
+    /* Trouble: nothing is shown or written down, it isn't asked for again and again, and the next time it works. */
+    static const char *const bad[] = {"mogok", "hotel", "hampa", "angka", "tolak", "padat"}; for (size_t i = 0; i < ARRAY_LEN(bad); ++i) { char t[100]; snprintf(t, sizeof(t), "The %s is in the garden|And the gate is on the latch", bad[i]); l = sung(t); put("terjemah.txt", bad[i]); afresh(server, second); before = rows("kirim.txt"); int left = translate_left(); CHECK(translated(l, LANG_ID) == TRANSLATE_SERVER, "%s: %d", bad[i], (int)translate_get()); CHECK(translate_left() == left, "%s: %d lalu %d", bad[i], left, translate_left()); MEANS(l, 0, NULL); translate_ask(false); translate_ask(true); usleep(200000); CHECK(translate_get() == TRANSLATE_SERVER && rows("kirim.txt") == before + 1, "%s", bad[i]);
+        unlink(at("terjemah.txt")); afresh(server, second); CHECK(translated(l, LANG_ID) == TRANSLATE_DONE, "%s", bad[i]); lrc_free(l); }
+    put("salah", "1"); CHECK(radio_off()); unlink(at("ups")); l = sung("The line is not so good|And the voice is in the hall"); before = rows("kirim.txt"); CHECK(translated(l, LANG_ID) == TRANSLATE_OFFLINE); CHECK(radio_off()); translate_ask(false); translate_ask(true); usleep(300000); s = read_file(at("ups"), 100, NULL); CHECK(s && strlen(s) == 1 && rows("kirim.txt") == before && translate_get() == TRANSLATE_OFFLINE, "%s", s ? s : "-"); free(s); unlink(at("salah")); translate_retry(); CHECK(translated(l, LANG_ID) == TRANSLATE_DONE && rows("kirim.txt") == before + 1); lrc_free(l);
+    /* That there is a network says nothing about a service that gave no use. */
+    put("terjemah.txt", "mogok"); afresh(server, second); l = sung("The door is shut for now|And the bell is out of order"); CHECK(translated(l, LANG_ID) == TRANSLATE_SERVER); before = rows("kirim.txt"); translate_connected(); for (uint64_t end = now_ms() + 500; now_ms() < end; usleep(5000)) translate_ask(true); CHECK(rows("kirim.txt") == before && translate_get() == TRANSLATE_SERVER); lrc_free(l); unlink(at("terjemah.txt"));
+    /* What goes on failing is tried less and less often, and after a good answer as soon as before. */
+    test_rest_ms = 100; put("terjemah.txt", "mogok"); for (int round = 0; round < 2; ++round) { afresh(server, second); l = sung(round ? "The second try is on the way|And the first is in the past" : "The rain is in the gutter|And the wind is at the window"); translate_song(l, LANG_ID); long long gap[4] = {0}; CHECK(asks(5, 15000)); between(gap, 4); CHECK(gap[0] >= 98 && gap[1] >= 198 && gap[2] >= 398 && gap[3] >= 798, "%lld %lld %lld %lld", gap[0], gap[1], gap[2], gap[3]); if (round) { unlink(at("terjemah.txt")); for (uint64_t end = now_ms() + 4000; now_ms() < end && translate_get() != TRANSLATE_DONE; usleep(5000)) translate_ask(true); CHECK(translate_get() == TRANSLATE_DONE); } lrc_free(l); }
+    put("terjemah.txt", "mogok"); before = rows("kirim.txt"); l = sung("The third is one too many|And the fourth is all we have"); translate_song(l, LANG_ID); for (uint64_t end = now_ms() + 1300; now_ms() < end; usleep(5000)) translate_ask(true); n = rows("kirim.txt") - before; CHECK(n >= 2, "%d", n); lrc_free(l); unlink(at("terjemah.txt")); test_rest_ms = 60000; afresh(server, second);
+    /* Without a network it isn't put off for longer and longer: at home it should work soon. */
+    test_rest_ms = 100; put("salah", "1"); CHECK(radio_off()); unlink(at("ups")); l = sung("The road is far from any house|And the light is out of reach"); translate_song(l, LANG_ID); uint64_t went = 0, gone = 0; for (int tries = 0; tries < 5; ++tries) { uint64_t end = now_ms() + 9000; for (n = 0; now_ms() < end && n <= tries; usleep(5000)) { translate_ask(true); s = read_file(at("ups"), 100, NULL); n = s ? (int)strlen(s) : 0; free(s); } went = gone, gone = now_ms(); }
+    CHECK(gone - went >= 450 && gone - went < 1900, "%d ms", (int)(gone - went)); lrc_free(l); unlink(at("salah")); test_rest_ms = 60000; afresh(server, second);
+    /* It is remembered too when nobody reads any more by the time it has failed: short looks don't switch the Wi-Fi on again and again. */
+    put("lama", "0.6"); put("salah", "1"); CHECK(radio_off()); unlink(at("ups")); l = sung("The look is only a short one|And the page is gone again"); translate_song(l, LANG_ID); usleep(150000); for (int i = 0; i < 4; ++i) { translate_ask(true); usleep(300000); translate_ask(false); usleep(700000); } CHECK(ups() == 1, "%d", ups());
+    /* Who leaves and comes back while it is still connecting doesn't begin another one either, and is told what is the matter. */
+    translate_retry(); CHECK(radio_off()); unlink(at("ups")); translate_ask(true); usleep(250000); translate_ask(false); usleep(50000); for (uint64_t end = now_ms() + 2500; now_ms() < end; usleep(5000)) translate_ask(true); CHECK(ups() == 1 && translate_get() == TRANSLATE_OFFLINE, "%d, %d", ups(), (int)translate_get()); lrc_free(l); unlink(at("salah")); unlink(at("lama")); afresh(server, second);
+    /* So many different lines are no song. */
+    { static char s[60000]; int k = 0; for (int i = 0; i < 1100; ++i) k += snprintf(s + k, sizeof(s) - (size_t)k, "[%02d:%02d.00]The %d is on the list\n", i / 60, i % 60, i); l = lrc_parse(s, (size_t)k); CHECK(l && l->count == 1100); before = rows("kirim.txt"); if (l) CHECK(translated(l, LANG_ID) == TRANSLATE_NONE && rows("kirim.txt") == before); lrc_free(l); }
+}
+
+static atomic_int idly;
+/* Something that can wait, and that takes its time. */
+static int idle_job(wifi_result network, atomic_bool *stop)
+{
+    (void)network;
+    ++idly;
+    for (int i = 0; i < 500 && !*stop; ++i) usleep(5000);
+    return 0;
+}
+
+static void test_translate_order(void)
+{
+    int before, n; lrc *l; char *s;
+    /* The lyrics of a song go first, and then it goes on by itself. When they are new, the same connection does for both. */
+    put("pelan.txt", "0.4"); l = sung("The slow one is on the way|And the fast one is in the lead"); translate_song(l, LANG_ID); translate_ask(true); before = rows("kirim.txt"); for (int i = 0; i < 1000 && rows("kirim.txt") == before; ++i) usleep(5000); unlink(at("musik/Baru.lrc")); uint64_t t0 = now_ms(); CHECK(ask1(make("Baru", "Band", "Album", 210000), true, true, &n) == LYR_READY && now_ms() - t0 < 1500, "%d ms", (int)(now_ms() - t0)); CHECK(wait_translated(9000) == TRANSLATE_DONE); lrc_free(l); unlink(at("pelan.txt"));
+    lyrics_expect(translate_connected); CHECK(radio_off()); unlink(at("ups")); unlink(at("musik/Baru.lrc")); CHECK(ask1(make("Baru", "Band", "Album", 210000), true, true, &n) == LYR_READY); usleep(400000); CHECK(flag("radio")); l = sung("The one connection is for both|And that is all there is to it"); CHECK(translated(l, LANG_ID) == TRANSLATE_DONE); s = read_file(at("ups"), 100, NULL); CHECK(s && strlen(s) == 1, "%s", s ? s : "-"); free(s); CHECK(radio_off()); lrc_free(l);
+    unlink(at("musik/Baru.lrc")); CHECK(ask1(make("Baru", "Band", "Album", 210000), true, true, &n) == LYR_READY); t0 = now_ms(); while (flag("radio") && now_ms() - t0 < 9000) usleep(5000); CHECK(!flag("radio") && now_ms() - t0 < 6000, "%d ms", (int)(now_ms() - t0)); lyrics_expect(NULL);
+    /* It doesn't wait for the lyrics of the songs ahead either, and those come all the same. */
+    CHECK(radio_off()); put("pelan.txt", "0.6"); unlink(at("musik/Baru.lrc")); lyrics_song five[5] = {make("Baru", "Band", "Album", 210000)}; for (int i = 1; i < 5; ++i) { char t[30]; snprintf(t, sizeof(t), "Massal %d", 764 + i); five[i] = make(t, "Band", "Album", 210000); }
+    lyrics_request(five, 5, true, true); for (int i = 0; i < 1000 && !flag("musik/Baru.lrc"); ++i) usleep(5000); l = sung("The next ones are in the queue|And this one is on the page"); t0 = now_ms(); CHECK(translated(l, LANG_ID) == TRANSLATE_DONE && now_ms() - t0 < 2500, "%d ms", (int)(now_ms() - t0)); lrc_free(l); translate_ask(false); for (int i = 0; i < 1600 && !flag("musik/Massal 768.lrc"); ++i) usleep(5000); CHECK(flag("musik/Massal 765.lrc") && flag("musik/Massal 768.lrc") && radio_off());
+    /* Neither do the words of many songs keep it waiting, */
+    many_from = 700; put("pelan.txt", "0.2"); CHECK(lyrics_fetch(30, many)); for (int i = 0; i < 2000 && lyrics_fetched().found < 2; ++i) usleep(5000); l = sung("The many are in the queue|And the one is at the door"); t0 = now_ms(); CHECK(translated(l, LANG_ID) == TRANSLATE_DONE && now_ms() - t0 < 4000 && lyrics_fetched().busy, "%d ms", (int)(now_ms() - t0)); CHECK(wait_over(30000).state == FETCH_OVER); lrc_free(l); unlink(at("pelan.txt"));
+    /* also not while the server of the lyrics wants to be left alone. */
+    put("sibuk.txt", "9"); many_from = 740; CHECK(lyrics_fetch(3, many)); for (int i = 0; i < 1000 && flag("sibuk.txt"); ++i) usleep(5000); usleep(100000); l = sung("The queue is at rest|And the one is at the door again"); t0 = now_ms(); CHECK(translated(l, LANG_ID) == TRANSLATE_DONE && now_ms() - t0 < 2500 && lyrics_fetched().busy, "%d ms", (int)(now_ms() - t0)); lrc_free(l); translate_ask(false); lyrics_fetch_stop();
+    /* Who skips from song to song and then goes away sends nothing, and the Wi-Fi stays off. */
+    CHECK(radio_off()); unlink(at("ups")); test_settle_ms = 1500; before = rows("kirim.txt"); for (int i = 0; i < 6; ++i) { char t[90]; snprintf(t, sizeof(t), "The song is number %d|And it is over soon", i); l = sung(t); translate_song(l, LANG_ID); translate_ask(true); usleep(500000); lrc_free(l); } translate_ask(false); usleep(1300000); CHECK(rows("kirim.txt") == before && !flag("ups"));
+    /* Neither does a short look at a song that has been on for a while. */
+    test_settle_ms = 600; l = sung("The song is on for a while|And the look is a short one"); translate_song(l, LANG_ID); usleep(700000); translate_ask(true); usleep(200000); translate_ask(false); usleep(700000); CHECK(rows("kirim.txt") == before && !flag("ups")); lrc_free(l); test_settle_ms = 100;
+    /* Another song meanwhile: what comes for the first one is not put beside the second. */
+    put("pelan.txt", "0.3"); l = sung("The first song is on the list|And it is about to end"); translate_song(l, LANG_ID); translate_ask(true); before = rows("kirim.txt"); for (int i = 0; i < 1000 && rows("kirim.txt") == before; ++i) usleep(5000); lrc_free(l); l = sung("The second is in its place|And the first is in the past"); CHECK(translated(l, LANG_ID) == TRANSLATE_DONE); MEANS(l, 0, "Arti: The second is in its place"); MEANS(l, 1, "Arti: And the first is in the past"); lrc_free(l);
+    /* What can wait goes after it, also while it isn't due yet. */
+    CHECK(radio_off()); test_settle_ms = 500; l = sung("The letter came on time|And the parcel is on the road"); translate_song(l, LANG_ID); translate_ask(true); lyrics_along(idle_job, true); CHECK(wait_translated(2200) == TRANSLATE_DONE); lrc_free(l); translate_ask(false); for (int i = 0; i < 400 && !idly; ++i) usleep(5000); CHECK(idly); lyrics_along(NULL, false); test_settle_ms = 100;
+    /* Another song breaks it off before the answer is there: it was sent all the same, so it is counted. */
+    put("pelan.txt", "0.6"); l = sung("The letters are on their way|And the song is over too soon"); int left = translate_left(); translate_song(l, LANG_ID); translate_ask(true); before = rows("kirim.txt"); for (int i = 0; i < 1000 && rows("kirim.txt") == before; ++i) usleep(5000); translate_ask(false); lyrics_song another = make("Punya", "Band", "Album", 210000); lyrics_request(&another, 1, false, false); usleep(300000); CHECK(translate_left() < left, "%d lalu %d", left, translate_left()); lrc_free(l); put("pelan.txt", "0.3");
+    /* The same song again while its answer is on the way: that answer does for it. */
+    l = sung("The same is on the page again|And the answer is on the way"); translate_song(l, LANG_ID); translate_ask(true); before = rows("kirim.txt"); for (int i = 0; i < 1000 && rows("kirim.txt") == before; ++i) usleep(5000); translate_song(NULL, LANG_ID); translate_song(l, LANG_ID); CHECK(wait_translated(9000) == TRANSLATE_DONE && translate_give(l)); usleep(200000); CHECK(rows("kirim.txt") == before + 1, "%d", rows("kirim.txt") - before); MEANS(l, 1, "Arti: And the answer is on the way"); lrc_free(l);
+    /* Somebody looks for networks meanwhile: that goes first, and the rest follows. */
+    l = sung("The net is out of sight|And the search is on for you"); translate_song(l, LANG_ID); translate_ask(true); before = rows("kirim.txt"); for (int i = 0; i < 1000 && rows("kirim.txt") == before; ++i) usleep(5000); lyrics_scan(); wifi_net nets[8]; int near = 0; for (int i = 0; i < 2000 && lyrics_scan_result(nets, 8, &near) == SCAN_BUSY; ++i) usleep(5000); CHECK(lyrics_scan_result(nets, 8, &near) != SCAN_BUSY); CHECK(wait_translated(9000) == TRANSLATE_DONE && translate_give(l) && radio_off()); lrc_free(l);
+    /* It ends at once with the app. */
+    l = sung("The end is near the end|And the end is at the end"); translate_song(l, LANG_ID); translate_ask(true); usleep(500000); t0 = now_ms(); lyrics_stop(); translate_stop(); CHECK(now_ms() - t0 < 1500 && !flag("radio"), "%d ms", (int)(now_ms() - t0)); lrc_free(l); unlink(at("pelan.txt"));
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 4) return 2;
@@ -174,6 +327,12 @@ int main(int argc, char **argv)
     if (!true || !ca) return 2;
     store_init(at("data")); mkdir(at("app"), 0755); static char trace_data[600], trace_app[600]; snprintf(trace_data, 600, "%s", at("data")); snprintf(trace_app, 600, "%s", at("app")); CHECK(!guard_start(trace_data, trace_app));
     wifi_init("src/wifi.sh", at("disc.conf"));
+    if (argc > 4 && !strncmp(argv[4], "terjemah", 8)) {
+        wifi_init(at("wifi.sh"), ""); CHECK(wifi_save("52756d6168", "rahasia123")); many_server = server; many_spare = spare; translator = (http_server){"localhost", argv[2], "/terjemah", ca}; lyrics_start(NULL, &server, &spare); translate_start(&translator, NULL); test_settle_ms = 100;
+        switch (argv[4][8]) { case 0: test_translate(&server, &spare); break; case '2': test_translate_share(&server, &spare); break; case '3': test_translate_trouble(&server, &spare); break; default: test_translate_order(); }
+        lyrics_stop(); translate_stop(); guard_stop(); free(ca); char *s = read_file(at("app/jejak.txt"), 1 << 18, NULL); CHECK(s && strstr(s, "translation: ") && !strstr(s, "kettle") && !strstr(s, "Arti") && !strstr(s, "The ")); free(s); /* no words of a song are in the trace */
+        return CHECK_DONE(argv[4]);
+    }
     if (argc > 4) { /* only the words of many songs */
         wifi_init(at("wifi.sh"), ""); CHECK(wifi_save("52756d6168", "rahasia123")); many_server = server; many_spare = spare; lyrics_start(hears, &server, &spare); put("musik/Ada.lrc", "[00:01.00]samping\n[00:02.00]b"); if (!strcmp(argv[4], "banyak2")) { test_many_trouble(); lyrics_stop(); guard_stop(); free(ca); return CHECK_DONE("lirik banyak lagu, yang gagal"); } test_many();
         many_from = 400; CHECK(lyrics_fetch(50, many)); usleep(300000); uint64_t t0 = now_ms(); lyrics_stop(); CHECK(now_ms() - t0 < 2000 && !flag("radio")); lyrics_start(NULL, &server, &spare); CHECK(lyrics_fetched().state == FETCH_OFF && !lyrics_fetch_again()); lyrics_stop();
@@ -342,6 +501,8 @@ int main(int argc, char **argv)
     CHECK(now_ms() - t0 < 3000 && !flag("radio"), "%d ms", (int)(now_ms() - t0));
 
     /* An unknown certificate or the wrong name gets nothing. */
+    { extern const char rk_roots[]; extern const size_t rk_roots_size; mbedtls_x509_crt all; mbedtls_x509_crt_init(&all); CHECK(mbedtls_x509_crt_parse(&all, (const unsigned char *)rk_roots, rk_roots_size) == 0); /* who stands behind the services: LRCLIB, GitHub, MyMemory */
+      static const char *const behind[] = {"CN=ISRG Root X1", "CN=GTS Root R4", "CN=USERTrust ECC Certification Authority", "CN=DigiCert Global Root G2", "CN=Amazon Root CA 1", "CN=Starfield Services Root Certificate Authority - G2"}; for (size_t i = 0; i < ARRAY_LEN(behind); ++i) { bool there = false; for (const mbedtls_x509_crt *c = &all; c; c = c->next) { char name[300] = ""; mbedtls_x509_dn_gets(name, sizeof(name), &c->subject); there = there || strstr(name, behind[i]); } CHECK(there, "%s", behind[i]); } mbedtls_x509_crt_free(&all); }
     http_server stranger = {"localhost", argv[2], "/api", NULL}, wrong = {"127.0.0.1", argv[2], "/api", ca};
     int rest;
     atomic_bool stop = false;

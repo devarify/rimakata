@@ -38,6 +38,7 @@ typedef struct {
     int dark_after, lyrics_dark; /* seconds until the screen goes dark; on lyrics 0 is never */
     int lyrics_back;  /* what is behind the lyrics, one of BACK_ or BACK_COLOR + a theme */
     bool translated;  /* lyrics in two languages show both; on at first */
+    bool translate;   /* what isn't in the listener's language may be sent to be translated; off at first */
     int lyrics_size;  /* of their letters, 0 to LYRICS_SIZES - 1 */
     bool menu_large;  /* larger letters in the menus */
     int album_sort, song_sort; /* a sort_by */
@@ -56,6 +57,8 @@ typedef struct {
 
 /* Folder for settings. Falls back to memory only when it can't be written. */
 void store_init(const char *dir);
+/* Is there still room for more than the settings? Some of the Disc's own memory is always left free. */
+bool store_roomy(void);
 const char *store_path(const char *name, char *out, unsigned long size);
 saved_state store_load(void);
 void store_save(const saved_state *state);

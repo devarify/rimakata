@@ -46,7 +46,7 @@ build() { # <build folder> <targets...>: says only what went wrong
 }
 programs_for() { # <parts...>: which programs they need
     local p n; for p in "$@"; do for n in $(bash tests/run.sh --daftar); do [[ $n == $p ]] && case $n in
-        layar-*) echo sim;; pemutar-*) echo test_player;; gambar-*) echo test_cover;; inti) echo test_core;; tombol|tombol-bus) echo test_remote;; jaringan|lirik-*) echo test_net;; pembaruan|pembaruan-kabar) echo test_update;;
+        layar-*) echo sim;; pemutar-*) echo test_player;; gambar-*) echo test_cover;; inti) echo test_core;; tombol|tombol-bus) echo test_remote;; jaringan|lirik-*|terjemahan*) echo test_net;; pembaruan|pembaruan-kabar) echo test_update;;
         laju|utama|buta|mati|tolak|bandel|lagi) echo test_main;; esac; done; done | sort -u
 }
 some() { # <build folder> <options of make> -- <parts...>

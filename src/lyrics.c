@@ -8,7 +8,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <sys/statvfs.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -29,7 +28,7 @@
 #define PATIENCE_MS 120000 /* so long many songs wait for a busy server */
 #define TRIES 3            /* in a row without an answer: then the others wouldn't get one either */
 #define NEWS_MS 300        /* how often it is told how far they are */
-#define ROOM (16 << 20)    /* of the Disc's own memory, that is left free */
+#define EXPECT_MS 3000     /* the Wi-Fi stays on so long for what may follow new lyrics */
 
 static pthread_t thread;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -44,6 +43,7 @@ typedef struct {
 } source;
 static source first, spare;
 static atomic_bool use_spare;
+static void (*_Atomic expects)(void);
 
 static struct {
     bool search, scan, join, rest, online, again;
@@ -51,6 +51,8 @@ static struct {
     int count;
     char hex[65], password[64];
     int (*errand)(wifi_result, atomic_bool *);
+    int (*due)(void);
+    bool (*beside)(wifi_result, atomic_bool *);
     int (*along)(wifi_result, atomic_bool *);
     bool alone; /* that one may have the Wi-Fi for itself */
 } ask;
@@ -240,8 +242,6 @@ lrc *lyrics_choose(const char *song, const char *file)
     return l;
 }
 
-static bool roomy(void);
-
 typedef enum { KEPT, KEPT_NOT, CARD_SHUT } kept_as;
 
 static kept_as keep(const char *song, const char *text)
@@ -256,7 +256,7 @@ static kept_as keep(const char *song, const char *text)
     if (free_place && many_asks && errno != ENAMETOOLONG && errno != ENOENT)
         return CARD_SHUT;
     note_path(path, sizeof(path), song, "lrc");
-    return (!many_asks || roomy()) && write_file(path, text, strlen(text)) ? KEPT : KEPT_NOT;
+    return (!many_asks || store_roomy()) && write_file(path, text, strlen(text)) ? KEPT : KEPT_NOT;
 }
 
 /* A search without result isn't made again for a while. The note tells what it was: 1 when only the first source
@@ -487,13 +487,6 @@ static lyrics_state online(const lyrics_song *given, finding *f, bool only_spare
 
 /* ---- the network thread ---- */
 
-static bool roomy(void)
-{
-    char path[700];
-    struct statvfs disk;
-    return statvfs(store_path("", path, sizeof(path)), &disk) || (uint64_t)disk.f_bavail * disk.f_frsize >= ROOM;
-}
-
 /* Asks for one song, and keeps what comes of it. */
 static lyrics_state look_up(const lyrics_song *s, finding *f, bool only_spare, bool had_words, unsigned int show, bool insists)
 {
@@ -520,7 +513,7 @@ static lyrics_state look_up(const lyrics_song *s, finding *f, bool only_spare, b
         f->words = NULL;
     } else if (f->words) {
         note_path(note, sizeof(note), s->path, "txt");
-        if (many_asks && !roomy()) {
+        if (many_asks && !store_roomy()) {
             lrc_free(f->words);
             f->words = NULL;
         } else
@@ -531,9 +524,19 @@ static lyrics_state look_up(const lyrics_song *s, finding *f, bool only_spare, b
     return result;
 }
 
+static void beside_step(bool *connected);
+
 static void search(const lyrics_song *songs, int count, unsigned int mine, bool allowed, bool again, bool *connected)
 {
     for (int i = 0; i < count; ++i) {
+        if (i) { /* what belongs to the first song goes before the lyrics of the others */
+            pthread_mutex_lock(&lock);
+            if (*connected && ask.beside && !ask.due())
+                beside_step(connected);
+            pthread_mutex_unlock(&lock);
+            if (interrupt)
+                return;
+        }
         bool settled, only_spare = false;
         lrc *l = on_card(songs[i].path, &settled); /* of the first song only, words without times go out at once */
         settled &= i || !again || !l || !l->plain;
@@ -583,8 +586,12 @@ static void search(const lyrics_song *songs, int count, unsigned int mine, bool 
             }
             retry_at = 0;
         }
-        if (i == 0)
+        if (i == 0) {
+            void (*tell)(void) = expects;
+            if (tell)
+                tell();
             publish(mine, LYR_SEARCHING, l);
+        }
         finding f = {0};
         lyrics_state result = look_up(&songs[i], &f, only_spare, had_words, i || had_words ? 0 : mine, again && !i);
         if (interrupt) {
@@ -797,6 +804,20 @@ static void doze(int ms)
     pthread_cond_timedwait(&wake, &lock, &t);
 }
 
+/* With the lock held, which it lets go of meanwhile. */
+static void beside_step(bool *connected)
+{
+    bool (*job)(wifi_result, atomic_bool *) = ask.beside;
+    ask.beside = NULL;
+    pthread_mutex_unlock(&lock);
+    wifi_result network = *connected ? WIFI_OK : wifi_has_saved() ? wifi_up(&interrupt) : WIFI_NO_NETWORK;
+    *connected = network == WIFI_OK;
+    bool more = job(network, &interrupt);
+    pthread_mutex_lock(&lock);
+    if (more)
+        ask.beside = job;
+}
+
 static void *run(void *unused)
 {
     (void)unused;
@@ -804,7 +825,15 @@ static void *run(void *unused)
     bool connected = false;
     pthread_mutex_lock(&lock);
     while (!quit) {
-        if (!ask.search && !ask.scan && !ask.join && !ask.rest && !ask.errand && !many.wanted && !(ask.along && ask.alone && !stays_until)) {
+        bool urgent = ask.search || ask.scan || ask.join || ask.errand;
+        int wait = ask.beside && !urgent ? ask.due() : 0;
+        if (wait < 0)
+            ask.beside = NULL;
+        else if (wait) { /* that is in a moment: nothing that can wait is begun before it, and the Wi-Fi stays as it is */
+            doze(wait);
+            continue;
+        }
+        if (!urgent && !ask.rest && !ask.beside && !many.wanted && !(ask.along && ask.alone && !stays_until)) {
             uint64_t now = now_ms();
             if (!stays_until)
                 pthread_cond_wait(&wake, &lock);
@@ -864,7 +893,15 @@ static void *run(void *unused)
             search(songs, count, mine, allowed, again, &connected);
             pthread_mutex_lock(&lock);
             /* The songs ahead are done, so the radio can go off until something new comes up. */
-            if (!ask.search && !ask.scan && !ask.join && scanned != SCAN_BUSY)
+            if (ask.search || ask.scan || ask.join || ask.rest || scanned == SCAN_BUSY)
+                continue;
+            if (connected && expects)
+                stays_until = now_ms() + EXPECT_MS;
+            else
+                ask.rest = true;
+        } else if (ask.beside) {
+            beside_step(&connected);
+            if (!ask.search && !ask.scan && !ask.join && !ask.errand)
                 ask.rest = true;
         } else if (many.wanted) {
             many_step(&connected);
@@ -1137,6 +1174,22 @@ void lyrics_along(int (*job)(wifi_result network, atomic_bool *stop), bool alone
         interrupt = true;
     pthread_cond_signal(&wake);
     pthread_mutex_unlock(&lock);
+}
+
+void lyrics_beside(int (*due)(void), bool (*job)(wifi_result network, atomic_bool *stop))
+{
+    pthread_mutex_lock(&lock);
+    ask.due = due;
+    ask.beside = job;
+    if (along_runs)
+        interrupt = true;
+    pthread_cond_signal(&wake);
+    pthread_mutex_unlock(&lock);
+}
+
+void lyrics_expect(void (*connected)(void))
+{
+    expects = connected;
 }
 
 void lyrics_errand(int (*job)(wifi_result network, atomic_bool *stop))
