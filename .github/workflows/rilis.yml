@@ -1,0 +1,23 @@
+# Versi baru di main ditaruh juga di Releases, supaya mudah ditemukan dan unduhannya terhitung.
+# Yang dikerjakan: tools/taruh_rilis.sh. Bisa diulang dari tab Actions; versi yang sudah ada dibiarkan.
+name: Rilis
+on:
+  push:
+    branches: [main]
+    paths: [dist/terbaru]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: rilis
+jobs:
+  taruh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ambil isi main
+        run: git clone --depth 1 --branch main "https://github.com/$GITHUB_REPOSITORY" .
+      - name: Taruh di Releases
+        run: bash tools/taruh_rilis.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
