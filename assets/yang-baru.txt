@@ -5,6 +5,23 @@
 # Mandarin sederhana, dan Mandarin tradisional, masing-masing "nama|penjelasan". Pendek: nama paling banyak 24 huruf dan
 # penjelasan 29, karena satu baris di layar hanya selebar itu. Yang ditulis adalah yang bisa dilakukan orang, bukan cara membuatnya.
 
+1.12.1
+lyrics
+Terjemahan lirik|Dari file lirik dua bahasa
+Lyrics translation|From two-language lyrics
+歌词翻译|来自双语歌词文件
+歌詞翻譯|來自雙語歌詞檔
+headphones
+Ganti headphone|Lagunya menunggu, lalu lanjut
+Switching headphones|The song waits, then goes on
+切换耳机|歌曲会等待，然后继续
+切換耳機|歌曲會等待，然後繼續
+bluetooth
+Sakelar Bluetooth|Ketukan ganda dihitung satu
+Bluetooth switch|A double tap counts as one
+蓝牙开关|连点两下只算一次
+藍牙開關|連點兩下只算一次
+
 1.12.0
 headphones
 Tombol di headphone|Putar, jeda, dan ganti lagu

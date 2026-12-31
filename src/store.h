@@ -37,6 +37,7 @@ typedef struct {
     int lock_shows, lock_after;  /* seconds: how long the locked screen stays lit, and how long after it went dark it locks */
     int dark_after, lyrics_dark; /* seconds until the screen goes dark; on lyrics 0 is never */
     int lyrics_back;  /* what is behind the lyrics, one of BACK_ or BACK_COLOR + a theme */
+    bool translated;  /* lyrics in two languages show both; on at first */
     int lyrics_size;  /* of their letters, 0 to LYRICS_SIZES - 1 */
     bool menu_large;  /* larger letters in the menus */
     int album_sort, song_sort; /* a sort_by */

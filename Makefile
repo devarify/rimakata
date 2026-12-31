@@ -6,10 +6,10 @@ DEPS ?= $(HOME)/rimakata-dev
 SDK ?= $(DEPS)/sdk
 MBEDTLS ?= $(DEPS)/mbedtls
 BUILD ?= $(DEPS)/build/make
-VERSION := 1.12.0
+VERSION := 1.12.1
 # Waktu rilis, dipasang tetap supaya kode yang sama selalu menghasilkan program yang sama. Naikkan bersama VERSION:
-# date -u -d "2026-12-30 21:00" +%s
-BUILD_TIME := 1798664400
+# date -u -d "2026-12-31 05:00" +%s
+BUILD_TIME := 1798693200
 # Kunci pribadi untuk menandatangani rilis. Tidak pernah masuk ke repositori; pasangannya assets/pembaruan.pub.
 KEY ?= $(DEPS)/kunci-pembaruan.pem
 

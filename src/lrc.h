@@ -8,6 +8,7 @@
 typedef struct {
     int32_t at_ms;
     char *text;
+    char *also, *more; /* the same in another language, or NULL; and once more, when there is also how it sounds */
 } lrc_line;
 
 typedef struct {
@@ -18,7 +19,8 @@ typedef struct {
 } lrc;
 
 /* Standard LRC. NULL when the text holds no timed line. Accepts UTF-8 and UTF-16 with a BOM.
- * Lines that all have the same time come out as plain words. */
+ * Lines that all have the same time come out as plain words. When most lines come twice at the same time, the first of the
+ * two is what is sung, and the other its translation. */
 lrc *lrc_parse(const char *data, size_t length);
 /* Words without times, a line each; an empty line stands between two verses. NULL when this can't be a song's words. */
 lrc *lrc_words(const char *data, size_t length);

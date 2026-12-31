@@ -23,6 +23,8 @@ static atomic_bool opened = true; /* or tried to: before a visit there is nothin
 static long written;
 static char waits[6000]; /* steps that are not on the card yet */
 static size_t waiting;
+static char recent[GUARD_LAST]; /* the last ones, written down or not */
+static size_t recent_size;
 static bool marked, hurry, quit, goes_on;
 static atomic_bool careful; /* the visit before broke off, and the first minute of this one isn't over */
 static uint64_t began;
@@ -96,6 +98,27 @@ static void to_card(const char *row, size_t n)
     fdatasync(fd);
 }
 
+/* The oldest rows make room, always whole ones. */
+static void keep_recent(const char *row, size_t n)
+{
+    pthread_mutex_lock(&lock);
+    size_t over = recent_size + n > sizeof(recent) ? recent_size + n - sizeof(recent) : 0, gone = 0;
+    while (gone < over)
+        gone = (size_t)((const char *)memchr(recent + gone, '\n', recent_size - gone) - recent) + 1;
+    memmove(recent, recent + gone, recent_size - gone);
+    memcpy(recent + recent_size - gone, row, n);
+    recent_size += n - gone;
+    pthread_mutex_unlock(&lock);
+}
+
+void guard_last(char out[GUARD_LAST + 1])
+{
+    pthread_mutex_lock(&lock);
+    memcpy(out, recent, recent_size);
+    out[recent_size] = '\0';
+    pthread_mutex_unlock(&lock);
+}
+
 /* Leaves a row for the thread below. False when there is no thread. */
 static bool leave(const char *row, size_t n, bool urgent)
 {
@@ -118,6 +141,7 @@ void guard_step(const char *format, ...)
     va_start(list, format);
     size_t n = compose(row, sizeof(row), format, list);
     va_end(list);
+    keep_recent(row, n);
     if (!careful && leave(row, n, true))
         return;
     pthread_mutex_lock(&file_lock);
@@ -132,6 +156,7 @@ void guard_soon(const char *format, ...)
     va_start(list, format);
     size_t n = compose(row, sizeof(row), format, list);
     va_end(list);
+    keep_recent(row, n);
     leave(row, n, false);
 }
 
@@ -198,7 +223,7 @@ bool guard_start(const char *data, const char *app)
     marked = write_file(mark, "1\n", 2);
     careful = broke;
     written = 0;
-    waiting = 0;
+    waiting = recent_size = 0;
     quit = hurry = opened = false;
     pthread_condattr_t how;
     pthread_condattr_init(&how);

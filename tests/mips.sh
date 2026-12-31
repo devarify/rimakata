@@ -32,7 +32,7 @@ import sys
 for f in sys.argv[1:]:
     d = bytearray(open(f, "rb").read()); d[37] |= 4; open(f, "r+b").write(d)
 PY
-ALL="core 1-3 4-6 7-10 bad basic storm usb lain sigap charge gapless bluetooth jeda halus baca rusak jejak dsd"
+ALL="core 1-3 4-6 7-10 bad basic storm usb lain sigap charge gapless bluetooth pindah jeda halus baca rusak jejak dsd"
 # DSD costs the emulator four times as much as anything else, nearly a whole core: it has its turn when the others are done, and there everything takes three times as long.
 for t in $ALL; do [ $t = dsd ] && { wait; export RIMAKATA_PELAN=3; }; a=$t; b=player; case $t in core) a="tests/contoh rest" b=core;; *-*) a="tests/contoh $t" b=core;; baca|rusak|jejak) a="tests/gambar $t" b=gambar;; esac; ( timeout ${BATAS:-90} $Q -cpu P5600 -L $ROOT $W/$b $a > $W/$t.log 2>&1 ) & done; wait
 for t in $ALL; do grep -hE 'lulus|GAGAL' $W/$t.log | sed 's/^/  MIPS /'; done; for t in $ALL; do grep -q ', 0 gagal' $W/$t.log || { bad=1; echo "  GAGAL: MIPS $t"; }; done

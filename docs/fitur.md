@@ -32,6 +32,7 @@ Halaman layarnya ada di `ui.c` untuk semua fitur, dan tulisannya di `text.c`. Ko
 | Equalizer dan crossfeed | `eq.c` | **`layar-eq`** **`layar-crossfeed`** `inti` |
 | Suara untuk tiap headphone dan DAC | `store.c` `eq.c` | **`layar-alat`** |
 | Bluetooth: menyalakan, memasangkan, menyambung | `bt.c`, `src/bt.sh` | **`bluetooth`** **`layar-tunggu`** **`layar-tunggu2`** **`layar-nirkabel`** **`pemutar-bluetooth`** `pemutar-jeda` `layar-nyaman2` |
+| Berpindah ke headphone lain dan melepasnya di tengah lagu, ketukan ganda | `bt.c` `player.c` `audio_out.c` | **`layar-pindah`** **`layar-pindah2`** **`layar-pindah3`** **`layar-pindah4`** **`pemutar-pindah`** `layar-nirkabel` |
 | Tombol di headphone Bluetooth: putar, jeda, ganti lagu | `remote.c` | **`tombol`** **`tombol-bus`** (dengan `dbus-daemon` yang asli) **`layar-tombol`** **`layar-tombol2`** **`layar-tombol3`** **`layar-tombol4`** |
 | Bluetooth putus dan kembali, lagu lanjut sendiri | `bt.c` | **`layar-kembali`** **`layar-kembali2`** **`layar-kembali3`** **`layar-kembali4`** `layar-nirkabel` |
 | USB Audio | `port.c` `audio_out.c` | **`layar-usb`** **`pemutar-usb`** `pemutar-lain` |
@@ -62,6 +63,7 @@ Halaman layarnya ada di `ui.c` untuk semua fitur, dan tulisannya di `text.c`. Ko
 | Lirik berjalan, geser waktunya | `lrc.c` | **`layar-lyrics`** `inti` |
 | Lirik tanpa waktu | `lrc.c` | **`layar-polos`** `layar-huruf2` |
 | Ukuran lirik | `draw.c` | **`layar-huruf`** **`layar-huruf2`** **`layar-huruf3`** |
+| Terjemahan lirik | `lrc.c` | **`layar-terjemah`** `inti` |
 | Latar lirik | `cover.c` `draw.c` | **`layar-latar`** |
 | Mencari lirik: LRCLIB, sumber cadangan, HTTPS | `lyrics.c` `http.c` `roots.c` | **`jaringan`** **`layar-net`** **`layar-sumber`** |
 | Unduh lirik sekaligus | `lyrics.c` | **`lirik-banyak`** **`lirik-banyak2`** **`layar-unduh`** **`layar-unduh2`** **`layar-unduh3`** **`layar-unduh4`** |
@@ -106,7 +108,7 @@ Halaman layarnya ada di `ui.c` untuk semua fitur, dan tulisannya di `text.c`. Ko
 | Yang baru di tiap versi: di Tentang, sebelum Perbarui, dan sesudahnya | `news.c`, `assets/yang-baru.txt` | **`inti`** **`layar-tentang`** **`layar-tentang2`** `pembaruan` `rilis` |
 | Kabar versi baru: sekali sehari, bila dinyalakan | `update.c` `lyrics.c` | **`pembaruan-kabar`** **`layar-kabar`** **`layar-kabar2`** |
 | Simpanan pengguna | `store.c` | **`inti`** `layar-resume` |
-| Jejak kunjungan ini dan sebelumnya, mode aman, laporan | `guard.c` `report.c` | **`gambar-jejak`** **`layar-careful`** `layar-macet` |
+| Jejak kunjungan ini dan sebelumnya, mode aman, laporan | `guard.c` `report.c` | **`gambar-jejak`** **`layar-careful`** `layar-macet` `layar-play` `layar-shots` |
 | Alat rilis | `tools/buat_terbaru.py`, `tools/cek_rilis.py` | **`rilis`** |
 | Zip di Releases GitHub, dan jumlah unduhannya | `.github/workflows/rilis.yml`, `tools/taruh_rilis.sh`, `tools/catatan_rilis.py`, `tools/unduhan.py` | **`rilis`** |
 | Program yang dirilis, apa adanya | `tests/program.sh` | `periksa.sh program`: isi `dist/` dibuka, disentuh, memutar lagu, dan ditutup di Disc tiruan |

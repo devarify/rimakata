@@ -229,6 +229,14 @@ bool ao_wireless(void)
     return ao_way() == AO_WIRELESS;
 }
 
+static bool route_stays(void)
+{
+    pthread_mutex_lock(&route_lock);
+    bool same = !route_changed;
+    pthread_mutex_unlock(&route_lock);
+    return same;
+}
+
 int ao_usb_bits(void)
 {
     return usb_bytes * 8;
@@ -437,6 +445,8 @@ static bool open_remote(const char *address, unsigned int rate)
     for (int i = 0; i < 10 && result < 0; ++i) {
         if (i)
             usleep(200000);
+        if (i && !route_stays()) /* it belongs somewhere else by now */
+            break;
         result = alsa.open(&remote, name, PLAYBACK, 0);
     }
     if (result < 0) {
@@ -739,14 +749,6 @@ unsigned int ao_delay(void)
 unsigned int ao_buffer(void)
 {
     return pcm || remote ? buffer_frames : 0;
-}
-
-static bool route_stays(void)
-{
-    pthread_mutex_lock(&route_lock);
-    bool same = !route_changed;
-    pthread_mutex_unlock(&route_lock);
-    return same;
 }
 
 void ao_stop(void)

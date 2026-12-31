@@ -1,7 +1,7 @@
 """Dokumen yang tertinggal menyesatkan yang membacanya berikutnya. Diperiksa:
 - tiap tautan dan jangkar di dokumen menunjuk ke sesuatu;
 - docs/fitur.md menyebut setiap bagian uji (tests/run.sh --daftar) dan setiap file src/*.c, dan tidak menyebut yang tidak ada;
-- tiap keterampilan di .agents/skills punya nama dan keterangan, dan disebut di AGENTS.md."""
+- panduan kerja, yang tidak ikut Git, tidak ditautkan dari dokumen yang diterbitkan; kalau ada di sini, isinya juga diperiksa."""
 import os, pathlib, re, subprocess, sys
 root = pathlib.Path(__file__).resolve().parent.parent; os.chdir(root)
 good = 0; bad = []
@@ -16,11 +16,14 @@ def anchor(h):
     return re.sub(r"[^\w\- ]", "", h).replace(" ", "-")
 
 skills = sorted(pathlib.Path(".agents/skills").glob("*/SKILL.md"))
-for doc in [pathlib.Path(p) for p in ("README.md", "AGENTS.md", "DESIGN.md")] + sorted(pathlib.Path("docs").glob("*.md")) + skills:
+guides = [p for p in (pathlib.Path("AGENTS.md"), pathlib.Path("DESIGN.md")) if p.exists()] + skills
+public = [pathlib.Path("README.md")] + sorted(pathlib.Path("docs").glob("*.md"))
+for doc in public + guides:
     for link in re.findall(r"\]\(([^)\s]+)\)", prose(text(doc))):
         if re.match(r"\w+:", link): continue
         path, _, place = link.partition("#"); target = doc.parent / path if path else doc
         ok(target.exists(), f"{doc}: {link} tidak ada")
+        if doc in public: ok(not re.search(r"(^|/)(AGENTS|DESIGN)\.md$|(^|/)\.(?!github)[a-z]", path), f"{doc}: {link} tidak ikut Git")
         if place and target.is_file(): ok(place in [anchor(h) for h in re.findall(r"^#+\s+(.*)$", prose(text(target)), flags=re.M)], f"{doc}: {link}, judulnya tidak ada")
 
 map_ = text(pathlib.Path("docs/fitur.md")); named = set(re.findall(r"`([^`\n]+)`", map_))
@@ -32,7 +35,7 @@ sources = {p.name for p in pathlib.Path("src").glob("*.c")}
 for s in sorted(sources): ok(s in named, f"docs/fitur.md tidak menyebut src/{s}")
 for s in sorted(n for n in named if re.fullmatch(r"\w+\.c", n)): ok(s in sources or pathlib.Path("tests", s).exists(), f"docs/fitur.md menyebut {s}, yang tidak ada")
 
-guide = text(pathlib.Path("AGENTS.md"))
+guide = text(guides[0]) if skills else ""
 for s in skills:
     head = re.match(r"---\nname: ([a-z0-9-]+)\ndescription: (.+)\n---\n", text(s))
     ok(head and head[1] == s.parent.name, f"{s}: kepalanya harus name (sama dengan foldernya) dan description")

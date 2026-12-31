@@ -111,6 +111,7 @@ static bool lock_on, locked;      /* whether a screen that comes back is locked,
 static int lock_shows, lock_after, dark_after, lyrics_dark; /* seconds */
 static int lyrics_back;           /* BACK_ALBUM and so on */
 static int lyrics_size;           /* one of lyrics_sizes */
+static bool translated;           /* the second language is shown as well */
 static bool menu_large;           /* larger letters there */
 static sort_by album_sort, song_sort;
 static enum { NIGHT_OFF, NIGHT_HOURS, NIGHT_ALWAYS } night;
@@ -150,7 +151,7 @@ static char routed[18], last_bt[18]; /* headphones or AO_USB in use; headphones 
 static bool bt_let_go; /* the listener wanted the headphones off, so nothing broke */
 static uint64_t bt_came; /* when they began to connect without being asked to */
 static bool bt_asked;    /* the next time is on request */
-static bool bt_first;  /* the app was opened: the music waits for the headphones of the last visit */
+static bool bt_first;  /* the music waits for headphones: those of the last visit, or those that were chosen instead of others */
 #define BT_SOON_MS 120000
 #define BT_HEARD_MS 5000
 static struct { /* headphones that left in the middle of a song: when they are back soon, it goes on */
@@ -551,7 +552,7 @@ static struct {
 static void save(void)
 {
     saved_state s = {.position_ms = position(), .playing = playing || bt_first, .on_lyrics = screen == S_LYRICS, .volume = volumes[0], .far_volume = volumes[1], .usb_volume = ear.remembered ? ear.wanted : volumes[2], .color = color_choice, .ears = ears, .eq = cable_eq, .cross = cable_cross,
-                     .shuffle = queue_shuffle(), .carry_on = carries, .lock = lock_on, .lock_shows = lock_shows, .lock_after = lock_after, .dark_after = dark_after, .lyrics_dark = lyrics_dark, .lyrics_back = lyrics_back, .lyrics_size = lyrics_size, .menu_large = menu_large, .album_sort = (int)album_sort, .song_sort = (int)song_sort, .night = (int)night, .night_from = night_from, .night_to = night_to, .night_light = night_light, .battery_mah = cell_mah(), .used = {usage_of(0), usage_of(1), usage_of(2)}, .online = online_on, .spare = spare_on, .disc_wifi = disc_wifi, .notice = notice.on, .notice_known = notice.known, .notice_visits = notice.visits, .repeat = (int)queue_repeat(), .source = (int)playing_from.kind, .source_since = (int)playing_from.since};
+                     .shuffle = queue_shuffle(), .carry_on = carries, .lock = lock_on, .lock_shows = lock_shows, .lock_after = lock_after, .dark_after = dark_after, .lyrics_dark = lyrics_dark, .lyrics_back = lyrics_back, .lyrics_size = lyrics_size, .translated = translated, .menu_large = menu_large, .album_sort = (int)album_sort, .song_sort = (int)song_sort, .night = (int)night, .night_from = night_from, .night_to = night_to, .night_light = night_light, .battery_mah = cell_mah(), .used = {usage_of(0), usage_of(1), usage_of(2)}, .online = online_on, .spare = spare_on, .disc_wifi = disc_wifi, .notice = notice.on, .notice_known = notice.known, .notice_visits = notice.visits, .repeat = (int)queue_repeat(), .source = (int)playing_from.kind, .source_since = (int)playing_from.since};
     snprintf(s.path, sizeof(s.path), "%s", song.path);
     snprintf(s.source_name, sizeof(s.source_name), "%s", playing_from.name);
     snprintf(s.bluetooth, sizeof(s.bluetooth), "%s", last_bt);
@@ -1162,6 +1163,15 @@ static void loudness(int value)
         ao_set_volume(value);
 }
 
+/* After the music was faded out. The sound may go another way by now, so it is all of them. */
+static void loud_again(void)
+{
+    nap.quiet = false;
+    ao_set_volume(volumes[0]);
+    ao_set_far_volume(volumes[1]);
+    ao_set_usb_volume(volumes[2]);
+}
+
 /* Or a key that changes nothing more would seem to be broken. */
 static void limit_show(int most)
 {
@@ -1301,6 +1311,7 @@ static void lost(void)
     dirty = true;
 }
 
+static void move_sound(const char *address);
 static uint64_t report_due; /* 0: there is nothing to report */
 
 /* So the reason is on the card without anybody having to ask for it. */
@@ -1314,6 +1325,10 @@ static void report_now(void)
 static void fail(trouble_id what)
 {
     static uint64_t reported;
+    if (what == NO_SOUND && way() == 1 && bt_let_go) { /* their sound is gone before the system says that they are: it goes on without them */
+        move_sound("");
+        return;
+    }
     if (what == NO_SOUND && way() == 1) {
         lost();
         bt_again();
@@ -1380,10 +1395,8 @@ static void nap_ends(void)
 static int watch_nap(int next)
 {
     uint64_t now = now_ms();
-    if (nap.quiet && (!nap.until || !playing) && player_get().state != PLAYER_PLAYING) {
-        nap.quiet = false;
-        loudness(volumes[way()]);
-    }
+    if (nap.quiet && (!nap.until || !playing) && player_get().state != PLAYER_PLAYING)
+        loud_again();
     if (nap.quiet)
         next = next < 50 ? next : 50;
     if (!nap.until)
@@ -2841,6 +2854,22 @@ static const char *cross_name(int strength);
 static const char *back_name(int i);
 static uint32_t back_color(int choice, const cover *c);
 
+static bool two_languages(void)
+{
+    for (int i = 0; lines && i < lines->count; ++i)
+        if (lines->lines[i].also)
+            return true;
+    return false;
+}
+
+static void turn_translated(int unused)
+{
+    (void)unused;
+    translated = !translated;
+    save();
+    dirty = true;
+}
+
 static void show_menu(void)
 {
     int t = library_find(lib, menu_path);
@@ -2873,6 +2902,8 @@ static void show_menu(void)
         if (trail[depth - 1].id == S_LYRICS) {
             option(IC_WALLPAPER, text(T_BACKGROUND), back_name(lyrics_back), false, open_page, S_BACK);
             option(IC_FORMAT_SIZE, text(T_LYRICS_SIZE), text(T_SIZES + lyrics_size), false, open_page, S_SIZE);
+            if (two_languages())
+                option(IC_LYRICS, text(T_TRANSLATED), text(translated ? T_ON : T_OFF), translated, turn_translated, 0);
         }
     }
     option(IC_FOLDER, text(T_GO_FOLDER), "", false, menu_open, FROM_FOLDER);
@@ -3730,7 +3761,8 @@ static void bar_event(lv_event_t *e)
         show_time(scrub >= 0 ? scrub : position());
     } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
         if (code == LV_EVENT_RELEASED && scrub >= 0 && !flicked()) {
-            player_seek(scrub);
+            if (!trouble) /* from there it is tried again */
+                player_seek(scrub);
             stopped_at = scrub;
         }
         scrub = -1;
@@ -3954,7 +3986,7 @@ static void show_lock(void)
 #define SHEET_END 282
 #define SHEET_TOP 72     /* what is above and below is covered by the title and the buttons */
 static struct {
-    lv_obj_t *box, *label[SHEET_LABELS];
+    lv_obj_t *box, *label[SHEET_LABELS], *also[SHEET_LABELS]; /* the second ones only when there is a translation */
     int shows[SHEET_LABELS], *top, count, now;
     uint64_t touched; /* the listener reads elsewhere: don't pull the page away */
 } sheet;
@@ -3969,23 +4001,62 @@ static const char *line_text(int i)
 static const struct {
     font_id sung;
     int rows, gap;
-    font_id plain;
-} lyrics_sizes[LYRICS_SIZES] = {{F25X, 6, 14, F18B}, {F30X, 5, 17, F22X}, {F40X, 4, 20, F25X}};
+    font_id plain, also;
+} lyrics_sizes[LYRICS_SIZES] = {{F25X, 6, 14, F18B, F18}, {F30X, 5, 17, F22X, F18}, {F40X, 4, 20, F25X, F22X}};
 
 static int line_width(void)
 {
     return lyrics_size ? 280 : 264;
 }
 
-/* A line that would fill more than the page, or would have to break a word, is set smaller. */
+/* The translation of a line, or NULL when there is none to be shown. Good until another line is asked for. */
+static const char *also_text(int i)
+{
+    static char both[900];
+    const lrc_line *l = &lines->lines[i];
+    if (!translated || lines->plain || !l->more)
+        return translated && !lines->plain ? l->also : NULL;
+    snprintf(both, sizeof(both), "%s\n%s", l->also, l->more);
+    return both;
+}
+
+static const lv_font_t *also_font(int i)
+{
+    const lv_font_t *f = font(lyrics_sizes[lyrics_size].also);
+    return lyrics_size < 2 || fits(also_text(i), f, line_width(), 2) ? f : font(F18B);
+}
+
+#define ALSO_GAP 2
+#define SHEET_VIEW 212 /* what can be seen of the page at once */
+
+/* The room a translation takes below its line. */
+static int also_height(int i)
+{
+    if (!also_text(i))
+        return 0;
+    const lv_font_t *f = also_font(i);
+    return ALSO_GAP + fold_lines(also_text(i), f, line_width()) * lv_font_get_line_height(f);
+}
+
+/* A line that would fill more than the page, or would have to break a word, is set smaller. Its translation has to fit in too. */
 static const lv_font_t *line_font(int i)
 {
-    int k = lyrics_size;
+    int k = lyrics_size, below = also_height(i);
     if (lines->plain)
         return font(lyrics_sizes[k].plain);
-    while (k >= 0 && !fits(line_text(i), font(lyrics_sizes[k].sung), line_width(), lyrics_sizes[k].rows))
-        --k;
-    return font(k < 0 ? F18B : lyrics_sizes[k].sung);
+    for (; k >= 0; --k) {
+        const lv_font_t *f = font(lyrics_sizes[k].sung);
+        int rows = below ? (SHEET_VIEW - below) / lv_font_get_line_height(f) : lyrics_sizes[k].rows;
+        if (fits(line_text(i), f, line_width(), rows < lyrics_sizes[k].rows ? rows : lyrics_sizes[k].rows))
+            return f;
+    }
+    return font(F18B);
+}
+
+static int line_height(int i)
+{
+    const lv_font_t *f = line_font(i);
+    return fold_lines(line_text(i), f, line_width()) * lv_font_get_line_height(f);
 }
 
 static void sheet_close(void)
@@ -4011,10 +4082,23 @@ static void sheet_label(int k, int i)
         lv_obj_set_y(sheet.label[k], (lv_coord_t)sheet.top[i]);
         lv_obj_clear_flag(sheet.label[k], LV_OBJ_FLAG_HIDDEN);
         sheet.shows[k] = i;
+        const char *also = also_text(i);
+        if (sheet.also[k] && also) {
+            f = also_font(i);
+            fold(folded, sizeof(folded), also, f, line_width());
+            lv_obj_set_style_text_font(sheet.also[k], f, 0);
+            lv_label_set_text(sheet.also[k], folded);
+            lv_obj_set_y(sheet.also[k], (lv_coord_t)(sheet.top[i] + line_height(i) + ALSO_GAP));
+            lv_obj_clear_flag(sheet.also[k], LV_OBJ_FLAG_HIDDEN);
+        } else if (sheet.also[k])
+            lv_obj_add_flag(sheet.also[k], LV_OBJ_FLAG_HIDDEN);
     }
     /* Sung, being sung, to come. See-through, so they stand out from whatever part of a picture is behind them. */
     int more = back_picture.obj ? 15 : 0;
-    lv_obj_set_style_text_opa(sheet.label[k], i == sheet.now || lines->plain ? 255 : see_through((i < sheet.now ? 95 : 155) + more), 0);
+    lv_opa_t opa = i == sheet.now || lines->plain ? 255 : see_through((i < sheet.now ? 95 : 155) + more);
+    lv_obj_set_style_text_opa(sheet.label[k], opa, 0);
+    if (sheet.also[k])
+        lv_obj_set_style_text_opa(sheet.also[k], opa == 255 ? see_through(205) : opa, 0);
 }
 
 static void sheet_settle(void)
@@ -4053,11 +4137,12 @@ static void sheet_scrolled(lv_event_t *e)
 static void sheet_tapped(lv_event_t *e)
 {
     int k = (int)(intptr_t)lv_event_get_user_data(e);
-    if (!sheet.top || lines->plain || travel > TAP_TRAVEL || hand.on_dim)
+    if (!sheet.top || trouble || lines->plain || travel > TAP_TRAVEL || hand.on_dim)
         return;
     lv_area_t a;
-    lv_obj_get_coords(sheet.label[k], &a);
-    int foot = a.y1 + lv_font_get_line_height(lv_obj_get_style_text_font(sheet.label[k], 0)) * 3 / 4; /* most of its first row */
+    lv_obj_t *o = lv_event_get_current_target(e); /* the line or its translation */
+    lv_obj_get_coords(o, &a);
+    int foot = a.y1 + lv_font_get_line_height(lv_obj_get_style_text_font(o, 0)) * 3 / 4; /* most of its first row */
     foot = foot < SHEET_FOOT ? SHEET_FOOT : foot > SHEET_END ? SHEET_END : foot;
     if (hand.y > foot) /* that was for one of the signs below, and of the line there is hardly anything left to read */
         return;
@@ -4079,11 +4164,11 @@ static int line_now(void)
     return lines->plain ? reading.line : lrc_index(lines, position() - timing() + LEAD_MS);
 }
 
-_Static_assert(LV_COORD_MAX > 5000 * 6 * 60, "long lyrics would not fit on their page");
+_Static_assert(LV_COORD_MAX > 5000 * 40 * 60, "long lyrics would not fit on their page");
 
 static void sheet_open(void)
 {
-    bool plain = lines->plain;
+    bool plain = lines->plain, two = false;
     int y = plain ? 122 : 150;
     sheet.count = lines->count;
     sheet.now = line_now();
@@ -4093,8 +4178,9 @@ static void sheet_open(void)
         return;
     for (int i = 0; i < sheet.count; ++i) {
         sheet.top[i] = y;
-        const lv_font_t *f = line_font(i);
-        y += plain && !*line_text(i) ? 16 : fold_lines(line_text(i), f, line_width()) * lv_font_get_line_height(f) + (plain ? 6 : lyrics_sizes[lyrics_size].gap);
+        y += plain && !*line_text(i) ? 16 : line_height(i) + (plain ? 6 : lyrics_sizes[lyrics_size].gap);
+        y += also_height(i);
+        two = two || also_text(i);
     }
     sheet.top[sheet.count] = y;
     lv_obj_add_flag(sheet.box, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
@@ -4108,6 +4194,11 @@ static void sheet_open(void)
         sheet.label[k] = words(sheet.box, 180 - line_width() / 2 - 2, 0, line_width() + 4, 0, F25X, 0xFFFFFF, "");
         lv_obj_add_flag(sheet.label[k], LV_OBJ_FLAG_HIDDEN | LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(sheet.label[k], sheet_tapped, LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)k);
+        if (!two)
+            continue;
+        sheet.also[k] = words(sheet.box, 180 - line_width() / 2 - 2, 0, line_width() + 4, 0, F18, 0xFFFFFF, "");
+        lv_obj_add_flag(sheet.also[k], LV_OBJ_FLAG_HIDDEN | LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(sheet.also[k], sheet_tapped, LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)k);
     }
     lv_obj_update_layout(sheet.box);
     if (plain && reading.y < 0)
@@ -4577,8 +4668,13 @@ static void move_sound(const char *address)
     dirty = true; /* the page may be about the sound of the ones before */
 }
 
+static uint64_t bt_switched_at;
+static int bt_switched_to;
+
 static void bt_switch(int on)
 {
+    bt_switched_at = now_ms();
+    bt_switched_to = on;
     if (!on) {
         bt_left.until = 0; /* when they come back, nothing begins by itself */
         last_bt[0] = '\0';
@@ -4589,13 +4685,18 @@ static void bt_switch(int on)
 }
 
 static char bt_tried[18]; /* the last one that was tapped */
+static uint64_t bt_tried_at;
 
 static void bt_tap(int i)
 {
+    bool twice = now_ms() - bt_tried_at < 600 && !strcmp(bt_tried, bt.list[i].address);
     snprintf(bt_tried, sizeof(bt_tried), "%s", bt.list[i].address);
-    bool this_one = (bt.state == BT_CONNECTED || bt.state == BT_CONNECTING) && !strcasecmp(bt.linked, bt.list[i].address);
+    if (twice) /* the row says already what the first tap did, and this one would undo it */
+        return;
+    bool this_one = (bt.state == BT_CONNECTED || bt.state == BT_CONNECTING || (bt.state == BT_SCANNING && way() == 1)) && !strcasecmp(bt.linked, bt.list[i].address);
     if (this_one && bt_came && now_ms() - bt_came < 1500)
         return; /* the finger was on its way to connect them, and they were faster */
+    bt_tried_at = now_ms();
     bt_let_go = true;
     if (this_one) {
         bt_left.until = 0;
@@ -4603,6 +4704,11 @@ static void bt_tap(int i)
         bt_disconnect();
         save();
     } else {
+        if (way() == 1 && playing && !trouble) { /* from one pair to another: the song waits for them, or it would come out of the sockets meanwhile */
+            toggle(0);
+            bt_first = true;
+            save();
+        }
         bt_asked = true;
         bt_connect(bt.list[i].address);
     }
@@ -4612,6 +4718,14 @@ static void bt_look(int unused)
 {
     (void)unused;
     bt_scan();
+}
+
+/* Tapped twice: the row shows the new state at once, and the second tap was not meant to take it back. When it didn't start, it
+ * may be tried again at once. */
+static void bt_row(int on)
+{
+    if (on == bt_switched_to || now_ms() - bt_switched_at >= 600)
+        bt_switch(on);
 }
 
 static void bt_patience(int unused)
@@ -4624,7 +4738,7 @@ static void show_bluetooth(void)
 {
     bool on = bt.state != BT_OFF, starts = bt.state == BT_STARTING, busy = starts || bt.state == BT_SCANNING || bt.state == BT_CONNECTING;
     /* It takes so long to start that people tap again. Only the row below that takes it back. */
-    option(IC_BLUETOOTH, text(T_BLUETOOTH), text(starts ? T_STARTING : on ? T_ON : T_OFF), false, starts ? bt_patience : bt_switch, !on);
+    option(IC_BLUETOOTH, text(T_BLUETOOTH), text(starts ? T_STARTING : on ? T_ON : T_OFF), false, starts ? bt_patience : bt_row, !on);
     if (starts)
         option(IC_CLOSE, text(T_CANCEL), "", false, bt_switch, 0);
     for (int i = 0; on && i < bt.count; ++i) {
@@ -4659,6 +4773,8 @@ static void watch_bluetooth(void)
         bt_connect(last_bt);
     if (bt.state == BT_CONNECTED && bt.joins != joins) {
         linked_at = now_ms();
+        if (bt_came) /* a finger on its way to connect them may arrive only now */
+            bt_came = linked_at;
         snprintf(last_bt, sizeof(last_bt), "%s", bt.linked);
         bt_let_go = false;
         move_sound(bt.linked);
@@ -5530,6 +5646,8 @@ static void show_looks(void)
     option_sub(text(T_SIZES + menu_large));
     option(IC_FORMAT_SIZE, text(T_LYRICS_SIZE), "", false, open_page, S_SIZE);
     option_sub(text(T_SIZES + lyrics_size));
+    option(IC_LYRICS, text(T_TRANSLATED), text(translated ? T_ON : T_OFF), translated, turn_translated, 0);
+    option_sub(text(T_TRANSLATED_SUB));
     option(IC_WALLPAPER, text(T_LYRICS_BACK), "", false, open_page, S_BACK);
     option_sub(back_name(lyrics_back));
     option(IC_LANGUAGE, text(T_LANGUAGE), "", false, open_page, S_LANGUAGE);
@@ -5928,10 +6046,8 @@ static void pick_nap(int minutes)
 {
     char s[80];
     nap_off();
-    if (nap.quiet) { /* awake after all */
-        nap.quiet = false;
-        loudness(volumes[way()]);
-    }
+    if (nap.quiet) /* awake after all */
+        loud_again();
     if (minutes > 0)
         nap.until = now_ms() + (nap.length = (uint64_t)minutes * 60000);
     nap.at_end = minutes < 0;
@@ -7034,6 +7150,7 @@ void ui_start(void)
     lyrics_dark = s.lyrics_dark;
     lyrics_back = s.lyrics_back;
     lyrics_size = s.lyrics_size;
+    translated = s.translated;
     menu_large = s.menu_large;
     album_sort = (sort_by)s.album_sort;
     song_sort = (sort_by)s.song_sort;

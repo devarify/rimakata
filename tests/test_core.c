@@ -66,6 +66,22 @@ static void test_lrc(void)
     l = parse("[00:01.00]\n[00:02.00]b"); /* an empty line is an instrumental break */
     CHECK(l && l->count == 2 && !l->lines[0].text[0]);
     lrc_free(l);
+    /* Two languages: each line comes twice at the same time, the song's own words first, one after the other or as a second block at the end. */
+    static const char *const both[] = {"[00:00.00]Lagu: A\n[00:00.00]Lirik: B\n[00:00.00]Aransemen: C\n[00:00.00]Mix: D\n[00:01.00]夜の街\n[00:01.00]Kota malam\n[00:02.00]yeah\n[00:02.00]yeah\n[00:03.00]\n[00:04.00]雨\n[00:04.00]ame\n[00:04.00]Hujan\n[00:05.00]oh\n",
+        "[00:01.00]夜の街\n[00:02.00]yeah\n[00:04.00]雨\n[00:05.00]oh\n[00:00.00]Lagu: A\n[00:00.00]Lirik: B\n[00:00.00]Aransemen: C\n[00:00.00]Mix: D\n[00:01.00]Kota malam\n[00:02.00]yeah\n[00:03.00]\n[00:04.00]ame\n[00:04.00]Hujan\n[00:05.00]\n"};
+    for (int i = 0; i < 2; ++i) {
+        l = parse(both[i]); CHECK(l && l->count == 9 && l->lines[3].at_ms == 0 && !l->lines[3].also, "%d: %d baris", i, l ? l->count : -1);
+        if (l && l->count == 9) CHECK(!strcmp(l->lines[4].text, "夜の街") && l->lines[4].also && !strcmp(l->lines[4].also, "Kota malam") && !strcmp(l->lines[5].text, "yeah") && !l->lines[5].also && !*l->lines[6].text && l->lines[7].also && !strcmp(l->lines[7].also, "ame") && l->lines[7].more && !strcmp(l->lines[7].more, "Hujan") && !l->lines[4].more && !strcmp(l->lines[8].text, "oh") && !l->lines[8].also, "%d", i);
+        lrc *m = parse(both[i]); CHECK(lrc_equal(l, m)); if (m && m->count == 9) { char *was = m->lines[7].more; m->lines[7].more = NULL; CHECK(!lrc_equal(l, m) && !lrc_equal(m, l)); m->lines[7].more = was; CHECK(lrc_equal(l, m)); m->lines[4].also = NULL; CHECK(!lrc_equal(l, m) && !lrc_equal(m, l)); } lrc_free(m); lrc_free(l);
+    }
+    /* A few that are sung at the same time are no translation: all of them stay lines. */
+    l = parse("[00:01.00]a\n[00:01.00](a)\n[00:02.00]b\n[00:03.00]c\n[00:03.00](c)\n[00:04.00]d\n[00:05.00]e\n[00:06.00]f\n[00:06.00](f)\n[00:07.00]g"); CHECK(l && l->count == 10); for (int i = 0; l && i < l->count; ++i) CHECK(!l->lines[i].also); lrc_free(l);
+    /* The same row for thousands of times, three at once: not one word of them is lost. */
+    { static char many[60000]; size_t n = 0; for (int k = 0; k < 3; ++k) { for (int i = 0; i < 1500; ++i) n += (size_t)snprintf(many + n, sizeof(many) - n, "[%02d:%02d.0%d]", i / 60, i % 60, 0); n += (size_t)snprintf(many + n, sizeof(many) - n, "%c%0300d\n", 'a' + k, 0); } l = parse(many); CHECK(l && l->count == 1500, "%d", l ? l->count : -1); int whole = 0; for (int i = 0; l && i < l->count; ++i) whole += *l->lines[i].text == 'a' && l->lines[i].also && *l->lines[i].also == 'b' && l->lines[i].more && *l->lines[i].more == 'c' && strlen(l->lines[i].more) == 301; CHECK(whole == 1500, "%d utuh", whole); lrc_free(l); }
+    /* A translation that is there twice is shown once. Lines that only an offset brings together are not translations of each other. */
+    l = parse("[offset:4000]\n[00:01]a\n[00:01]b\n[00:01]b\n[00:03]c\n[00:05]d\n[00:05]e\n[00:05]d\n[00:07]f\n[00:07]g"); CHECK(l && l->count == 4, "%d", l ? l->count : -1);
+    if (l && l->count == 4) CHECK(!strcmp(l->lines[0].also, "b") && !l->lines[0].more && !strcmp(l->lines[1].text, "c") && !l->lines[1].also && l->lines[1].at_ms == 0 && l->lines[2].at_ms == 1000 && !strcmp(l->lines[2].also, "e") && !l->lines[2].more && l->lines[3].at_ms == 3000);
+    lrc_free(l);
     const char *none[] = {"", "tanpa waktu", "[", "[00", "[00:", "[00:99.00]x", "[ab:cd]x", "[00:01.00", "[-1:00]x", "\xFF\xFE", "\xFF\xFE[", "[offset:99999999999999999999]"};
     for (size_t i = 0; i < ARRAY_LEN(none); ++i)
         CHECK(!parse(none[i]), "'%s'", none[i]);

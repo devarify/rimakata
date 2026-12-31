@@ -207,9 +207,11 @@ static void test_guard(void)
     CHECK(!file_exists(at("data/belum-selesai"))); /* that minute was fine */
     hw.card_ms = 600; t = now_ms(); guard_step("tidak menunggu lagi"); CHECK(now_ms() - t < 100, "%d ms", (int)(now_ms() - t)); hw.card_ms = 0;
     /* It never grows without end. */
-    guard_stop(); setenv("RIMAKATA_GOOD_MS", "60000", 1); CHECK(write_file(at("data/belum-selesai"), "1\n", 2) && guard_start(d, a)); for (int i = 0; i < 600; ++i) guard_step("%0900d", i); guard_stop(); struct stat st; CHECK(stat(at("app/jejak.txt"), &st) == 0 && st.st_size > 120 << 10 && st.st_size < 135 << 10, "%ld", (long)st.st_size);
+    guard_stop(); setenv("RIMAKATA_GOOD_MS", "60000", 1); CHECK(write_file(at("data/belum-selesai"), "1\n", 2) && guard_start(d, a)); for (int i = 0; i < 600; ++i) guard_step("%0900d", i);
+    /* When it is full, the last steps are still known, in whole rows: a report is about those. */
+    static char few[GUARD_LAST + 1]; int whole = 0; guard_step("yang terakhir"); guard_last(few); sscanf(few, "%*f %*f MB %n", &whole); const char *z = strstr(few, "yang terakhir\n"); CHECK(z && !z[14] && whole > 0 && strlen(few) > 5000, "%d, %d byte: %.40s", whole, (int)strlen(few), few); guard_stop(); struct stat st; CHECK(stat(at("app/jejak.txt"), &st) == 0 && st.st_size > 120 << 10 && st.st_size < 135 << 10, "%ld", (long)st.st_size);
     /* No card and no data folder: nothing happens, and it isn't careful for ever. */
-    CHECK(!guard_start("/tidak/ada", "/tidak/ada")); guard_step("x"); guard_stop(); unsetenv("RIMAKATA_GOOD_MS");
+    CHECK(!guard_start("/tidak/ada", "/tidak/ada")); guard_step("x"); guard_last(few); CHECK(strstr(few, "  x\n") && !strstr(few, "yang terakhir")); guard_stop(); unsetenv("RIMAKATA_GOOD_MS");
     pid_t p = fork(); if (!p) { guard_start(d, a); guard_signals(); abort(); }
     sleep(1); CHECK(holds(at("app/jejak.txt"), "crash: signal 06")); CHECK(guard_start(d, a)); guard_stop();
     /* What still waited for the card goes before the crash, and only once, also when the other thread comes by meanwhile. */

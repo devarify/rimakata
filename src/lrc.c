@@ -119,6 +119,59 @@ static lrc *trim(lrc *l, int count)
     return l;
 }
 
+#define MOST_TOGETHER 3 /* the words, how they sound, and what they mean; more at once is about the song */
+
+/* Where the lines of one moment end, and how many of them say something. */
+static int moment(const lrc_line *lines, int count, int from, int *said)
+{
+    int to = from;
+    for (*said = 0; to < count && lines[to].at_ms == lines[from].at_ms; ++to)
+        *said += *lines[to].text != '\0';
+    return to;
+}
+
+/* In a file in two languages the lines of one moment become one. A few that are sung at the same time are no translation. The
+ * lines are in order, those of one moment as in the file. Returns how many are left. */
+static int pair_up(lrc_line *lines, int count)
+{
+    int moments = 0, pairs = 0, said, kept = 0;
+    for (int i = 0; i < count; i = moment(lines, count, i, &said), moments += said > 0, pairs += said > 1 && said <= MOST_TOGETHER)
+        ;
+    if (pairs < 3 || pairs * 2 < moments)
+        return count;
+    for (int i = 0, end; i < count; i = end) {
+        end = moment(lines, count, i, &said);
+        lrc_line one = {.at_ms = lines[i].at_ms, .text = lines[i].text};
+        bool first = true;
+        for (int k = i; k < end; ++k) { /* never more than are read already, so they can be written over */
+            lrc_line line = lines[k];
+            if (said > MOST_TOGETHER || said == 0) {
+                if (said || k == i)
+                    lines[kept++] = line;
+                continue;
+            }
+            if (!*line.text)
+                continue;
+            if (first)
+                one.text = line.text;
+            else if (strcmp(line.text, one.text) && !one.also)
+                one.also = line.text;
+            else if (strcmp(line.text, one.text) && strcmp(line.text, one.also))
+                one.more = line.text;
+            first = false;
+        }
+        if (said && said <= MOST_TOGETHER)
+            lines[kept++] = one;
+    }
+    return kept;
+}
+
+static int32_t sooner(int32_t at_ms, long offset)
+{
+    long at = (long)at_ms - offset;
+    return at < 0 ? 0 : (int32_t)at;
+}
+
 lrc *lrc_parse(const char *data, size_t length)
 {
     char *text = to_text(data, length);
@@ -149,7 +202,7 @@ lrc *lrc_parse(const char *data, size_t length)
         int32_t at;
         const char *p = row, *after;
         while (count < MAX_LINES && (after = read_stamp(p, '[', ']', &at))) {
-            lines[count++].at_ms = at;
+            lines[count++] = (lrc_line){.at_ms = at};
             for (p = after; *p == ' ' || *p == '\t'; ++p)
                 ;
         }
@@ -178,13 +231,13 @@ lrc *lrc_parse(const char *data, size_t length)
         lrc_free(out);
         return NULL;
     }
-    /* A positive offset shows the lyrics sooner. */
-    for (int i = 0; i < count; ++i) {
-        long at = (long)lines[i].at_ms - offset;
-        lines[i].at_ms = at < 0 ? 0 : (int32_t)at;
-    }
     qsort(lines, (size_t)count, sizeof(*lines), compare);
-    out->plain = count > 2 && lines[0].at_ms == lines[count - 1].at_ms;
+    /* A positive offset shows the lyrics sooner. What belongs together is known by the times in the file: later several can be 0. */
+    out->plain = count > 2 && sooner(lines[0].at_ms, offset) == sooner(lines[count - 1].at_ms, offset);
+    if (!out->plain)
+        count = pair_up(lines, count);
+    for (int i = 0; i < count; ++i)
+        lines[i].at_ms = sooner(lines[i].at_ms, offset);
     return trim(out, count);
 }
 
@@ -256,9 +309,9 @@ lrc *lrc_words(const char *data, size_t length)
             if (!*copy)
                 continue;
             if (gap)
-                out->lines[count++] = (lrc_line){0, memory};
+                out->lines[count++] = (lrc_line){.text = memory};
             gap = blank = false;
-            out->lines[count++] = (lrc_line){0, copy};
+            out->lines[count++] = (lrc_line){.text = copy};
             ++rows;
             letters += strlen(copy);
             used += strlen(copy) + 1;
@@ -275,12 +328,17 @@ lrc *lrc_words(const char *data, size_t length)
     return trim(out, count);
 }
 
+static bool same(const char *a, const char *b)
+{
+    return a && b ? !strcmp(a, b) : a == b;
+}
+
 bool lrc_equal(const lrc *a, const lrc *b)
 {
     if (!a || !b || a->count != b->count || a->plain != b->plain)
         return false;
     for (int i = 0; i < a->count; ++i)
-        if (a->lines[i].at_ms != b->lines[i].at_ms || strcmp(a->lines[i].text, b->lines[i].text))
+        if (a->lines[i].at_ms != b->lines[i].at_ms || !same(a->lines[i].text, b->lines[i].text) || !same(a->lines[i].also, b->lines[i].also) || !same(a->lines[i].more, b->lines[i].more))
             return false;
     return true;
 }

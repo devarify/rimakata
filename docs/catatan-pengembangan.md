@@ -2,11 +2,11 @@
 
 Untuk siapa pun yang melanjutkan Rimakata. Isinya: alasan di balik keputusan, apa yang terjadi saat dicoba di Disc sungguhan, perilaku perangkat yang tidak tertulis di dokumentasi, dan cara menguji serta mencari kesalahan.
 
-**Mulai dari [AGENTS.md](../AGENTS.md):** batas, langkah kerja, dan perintahnya. Dokumen lain: [peta fitur](fitur.md) (file dan uji tiap fitur), [aturan tampilan](../DESIGN.md), [rancangan](rancangan.md) (aturan perilaku dan susunan kode), [panduan pasang](panduan-pasang.md) (untuk pengguna), [privasi](privasi.md) (yang dibaca, disimpan, dan dikirim), [README](../README.md) (cara membangun).
+**Dokumen lain:** [peta fitur](fitur.md) (file dan uji tiap fitur), [rancangan](rancangan.md) (aturan perilaku dan susunan kode), [panduan pasang](panduan-pasang.md) (untuk pengguna), [privasi](privasi.md) (yang dibaca, disimpan, dan dikirim), [README](../README.md) (cara membangun).
 
 **Keadaan saat ditulis (31 Desember 2026):**
 - **1.1.0** membuat Disc memulai ulang pada pembukaan pertama. Versi ini tidak boleh dipakai.
-- **Sudah terbukti di Disc:** memasang dan membuka, memutar lagu, Wi-Fi dan lirik (1.0.1), headphone Bluetooth (1.1.3), USB Audio ke AkLIAM PD6 (sejak 1.1.4), halaman volume (1.1.7), pengisian baterai, **Isi baterai**, dan pencarian (1.2.0), lagu tanpa jeda (1.2.1), Bluetooth yang cepat, kunci layar, pengisian di Pure Music (1.3.0), pindah lagu lewat Bluetooth tanpa senyap (1.4.0), pembukaan dan penyalaan Bluetooth yang lebih cepat, 192 kHz dan volume yang seketika lewat USB, dan kapasitas baterai (1.5.0), serta pembaruan langsung dari Disc, unduhan lirik untuk 653 lagu, dan headphone yang menyambung ulang sendiri (1.8.0).
+- **Sudah terbukti di Disc:** memasang dan membuka, memutar lagu, Wi-Fi dan lirik (1.0.1), headphone Bluetooth (1.1.3), USB Audio ke AkLIAM PD6 (sejak 1.1.4), halaman volume (1.1.7), pengisian baterai, **Isi baterai**, dan pencarian (1.2.0), lagu tanpa jeda (1.2.1), Bluetooth yang cepat, kunci layar, pengisian di Pure Music (1.3.0), pindah lagu lewat Bluetooth tanpa senyap (1.4.0), pembukaan dan penyalaan Bluetooth yang lebih cepat, 192 kHz dan volume yang seketika lewat USB, dan kapasitas baterai (1.5.0), serta pembaruan langsung dari Disc, unduhan lirik untuk 653 lagu, dan headphone yang menyambung ulang sendiri (1.8.0). Sejak 1.12.0 juga tombol di headphone, jeda pendek lewat Bluetooth tanpa senyap, dan sisa ruang kartu.
 - **1.4.0** mengubah volume menjadi per satu angka, menambah pilihan layar, latar lirik, kesehatan baterai, lirik tanpa waktu, dan sumber lirik cadangan, serta mengganti layar kunci. **1.4.1** memperbaiki pencarian lirik. **1.5.0** menambah logo saat dibuka, mempercepat pembukaan dan penyalaan Bluetooth, dan membuat tombol daya hanya menampilkan layar kunci. **1.5.1** mematikan Disc setelah timer tidur dan setelah lama tidak dipakai, dan menghapus tunggu belasan detik saat pindah lagu selagi lirik dicari. **1.6.0** menambah halaman Tentang dan pembaruan langsung dari Disc. **1.6.1** menambah jam di layar kunci, dua playlist yang terisi sendiri, dan ukuran huruf lirik, serta mengamankan penyimpanan playlist. **1.7.0** menambah lompatan 15 detik dan ingatan tempat untuk lagu panjang, folder, urutan acak yang diingat, crossfeed, dan DSD. **1.8.0** menambah unduhan lirik untuk banyak lagu dan pengaturan urutan antrean serta playlist. **1.9.0** membuat jam di layar kunci besar dan bertanggal, mengingat suara untuk tiap headphone, meneruskan musik setelah Bluetooth sempat putus, dan menambah Terakhir diputar, Penyimpanan, Cara pakai, serta perintah untuk seluruh isi album. **1.10.0** menambah mode malam, urutan lagu dan album, huruf menu yang besar, dan ganti nama playlist, serta membuat guliran lebih halus. **1.11.0** mengganti papan ketik menjadi QWERTY, dan teks yang diketik bisa digeser dan diperbaiki di tengahnya; pengguna sudah memakainya di Disc. **1.12.0** menambah tombol di headphone Bluetooth, rangkuman bulanan, pencarian yang memaafkan salah ketik, pemakaian baterai, Kabar versi baru, dan halaman Yang baru, serta mengelompokkan Pengaturan. Selain yang disebut di atas, yang baru sejak 1.5.1 **belum dipastikan** di Disc. Yang baru diuji dengan tiruan tercantum di [bagian 6](#6-yang-belum-diketahui-dan-langkah-berikutnya).
 
 ## 1. Tujuan, batas, dan keputusan
@@ -469,7 +469,7 @@ Pengguna meminta halaman tentang aplikasi, cek versi, dan pembaruan dari GitHub 
 | Alamat kedua boleh mengirim dalam potongan. Potongan yang sangat kecil membuat jawabannya lebih panjang dari yang mau diterima | Kelonggarannya mengikuti ukuran file |
 | Kalau versi baru tidak bisa dibuka, alasannya tidak tercatat | Ditulis di `jejak.txt`, sesudah `closed` |
 
-**Merilis versi baru.** Urutannya penting; rilis yang salah ditolak setiap Disc. Langkahnya di [rilis](../.agents/skills/rilis/SKILL.md). `tools/cek_rilis.py` memeriksa isi commit, bukan foldernya, jadi akhir baris yang diubah Git juga ketahuan.
+**Merilis versi baru.** Urutannya penting; rilis yang salah ditolak setiap Disc. `tools/cek_rilis.py` memeriksa isi commit, bukan foldernya, jadi akhir baris yang diubah Git juga ketahuan.
 
 - **Kunci pribadinya** hanya ada di komputer pembuat. Buat cadangannya. Kalau hilang, versi yang sudah terpasang tidak bisa lagi diperbarui dari Disc; semua orang harus memasang ulang lewat kartu dengan kunci baru.
 - **`app.json` yang berubah** tidak ikut berlaku lewat pembaruan, karena firmware menyimpan salinannya saat pemasangan. Rilis seperti itu perlu meminta pengguna mengetuk `app.json` sekali lagi.
@@ -521,6 +521,44 @@ Pengguna ingin mencoba pembaruan dari Disc, jadi perlu versi yang lebih baru dar
 | Baris lirik Mandarin bisa dimulai dengan `，` atau `！`. Sudah ada di 1.6.0 | Tanda penutup tetap bersama huruf di depannya |
 | "Lyrics background" terpotong di menu lirik berbahasa Inggris. Sudah ada di 1.6.0 | Di menu itu cukup "Background" |
 | Tidak ada pengujian yang tahu kalau isi playlist diberi nama sebelum benar-benar ada di kartu | Kartu tiruannya sekarang menolak file seperti itu |
+
+### 1.12.1
+**Terjemahan lirik**, atas permintaan pengguna, dan ketukan ganda pada baris Bluetooth. Sisanya memperbaiki perpindahan headphone.
+
+| Keputusan | Alasan |
+|---|---|
+| Terjemahan hanya dari file lirik | LRCLIB dan LRCMux tidak menyediakannya. Penerjemah mesin berarti alamat internet baru, lirik yang dikirim keluar, dan jatah harian yang kecil; itu keputusan pemilik proyek dan belum diminta |
+| Dinilai dari seluruh file, bukan tiap baris | Dua suara yang bernyanyi bersamaan juga ditulis dengan waktu yang sama. Kalau digabung, salah satunya hilang saat terjemahan dimatikan |
+| Lebih dari tiga baris pada satu waktu dibiarkan | Itu keterangan lagu, seperti pencipta dan penata musik di detik nol |
+| Yang tidak dikenali sebagai dua bahasa tampil seperti dulu | Lebih baik terjemahannya jadi baris biasa daripada ada kata yang hilang |
+
+Sebelum ini, file dua bahasa tampil sebagai baris-baris terpisah, dan hanya terjemahannya yang menyala.
+
+Peninjau yang tidak ikut menulisnya menemukan lima hal, semuanya sebelum terbit. Yang terberat: setelah Bluetooth gagal menyala, ketukan untuk mencobanya lagi ikut dibuang; sekarang hanya ketukan yang membalikkan yang pertama yang dibuang. Di file tiga baris yang banyak barisnya berulang, baris tengahnya bisa hilang. Dan satu uji tidak mungkin gagal: ia mencari sebuah pilihan di menu tanpa menggulirnya, untuk lagu yang bahkan tidak punya lirik.
+
+**Dari Disc dengan 1.12.0:** tombol headphone, 18 menit Bluetooth tanpa putus, dan PD6 di volume 80 berjalan baik. Tetapi ada satu `laporan.txt` "suara gagal". Isinya: suara hilang di tengah lagu, `bt.sh connect` sedang berjalan, dan sentuhan terakhir tepat di baris headphone kedua. Jadi penggunanya berpindah dari satu headphone ke yang lain.
+
+| Sebab | Perbaikan |
+|---|---|
+| Headphone yang dilepas langsung tidak menerima suara, sedangkan perintah untuk melepasnya baru selesai 1,6 detik kemudian. Rimakata menunggu perintah itu sebelum memberi tahu layar. Selama itu pemutarnya mengira suaranya rusak | Yang diminta langsung terlihat (`show_wish` di `src/bt.c`), jadi suaranya dipindah sebelum headphone-nya pergi |
+| Suara yang dipindahkan tepat saat pemutar menyerah tetap dianggap gagal | Lompatan sesudah kegagalan adalah awal yang baru, dan kabar tentang jalur yang lama diabaikan (`src/player.c`) |
+| Selama 1,6 detik itu layarnya tidak berubah. Orang mengetuk lagi, dan headphone yang baru saja tersambung disambungkan sekali lagi dari awal | Ketukan kedua pada baris yang sama dalam 0,6 detik dianggap bagian dari yang pertama |
+| Dibatalkan tepat saat headphone-nya tersambung: disebut "Bluetooth terputus", dan musiknya berhenti | Selama ada keinginan yang lebih baru, kabar dari pekerjaan yang lama tidak ditampilkan |
+| Headphone yang menyambung sendiri dilindungi dari ketukan yang terlambat selama 1,5 detik, dihitung dari awal. Di Disc menyambung butuh sampai 2,6 detik, jadi perlindungannya habis sebelum diperlukan | Dihitung lagi sejak tersambung |
+| Selama **Cari perangkat** berjalan, mengetuk headphone yang sedang dipakai menyambungkannya lagi, bukan melepasnya (peninjauan) | Pencariannya dihentikan, dan headphone langsung dilepas |
+| Timer tidur mengecilkan suara di 12 detik terakhir. Kalau headphone dilepas saat itu, volumenya dikembalikan untuk colokan, dan headphone tetap pelan sampai aplikasi dibuka lagi (peninjauan) | Volume semua jalur dikembalikan (`loud_again` di `src/ui.c`) |
+
+| Keputusan | Alasan |
+|---|---|
+| Saat berpindah headphone, lagunya menunggu | Kalau tidak, lagunya berjalan lewat colokan selama tiga empat detik, dan orang kehilangan bagian itu |
+| Melepas yang lama tidak dipotong oleh keinginan berikutnya | Kalau dipotong, dua headphone bisa tersambung sekaligus |
+| Laporan memuat langkah-langkah terakhir, dari memori | Jejak kunjungan yang gagal itu sudah tertimpa: hanya dua kunjungan yang disimpan. File jejaknya juga berhenti ditulis setelah 128 KB |
+
+Di pengujian 1.12.0 semua ini tidak terlihat, karena headphone tiruannya terlalu ramah: selalu dilepas seketika. Sekarang ia berlaku seperti di Disc, dan 1.12.0 gagal di sana dengan cara yang sama.
+
+Perbaikan pertamanya hanya mengobati akibatnya, yaitu kegagalan yang salah sebut. Setelah dibaca ulang barulah terlihat bahwa sebab bersamanya satu: programnya bertindak dulu dan baru kemudian memberi tahu. Perbaikan itu juga membawa satu kesalahan baru: suara yang gagal selagi jari memegang garis waktu membuat lagunya berjalan di balik pesan "Suara belum siap" begitu jarinya diangkat. Itu tidak pernah terbit.
+
+Peninjau yang tidak ikut menulisnya menemukan dua kesalahan bertanda "peninjauan" di atas, keduanya sudah ada di 1.12.0, dan tiga di perbaikan ini: lagu bisa menunggu selamanya bila pencarian diminta tepat sesudah headphone dipilih, ketukan yang diabaikan memperpanjang 0,6 detiknya, dan pencarian bisa mulai walau ada keinginan yang lebih baru. Dua hal mula-mula dibiarkan, karena jarang dan sudah ada sejak dulu. Yang pertama masih begitu: headphone yang menyambung sendiri tepat saat yang lain sedang disambungkan tetap tersambung berdua, tanpa suara di yang pertama. Yang kedua, ketukan ganda pada baris **Bluetooth** yang mematikan lalu menyalakannya lagi, kemudian diperbaiki atas permintaan pengguna.
 
 ### 1.12.0
 Permintaan pengguna: lima usulan perbaikan sekaligus, ditambah tiga yang datang di tengahnya: zip di Releases, menu Pengaturan yang terlalu banyak digulir, dan daftar fitur baru yang mudah dimengerti.
@@ -817,12 +855,15 @@ Hasil pembacaannya dibandingkan dengan ffmpeg pada file yang sama: keras, sisi, 
 | Headphone Bluetooth senyap 1,87 detik setiap aliran baru dimulai. | `jejak.txt` 1.3.0 | Pasti |
 | Headphone pengguna melaporkan tundaan 183 ms, tidak lebih dari isi penyangga BlueALSA (200 ms). Headphone lain mungkin menambahkan tundaannya sendiri. | `laporan.txt` 1.3.0 | Pasti |
 | BlueALSA di Disc punya `--keep-alive=SEC`, dan `bluetoothctl` berversi 5.54. | `laporan.txt` 1.3.0 | Pasti |
+| Setelah jeda 1,6 dan 2,6 detik, suara lewat Bluetooth lanjut tanpa senyap. | `jejak.txt` 1.12.0 | Pasti |
+| Headphone yang dilepas langsung tidak menerima suara; perintah untuk melepasnya baru selesai 1,6 detik kemudian. | `laporan.txt` dan `jejak-lalu.txt` 1.12.0 | Pasti |
+| Menyambungkan headphone yang sudah dikenal butuh 1,5 sampai 2,6 detik. | Empat sambungan di `jejak.txt` dan `jejak-lalu.txt` 1.12.0 | Pasti |
 
 ### Tombol di headphone Bluetooth
 | Fakta | Sumber | Kepastian |
 |---|---|---|
 | Disc menjalankan `dbus-daemon --system` dan bluealsa 4.0.0, dan semua program berjalan sebagai root. | `laporan.txt` 1.11.0 | Pasti |
-| BlueZ meneruskan tombol AVRCP kepada pemutar yang didaftarkan lewat `org.bluez.Media1.RegisterPlayer`, sebagai panggilan `org.mpris.MediaPlayer2.Player`. | Kode BlueZ 5.54 | Pasti; bahwa `bluetoothd` buatan FiiO juga begitu belum dicoba di Disc |
+| BlueZ meneruskan tombol AVRCP kepada pemutar yang didaftarkan lewat `org.bluez.Media1.RegisterPlayer`, sebagai panggilan `org.mpris.MediaPlayer2.Player`. | Kode BlueZ 5.54; `jejak.txt` 1.12.0: jeda, putar, dan lagu berikutnya sampai | Pasti |
 | Pendaftaran hilang bersama sambungan D-Bus-nya, dan harus diulang bila `bluetoothd` dimulai lagi. | Kode BlueZ 5.54 | Pasti |
 
 ### Tombol
@@ -931,6 +972,12 @@ Bagian uji mana yang menjaga fitur mana ada di [peta fitur](fitur.md).
 
 Basis data Disc dibuat oleh `tests/make_stock.py`; `tests/alat/sqlite3` menggantikan perintah `sqlite3` firmware.
 
+**Hasil 1.12.1:** 90.374 pemeriksaan di PC dalam 175 bagian, 5.133 pemeriksaan layar sebagai kode MIPS dalam 37 bagian, dan inti, pemutar, sampul, serta jejak juga sebagai kode MIPS. Program yang dirilis dijalankan apa adanya dengan layar dan jari tiruan, 59 pemeriksaan, dan versi-versi yang sudah beredar mengambil versi ini lalu membukanya sendiri. Semuanya lulus pada akhirnya; empat uji gagal dulu, dan sebabnya selalu ujinya sendiri:
+- Halaman **Yang baru** masih dicari dengan isi versi sebelumnya. Jalankan `layar-tentang*` begitu `assets/yang-baru.txt` berubah, sebelum pemeriksaan lengkap.
+- Sesudah lagu terakhir, lanjutannya dipilih acak dari seluruh kartu, dan kali ini yang terpilih file yang sengaja rusak. Di Disc itu juga bisa terjadi: lagu rusak yang terpilih sendiri menghentikan musik dengan pesan, selama layarnya menyala.
+- Di emulator yang sibuk satu langkah bisa lebih lama dari 200 milidetik, jadi halamannya diperiksa sebelum digambar ulang.
+- Jari tiruan di `laju` tersendat 40 milidetik sebelum diangkat, dan luncurannya jadi pendek, seperti seharusnya. Sekarang gerakannya diulang hanya bila jarinya sendiri terlambat.
+
 **Hasil 1.12.0:** 88.038 pemeriksaan di PC dalam 169 bagian (jumlahnya sedikit berubah karena ketukan acak; kenaikannya terutama dari pemeriksaan bahwa tulisan di halaman-halaman baru muat dalam empat bahasa), dan 24.228 sebagai kode MIPS: inti, pemutar termasuk Bluetooth dan DSD, sampul, jejak, tombol headphone, dan 31 bagian layar. Semuanya lulus. Program yang dirilis juga dijalankan apa adanya dengan layar dan jari tiruan, 59 pemeriksaan. ThreadSanitizer untuk bagian yang baru hanya menunjuk kode uji. Paketnya identik saat dibangun ulang dari salinan bersih. Program 1.11.0, 1.10.0, 1.9.0, dan 1.6.0 yang sudah dirilis juga mengambil versi ini dan membukanya sendiri di layar tiruan. Belum pernah dijalankan di Disc.
 
 **Hasil 1.11.0:** 51.528 pemeriksaan di PC dalam 143 bagian (jumlahnya sedikit berubah karena ketukan acak), dan 19.143 sebagai kode MIPS: inti, pemutar termasuk Bluetooth dan DSD, sampul, jejak, dan 28 bagian layar. Semuanya lulus. ThreadSanitizer untuk bagian yang baru hanya menunjuk kode uji. Paketnya identik saat dibangun ulang dari salinan bersih. Program 1.10.0, 1.9.0, 1.8.0, dan 1.6.0 yang sudah dirilis juga mengambil versi ini dan membukanya sendiri di layar tiruan. Belum pernah dijalankan di Disc.
@@ -992,6 +1039,7 @@ Setiap baris berisi detik sejak dibuka, memori yang masih tersedia, dan langkahn
 - **`sound: equalizer …, crossfeed …`**: pilihan suara berganti karena alatnya berganti.
 - **`bluetooth: back soon, the music goes on`**: headphone kembali dalam dua menit, jadi lagunya diteruskan.
 - **`headphone buttons: …`**: pendaftaran tombol headphone. `BlueZ knows the player` dan `connected`: siap. `these headphones have none`: headphone itu tidak punya tombol yang dikirim. `headphone button: next` dan sejenisnya: sebuah tekanan sampai. Kalau baris itu tidak ada saat tombolnya ditekan, tekanannya tidak sampai ke Rimakata.
+- **`report`**: sebuah laporan mulai ditulis. Langkah-langkah di atasnya juga ada di akhir `laporan.txt`.
 - **`battery: music through … takes … mA, … % an hour, in the dark`**: rata-rata pemakaian baterai dengan layar mati, setelah menit-menit pertama lalu tiap jam.
 - **`update: a newer version was heard of`** dan **`this is the newest`**: hasil Kabar versi baru.
 - **`page N`**: halaman yang dibuka, menurut urutan `screen_id` di `src/ui.c`. Sejak 1.12.0 juga 52 Suara, 53 Tampilan, 54 Disc & bantuan, 55 Yang baru, 56 Rangkuman bulanan, 57 satu bulan.
@@ -1020,6 +1068,7 @@ File ini ada di `apps/rimakata/` pada kartu TF. Rimakata menulisnya sendiri saat
 9. **`[tables of …]`** dan **`[equalizer presets that can be read]`.** Susunan tabel, tanpa isinya, dan preset yang punya kurva.
 10. **`[Bluetooth programs]`** dan **`[programs]`.** Program yang tersedia dan yang sedang berjalan.
 11. **`[memory]`.** Lihat `MemAvailable`, bukan `MemFree`. Linux memakai sisa memori sebagai cache.
+12. **`[the last steps]`** (sejak 1.12.1). Sekitar seratus langkah terakhir, dengan bentuk yang sama seperti di `jejak.txt`. Jejaknya sendiri sering sudah tertimpa saat kartunya sampai di komputer.
 
 ## 6. Yang belum diketahui dan langkah berikutnya
 
@@ -1032,16 +1081,17 @@ File ini ada di `apps/rimakata/` pada kartu TF. Rimakata menulisnya sendiri saat
 - **USB Audio**: penjaga volumenya, dan DAC selain PD6. Suaranya sudah terbukti di 1.1.4, dan 192 kHz di 1.5.0.
 - **Lanjut otomatis dan timer tidur.** Lagu tanpa jeda sudah terbukti: 12 kali di `jejak.txt` 1.2.1 lewat AkLIAM PD6 (29 sampai 45 ms), dan sekali di 1.3.0 lewat Bluetooth (43 ms).
 - **Mematikan Disc** setelah timer tidur dan setelah lama tidak dipakai (1.5.1), termasuk apakah layarnya tetap gelap sampai mati.
-- **Yang baru di 1.12.0:** tombol di headphone, rangkuman bulanan, pemakaian baterai, Kabar versi baru, dan Releases. Yang paling belum pasti: apakah `bluetoothd` di Disc menerima pendaftaran pemutarnya, dan apakah persen tiap jam yang ditampilkan cocok dengan lamanya baterai yang sesungguhnya.
+- **Yang baru di 1.12.1:** terjemahan lirik, ketukan ganda pada baris Bluetooth, berpindah headphone di tengah lagu, dan melepasnya. Yang paling belum pasti: berapa lama lagunya menunggu sampai headphone yang baru bersuara.
+- **Yang baru di 1.12.0:** rangkuman bulanan, pemakaian baterai, dan Kabar versi baru. Tombol di headphone sudah terbukti untuk jeda, putar, dan lagu berikutnya dengan layar menyala; belum untuk lagu sebelumnya, dan belum dengan layar mati. Yang paling belum pasti: apakah persen tiap jam yang ditampilkan (7,4% lewat Bluetooth) cocok dengan lamanya baterai yang sesungguhnya.
 - **Yang baru di 1.11.0:** papan ketik QWERTY dan teks yang digeser; keduanya sudah terlihat di Disc, kenyamanannya belum diketahui. Yang paling belum pasti: apakah tombol selebar 31 piksel, sekitar 4 mm, kena di huruf yang dimaksud.
 - **Yang baru di 1.10.0:** mode malam, guliran, huruf menu yang besar, urutan, dan ganti nama playlist. Yang paling belum pasti: tingkat kecerahan mana yang masih terbaca di layar Disc yang sesungguhnya, dan apakah prosesornya sanggup menggambar 60 kali sedetik.
-- **Yang baru di 1.9.0:** jam besar dan tanggalnya, Penyimpanan, suara untuk tiap headphone, lanjut sendiri setelah Bluetooth putus, Terakhir diputar, dan perintah untuk seluruh isi album. Yang paling belum pasti: berapa lama kartu besar menjawab saat ditanya sisa ruangnya, apakah menyimpan ke kartu harus menunggu selama itu, dan apakah lanjut sendiri terasa membantu atau mengagetkan.
+- **Yang baru di 1.9.0:** jam besar dan tanggalnya, Penyimpanan, suara untuk tiap headphone, lanjut sendiri setelah Bluetooth putus, Terakhir diputar, dan perintah untuk seluruh isi album. Yang paling belum pasti: berapa lama kartu besar menjawab saat ditanya sisa ruangnya, apakah menyimpan ke kartu harus menunggu selama itu (kartu 64 GB pengguna menjawab dalam 0,25 detik), dan apakah lanjut sendiri terasa membantu atau mengagetkan.
 - **Pengisian baterai**: ikon 1.2.1, penundaan karena suhu, dan apakah DAC kembali terbaca setelah **Isi baterai**.
 - **Yang baru di 1.8.0:** atur urutan. Yang paling belum pasti: apakah gagang di kanan cukup lebar untuk jari. Unduh banyak lirik sudah terbukti; berapa baterai yang dipakainya belum diukur.
 - **Yang baru di 1.7.0:** lagu panjang, folder, urutan acak, crossfeed, dan DSD. Yang paling belum pasti: apakah prosesor Disc sanggup memutar DSD256 dan DSD512 selagi layarnya bergerak, seberapa hangat Disc karenanya, dan bagaimana DSD terdengar di sebelah lagu PCM.
 - **Yang baru di 1.6.1:** jam dari jawaban server, Baru ditambahkan, Sering diputar, dan ukuran lirik. Yang paling belum pasti: waktu yang diberikan kartu exFAT untuk file baru, dan apakah zona waktunya masih terbaca.
 - **Pindah lagu selagi lirik dicari** (1.5.1): harus secepat biasanya.
-- **Bluetooth**: senyap setelah jeda pendek. Ketepatan liriknya belum diukur. Menyambung ulang setelah putus sudah terbukti sekali, setelah 8 detik; putus yang kedua tidak pulih dalam dua percobaan sebelum jejaknya berakhir. Belum diketahui juga apakah Wi-Fi yang menyala lama, seperti saat mengunduh banyak lirik, membuat headphone lebih mudah putus; Wi-Fi 2,4 GHz dan Bluetooth berbagi frekuensi.
+- **Bluetooth**: ketepatan liriknya belum diukur. Menyambung ulang setelah putus sudah terbukti sekali, setelah 8 detik; putus yang kedua tidak pulih dalam dua percobaan sebelum jejaknya berakhir. Belum diketahui juga apakah Wi-Fi yang menyala lama, seperti saat mengunduh banyak lirik, membuat headphone lebih mudah putus; Wi-Fi 2,4 GHz dan Bluetooth berbagi frekuensi.
 - **Yang baru di 1.4.0 dan 1.4.1**, selain aliran Bluetooth: kurva volume baru, pilihan layar, layar kunci, latar lirik, kesehatan baterai, lirik tanpa waktu, dan sumber cadangan.
 
 **Harus dibuktikan di Disc:**
@@ -1052,22 +1102,21 @@ File ini ada di `apps/rimakata/` pada kartu TF. Rimakata menulisnya sendiri saat
 - Perilaku di mode selain Pure Music.
 - Pemakaian baterai dibanding player bawaan. Belum pernah diukur; angka di **Disc & bantuan → Baterai** baru menyebut milik Rimakata sendiri. Caranya: dua jam lagu yang sama lewat alat yang sama dengan layar mati, sekali di Rimakata dan sekali di player bawaan, lalu bandingkan turunnya persen.
 
-**Langkah berikutnya:** Disc terakhir diketahui memakai 1.11.0. Setelah diperbarui ke versi terbaru, coba berurutan:
-1. **Tekan tombol di headphone Bluetooth** selagi lagu berjalan: jeda, putar, berikutnya, sebelumnya, juga dengan layar mati. `jejak.txt` harus memuat `BlueZ knows the player` dan satu `headphone button: …` untuk tiap tekanan.
+**Langkah berikutnya:** Disc terakhir diketahui memakai 1.12.0. Setelah diperbarui ke versi terbaru, coba berurutan:
+1. **Pindah dari satu headphone ke yang lain di tengah lagu**, lalu lepaskan dari halaman Bluetooth. Lagunya harus menunggu lalu lanjut di headphone yang baru, dan setelah dilepas langsung lanjut lewat colokan. `jejak.txt` tidak boleh memuat `trouble`. **Tekan juga tombol headphone** untuk lagu sebelumnya, dan semuanya sekali lagi dengan layar mati: satu `headphone button: …` untuk tiap tekanan.
 2. **Putar sebuah lagu, lalu perbarui** lewat **Pengaturan → Tentang Rimakata → Cek pembaruan**. Matikan dan nyalakan layar: layar kunci harus menampilkan jam dan tanggal yang benar. Bandingkan dengan jam lain, juga setelah satu dua jam.
 3. **Buka Pengaturan → Disc & bantuan → Penyimpanan.** Bandingkan dengan kartunya di komputer (ingat, 1 GB di sini satu miliar byte), dan lihat di `jejak.txt` berapa lama jawabannya.
 4. **Pasang timer tidur 15 menit, lalu biarkan.** Enam belas menit kemudian Disc harus mati: tekanan pendek pada tombol daya tidak menyalakan layar. Baris terakhir di `jejak.txt` sebelum `closed` harus `the sleep timer is over, and not used for 60 s: the Disc is switched off`. Kalau Disc tetap menyala, `jejak-menyala.txt` memuat alasannya.
 5. **Putar lagu yang liriknya belum ada, buka layar lirik, lalu langsung pindah lagu beberapa kali.** Suaranya harus menyusul seketika. `opened in … ms` di `jejak.txt` seharusnya di bawah 150, juga di antara `wifi: on` dan `wifi: off`.
-6. **Jeda sebentar lewat Bluetooth, lalu lanjutkan.** `sound: ran dry for 18.. ms` seharusnya tidak muncul lagi setelah mulai yang pertama, selama sample rate lagunya sama.
-7. **Matikan headphone 10 detik selagi lagu berjalan, lalu nyalakan lagi.** Lagunya harus lanjut sendiri, dan `jejak.txt` memuat `back soon, the music goes on`. Ulangi, dan jeda lagunya sebelum headphone kembali: ia harus tetap dijeda.
-8. **Colok dan cabut pengisi daya di beranda** untuk melihat apakah petirnya muncul dan hilang seketika.
-9. **Salin sebuah album baru ke kartu,** lalu lihat apakah ia di puncak **Baru ditambahkan**, dalam urutannya sendiri.
-10. **Buka lirik lagu yang tidak ada di LRCLIB**, lalu nyalakan **Sumber cadangan** dan coba lagi. `lyrics from api.lrcmux.dev: … after … ms` di `laporan.txt` menunjukkan jawabannya.
-11. **Setelah 1.7.0 terpasang, putar sebuah file `.dsf`** lewat colokan, lalu lewat Bluetooth, selama beberapa menit dengan layar lirik terbuka. `jejak.txt` tidak boleh memuat `ran dry`, kecuali saat aliran Bluetooth baru dibuka. Mulai dengan volume rendah.
-12. **Setelah 1.8.0 terpasang, unduh lirik satu album selagi musik berjalan.** `jejak.txt` tidak boleh memuat `ran dry`, dan harus berakhir dengan `wifi: off`.
-13. **Ganti-ganti crossfeed selagi sebuah lagu berjalan**, dan dengarkan apakah ada bunyi tik.
-14. **Pilih equalizer yang berbeda di headphone Bluetooth dan di colokan**, lalu berpindah-pindah. Halaman Equalizer harus menyebut alat yang benar, dan pilihannya ikut berganti.
-15. **Setelah 1.10.0 terpasang, nyalakan mode malam di kamar yang gelap,** pilih yang masih enak dibaca, lalu keluar ke player bawaan: kecerahannya harus kembali seperti semula.
-16. **Lontarkan daftar lagu yang panjang**, pelan dan cepat, dan lihat apakah gerakannya mulus dan berhenti di tempat yang wajar.
+6. **Matikan headphone 10 detik selagi lagu berjalan, lalu nyalakan lagi.** Lagunya harus lanjut sendiri, dan `jejak.txt` memuat `back soon, the music goes on`. Ulangi, dan jeda lagunya sebelum headphone kembali: ia harus tetap dijeda.
+7. **Colok dan cabut pengisi daya di beranda** untuk melihat apakah petirnya muncul dan hilang seketika.
+8. **Salin sebuah album baru ke kartu,** lalu lihat apakah ia di puncak **Baru ditambahkan**, dalam urutannya sendiri.
+9. **Buka lirik lagu yang tidak ada di LRCLIB**, lalu nyalakan **Sumber cadangan** dan coba lagi. `lyrics from api.lrcmux.dev: … after … ms` di `laporan.txt` menunjukkan jawabannya.
+10. **Setelah 1.7.0 terpasang, putar sebuah file `.dsf`** lewat colokan, lalu lewat Bluetooth, selama beberapa menit dengan layar lirik terbuka. `jejak.txt` tidak boleh memuat `ran dry`, kecuali saat aliran Bluetooth baru dibuka. Mulai dengan volume rendah.
+11. **Setelah 1.8.0 terpasang, unduh lirik satu album selagi musik berjalan.** `jejak.txt` tidak boleh memuat `ran dry`, dan harus berakhir dengan `wifi: off`.
+12. **Ganti-ganti crossfeed selagi sebuah lagu berjalan**, dan dengarkan apakah ada bunyi tik.
+13. **Pilih equalizer yang berbeda di headphone Bluetooth dan di colokan**, lalu berpindah-pindah. Halaman Equalizer harus menyebut alat yang benar, dan pilihannya ikut berganti.
+14. **Setelah 1.10.0 terpasang, nyalakan mode malam di kamar yang gelap,** pilih yang masih enak dibaca, lalu keluar ke player bawaan: kecerahannya harus kembali seperti semula.
+15. **Lontarkan daftar lagu yang panjang**, pelan dan cepat, dan lihat apakah gerakannya mulus dan berhenti di tempat yang wajar.
 
 Setelah itu coba setiap butir di atas, lalu simpan laporan dari **Pengaturan → Disc & bantuan → Cek perangkat**. Laporan itu memuat susunan tabel, preset equalizer yang terbaca, dan program Bluetooth yang tersedia. Setiap perbedaan dengan tiruan dijadikan aturan baru di pengujian.

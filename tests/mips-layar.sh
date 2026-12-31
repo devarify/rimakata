@@ -3,7 +3,7 @@
 # mips-layar.sh <folder of the tools> [parts without "layar-"...], "remote" is tests/test_remote.c; started by tools/periksa.sh mips-layar, which builds the Disc's objects first
 cd "$(dirname "$0")/.."; D=$1; shift; SDK=$D/sdk; T=$SDK/third_party; O=$D/build/make/disc; M=$D/build/mips-ui; mkdir -p "$M/log"; rm -f "$M/sim" "$M/test_remote" "$M"/log/*
 # The slow ones and those that measure time don't fit into an emulator.
-[ $# -gt 0 ] || set -- shots play resume browse lyrics net disc tidur mati nirkabel volume eq dsd folder panjang jam2 simpan urut urut4 unduh redup besar1 besar8 dobel dobel2 ketik2 ketik3 ketik4 remote tombol tombol2 tombol3
+[ $# -gt 0 ] || set -- shots play resume browse lyrics net disc tidur mati nirkabel pindah pindah2 pindah3 pindah4 terjemah volume eq dsd folder panjang jam2 simpan urut urut4 unduh redup besar1 besar8 dobel dobel2 ketik2 ketik3 ketik4 remote tombol tombol2 tombol3
 CC=$SDK/toolchain/bin/mips-linux-gnu-gcc; ROOT=$SDK/toolchain/usr/mipsel-linux-gnu; Q=$D/qemu/root/usr/bin/qemu-mipsel-static
 (
     export LD_LIBRARY_PATH=$D/hostlibs/root/usr/lib/x86_64-linux-gnu

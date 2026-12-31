@@ -2,6 +2,7 @@
 #define RK_GUARD_H
 
 #include <stdbool.h>
+#include <stddef.h>
 
 /* When the whole Disc restarts, everything in memory is lost. So the steps of each visit go to the card right away
  * (jejak.txt), and a mark in the data folder tells the next visit that this one never ended well. The card can take
@@ -18,6 +19,9 @@ void guard_goes_on(void);
 void guard_step(const char *format, ...) __attribute__((format(printf, 1, 2)));
 /* One step that isn't urgent, for things that happen all the time. Written down within two seconds. */
 void guard_soon(const char *format, ...) __attribute__((format(printf, 1, 2)));
+/* The last steps of this visit, in whole rows, also when the card is slow or its file is full. */
+#define GUARD_LAST 6000
+void guard_last(char out[GUARD_LAST + 1]);
 /* A clean end. */
 void guard_stop(void);
 /* After that: one more step, for what only went wrong then. */

@@ -15,7 +15,7 @@ Halaman ini menjelaskan apa saja yang dibaca, disimpan, dan dikirim Rimakata, se
 | Judul, artis, album, dan durasi tiap lagu dari album, playlist, atau koleksi yang kamu pilih, kecuali yang liriknya sudah ada | Setelah kamu mengetuk **Unduh lirik**, lalu **Mulai** (sejak 1.8.0) |
 | Permintaan daftar rilis dan file aplikasinya, tanpa data apa pun tentangmu atau lagumu | Saat kamu mengetuk **Cek pembaruan** atau **Perbarui** (sejak 1.6.0) |
 | Permintaan daftar rilis yang sama, tanpa file aplikasinya | Paling banyak sekali sehari, hanya kalau kamu menyalakan **Kabar versi baru** (sejak 1.12.0) |
-| Nama dan versi aplikasi (`Rimakata/1.12.0`) | Bersama semua permintaan di atas |
+| Nama dan versi aplikasi (`Rimakata/1.12.1`) | Bersama semua permintaan di atas |
 
 Seperti semua server, yang dihubungi juga melihat alamat internetmu. Permintaannya lewat HTTPS dan sertifikat servernya diperiksa. Kalau server lirik meminta waktu istirahat, Rimakata menurutinya. Tidak ada laporan atau statistik yang dikirim; `laporan.txt` dan `jejak.txt` hanya ada di kartumu sampai kamu sendiri membagikannya.
 
@@ -79,7 +79,7 @@ File Wi-Fi itu memang berisi sandi, jadi begini perlakuannya:
 - Pilihan suara untuk tiap headphone dan DAC (`suara`, sejak 1.9.0) disimpan dengan nomor yang dihitung dari alamat headphone atau nama DAC-nya, tanpa alamat dan nama itu sendiri. Paling banyak untuk 50 alat.
 - `wifi.txt` dihapus dari kartu setiap kali Rimakata dibuka, baik isinya bisa dipakai maupun tidak.
 - `jejak.txt` memuat langkah aplikasi beserta waktunya, sisa memori, dan nama DAC USB. Sejak 1.5.0 juga berapa lama Wi-Fi menyambung dan lirik dicari, dan berapa banyak jaringan yang terlihat. Sejak 1.9.0 juga di tahap mana Wi-Fi gagal menyambung, serta ukuran dan sisa ruang kartu dan memori Disc. Nama lagu, nama Wi-Fi, dan alamat perangkat tidak ditulis. Sejak 1.12.0 juga tombol headphone yang ditekan, rata-rata pemakaian baterai, dan hasil pengecekan versi. `jejak-lalu.txt` adalah jejak kunjungan sebelumnya, `jejak-restart.txt` kunjungan terakhir yang terputus, dan `jejak-menyala.txt` disimpan kalau Disc tidak mau mati; jenis isinya sama.
-- `laporan.txt` memuat nama file lagu yang terakhir diputar, setelan Disc berupa angka, dan daftar program yang berjalan. Nama Wi-Fi dan sandi tidak ditulis, dan alamat perangkat Bluetooth disamarkan. Laporan dari versi 1.1.3 dan sebelumnya masih memuat alamat headphone, jadi jangan dibagikan.
+- `laporan.txt` memuat nama file lagu yang terakhir diputar, setelan Disc berupa angka, dan daftar program yang berjalan. Sejak 1.12.1 juga sekitar seratus langkah terakhir aplikasi, dengan isi seperti `jejak.txt`. Nama Wi-Fi dan sandi tidak ditulis, dan alamat perangkat Bluetooth disamarkan. Laporan dari versi 1.1.3 dan sebelumnya masih memuat alamat headphone, jadi jangan dibagikan.
 
 ## Yang diubah di Disc
 Rimakata tidak menulis ke setelan atau basis data player bawaan. Dua hal bisa ikut berubah karena memakai program sistem:

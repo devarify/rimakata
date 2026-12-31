@@ -4,7 +4,7 @@
 
 Pemutar musik dengan lirik berjalan untuk Snowsky Disc: album, artis, genre, playlist, lagu yang disukai, antrean, dan lirik yang mengikuti lagu. Setelan Wi-Fi, Bluetooth, dan equalizer diambil dari Disc, jadi tidak perlu diatur dua kali. Dipasang dari kartu TF; firmware tidak diubah.
 
-> **Status 1.12.0:** memutar lagu, lirik lewat Wi-Fi, unduh banyak lirik sekaligus, headphone Bluetooth, USB Audio ke AkLIAM PD6, pengisian baterai, pencarian, lagu tanpa jeda, kunci layar, pembukaan yang cepat, dan pembaruan langsung dari Disc sudah terbukti di Disc sungguhan. **Yang baru di 1.12.0 baru lulus pengujian di komputer, belum dipastikan di Disc:** tombol di headphone Bluetooth, rangkuman bulanan, pemakaian baterai tiap jam, kabar versi baru, pencarian yang memaafkan salah ketik, dan susunan Pengaturan yang lebih ringkas. Begitu juga sebagian fitur dari versi sebelumnya; daftarnya ada di [Yang perlu dipastikan di Disc](#yang-perlu-dipastikan-di-disc). **Jangan memakai 1.1.0: pada percobaan pertama, Disc memulai ulang.**
+> **Status 1.12.1:** memutar lagu, lirik lewat Wi-Fi, unduh banyak lirik sekaligus, headphone Bluetooth dan tombolnya, USB Audio ke AkLIAM PD6, pengisian baterai, pencarian, lagu tanpa jeda, kunci layar, pembukaan yang cepat, dan pembaruan langsung dari Disc sudah terbukti di Disc sungguhan. **Yang lain baru lulus pengujian di komputer, belum dipastikan di Disc:** terjemahan lirik dan berpindah headphone di tengah lagu (1.12.1), rangkuman bulanan, pemakaian baterai tiap jam, kabar versi baru, pencarian yang memaafkan salah ketik, dan susunan Pengaturan yang lebih ringkas. Begitu juga sebagian fitur dari versi sebelumnya; daftarnya ada di [Yang perlu dipastikan di Disc](#yang-perlu-dipastikan-di-disc). **Jangan memakai 1.1.0: pada percobaan pertama, Disc memulai ulang.**
 
 Yang baru di tiap versi tertulis di [Releases](https://github.com/devarify/rimakata/releases), dan di Disc di **Pengaturan → Tentang Rimakata → Yang baru**.
 
@@ -140,6 +140,10 @@ Rimakata memakai lirik pertama yang tersedia, dengan urutan ini:
 5. sumber cadangan, kalau kamu menyalakannya
 
 Judul, artis, dan durasi (selisih kurang dari 3 detik) harus cocok. Kalau meragukan, lirik tidak ditampilkan, jadi lagu dengan tag yang rapi paling mudah ditemukan. Lirik yang diunduh disimpan sebagai `.lrc` di samping lagu, sehingga berikutnya tidak perlu Wi-Fi. File yang sudah ada tidak pernah ditimpa.
+
+**Terjemahan lirik.** Banyak file `.lrc` memuat dua bahasa: tiap baris ditulis dua kali dengan waktu yang sama, aslinya dulu, lalu terjemahannya. Terjemahannya tampil kecil di bawah barisnya. Matikan di **••• → Terjemahan lirik** di layar lirik, atau di **Pengaturan → Tampilan**. Rimakata tidak menerjemahkan sendiri, dan LRCLIB hampir selalu hanya punya bahasa aslinya, jadi terjemahan baru ada kalau file liriknya memuatnya.
+
+![Terjemahan di bawah baris lirik, baris yang panjang, dan terjemahan yang dimatikan](docs/gambar/terjemahan.png)
 
 **Tanpa waktu, geser sendiri** di atas lirik berarti yang ada baru kata-katanya, tanpa catatan kapan tiap baris dinyanyikan. Lirik seperti itu tidak bergerak sendiri. Ketuk ikon putar ulang di kiri bawah untuk mencari yang sinkron. **Instrumental** berarti lagu itu tercatat memang tidak berlirik.
 
@@ -314,7 +318,12 @@ Pada pemakaian pertama, mulai dengan volume rendah dan periksa:
 - [x] **Unduh lirik** menyelesaikan 653 lagu selagi musik berjalan lewat Bluetooth, lalu Wi-Fi mati lagi (1.8.0)
 - [x] headphone yang sempat putus tersambung lagi sendiri setelah 8 detik (1.8.0)
 - [ ] headphone Bluetooth tidak putus selama lirik diunduh. Di 1.8.0 itu terjadi sekali dalam 12 menit; belum diketahui apakah karena Wi-Fi-nya
-- [ ] tombol di headphone Bluetooth memutar, menjeda, dan mengganti lagu, juga saat layar mati (1.12.0)
+- [x] tombol di headphone Bluetooth memutar, menjeda, dan memilih lagu berikutnya (1.12.0)
+- [x] jeda pendek lewat Bluetooth tidak lagi diikuti senyap 2 detik (1.4.0)
+- [ ] tombol di headphone juga bekerja saat layar mati, dan untuk lagu sebelumnya (1.12.0)
+- [ ] berpindah ke headphone lain di tengah lagu: lagunya menunggu, lalu lanjut di sana (1.12.1)
+- [ ] lirik dua bahasa tampil dengan terjemahan di bawah barisnya (1.12.1)
+- [ ] ketukan ganda di baris Bluetooth hanya mematikan atau menyalakan sekali (1.12.1)
 - [ ] pemakaian baterai muncul setelah sepuluh menit musik dengan layar mati, dan angkanya masuk akal (1.12.0)
 - [ ] **Rangkuman bulanan** terisi setelah beberapa lagu, di bulan yang benar (1.12.0)
 - [ ] **Kabar versi baru** memunculkan titik di ikon roda gigi begitu versi berikutnya terbit (1.12.0)
@@ -342,7 +351,6 @@ Pada pemakaian pertama, mulai dengan volume rendah dan periksa:
 - [ ] semenit setelah timer tidur habis, Disc mati dan layarnya tetap gelap (1.5.1)
 - [ ] Disc mati sendiri setelah waktu **Auto Power-off** di Settings milik Disc, kalau tidak ada lagu yang berjalan (1.5.1)
 - [ ] volume berubah satu angka tiap tekan, juga saat ditekan cepat (1.4.0)
-- [ ] jeda pendek lewat Bluetooth tidak lagi diikuti senyap 2 detik (1.4.0)
 - [ ] lama layar menyala, layar kunci, dan latar lirik mengikuti pilihan di **Pengaturan** (1.4.0)
 - [ ] lirik tanpa waktu tampil dan bisa digeser, dan sumber cadangan menemukan lagu yang tidak ada di LRCLIB (1.4.0)
 - [ ] petir di ikon baterai muncul begitu pengisi daya dipasang, dan hilang begitu dicabut (1.2.1)
@@ -361,7 +369,7 @@ Pada pemakaian pertama, mulai dengan volume rendah dan periksa:
 - [ ] baterai lebih awet atau setidaknya setara dengan player bawaan
 - [ ] player bawaan, Wi-Fi, dan Bluetooth kembali normal setelah Rimakata ditutup
 
-Ada yang tidak sesuai? Lihat `apps/rimakata/laporan.txt` di kartu TF. Laporan itu tersimpan sendiri saat lagu atau suara gagal. Untuk masalah lain, buka **Pengaturan → Disc & bantuan → Cek perangkat**, tekan dan tahan tombol putar dan kedua tombol volume satu per satu, lalu ketuk **Simpan laporan**. Jangan menahan tombol daya, karena itu menutup Rimakata. Isinya memuat nama file lagu yang terakhir diputar, tetapi tidak nama Wi-Fi maupun sandi.
+Ada yang tidak sesuai? Lihat `apps/rimakata/laporan.txt` di kartu TF. Laporan itu tersimpan sendiri saat lagu atau suara gagal. Untuk masalah lain, buka **Pengaturan → Disc & bantuan → Cek perangkat**, tekan dan tahan tombol putar dan kedua tombol volume satu per satu, lalu ketuk **Simpan laporan**. Jangan menahan tombol daya, karena itu menutup Rimakata. Isinya memuat nama file lagu yang terakhir diputar dan langkah-langkah terakhir aplikasi, tetapi tidak nama Wi-Fi maupun sandi.
 
 ## Membangun sendiri
 Di Linux atau WSL2 (Ubuntu, x86_64):
@@ -373,7 +381,7 @@ bash tools/periksa.sh semua    # semua pengujian di PC
 bash tools/periksa.sh mips     # periksa biner, dan jalankan kode inti serta pemutar sebagai kode MIPS
 ```
 
-`bash tools/periksa.sh` tanpa apa-apa menyebut pemeriksaan lainnya. Paketnya selalu sama untuk kode yang sama; bandingkan dengan [dist/SHA256SUMS](dist/SHA256SUMS). `make package` juga memperbarui `dist/terbaru`, daftar isi rilis yang dibaca **Cek pembaruan**. Menandatanganinya butuh kunci pribadi, yang tidak ada di repositori ini; tanpa kunci itu daftarnya dibiarkan, dan paketnya tetap bisa dipasang dari kartu. Yang ingin ikut mengubah mulai dari [AGENTS.md](AGENTS.md). Rancangannya ada di [docs/rancangan.md](docs/rancangan.md), dan perjalanan pengerjaannya di [docs/catatan-pengembangan.md](docs/catatan-pengembangan.md).
+`bash tools/periksa.sh` tanpa apa-apa menyebut pemeriksaan lainnya. Paketnya selalu sama untuk kode yang sama; bandingkan dengan [dist/SHA256SUMS](dist/SHA256SUMS). `make package` juga memperbarui `dist/terbaru`, daftar isi rilis yang dibaca **Cek pembaruan**. Menandatanganinya butuh kunci pribadi, yang tidak ada di repositori ini; tanpa kunci itu daftarnya dibiarkan, dan paketnya tetap bisa dipasang dari kartu. Yang ingin ikut mengubah mulai dari [docs/fitur.md](docs/fitur.md): file dan uji tiap fitur. Rancangannya ada di [docs/rancangan.md](docs/rancangan.md), dan perjalanan pengerjaannya di [docs/catatan-pengembangan.md](docs/catatan-pengembangan.md).
 
 ## Lisensi
 Kode Rimakata berlisensi [MIT](LICENSE). Karya pihak lain yang dipakai tetap mengikuti lisensinya masing-masing, lihat [LISENSI.txt](LISENSI.txt). `libdisc_hw.so.1` disertakan sesuai petunjuk [SDK Snowsky Disc](https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application) untuk aplikasi yang dibagikan; SDK itu sendiri belum mencantumkan lisensi. Rimakata bukan produk resmi FiiO.

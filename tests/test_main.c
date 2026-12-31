@@ -153,7 +153,8 @@ static void finger(int x, int y, int down)
     if (!hw.touch) return;
     tell(EV_ABS, ABS_X, 359 - x); tell(EV_ABS, ABS_Y, 359 - y); if (down != was) tell(EV_KEY, BTN_TOUCH, was = down); tell(EV_SYN, SYN_REPORT, 0);
 }
-static void stroke(int from, int to, int steps) { double t = clock_ms(); for (int i = 0; i <= steps; ++i) { finger(180, from + (to - from) * i / steps, 1); until(t += 10); } finger(180, to, 0); }
+/* Returns how late the finger itself was at most, in ms: on a busy computer it falters, and then it did move more slowly. */
+static int stroke(int from, int to, int steps) { double t = clock_ms(), late = 0; for (int i = 0; i <= steps; ++i) { finger(180, from + (to - from) * i / steps, 1); until(t += 10); if (clock_ms() - t > late) late = clock_ms() - t; } finger(180, to, 0); return (int)late; }
 static int gone; /* how far the last one went that tell_pace told of */
 static double tell_pace(const char *what, double from, double to)
 {
@@ -165,7 +166,7 @@ static void *person(void *unused)
     usleep(1500000); finger(120, 170, 0); usleep(300000); finger(251, 240, 1); usleep(60000); finger(251, 240, 0); usleep(1200000); double all = 0;
     for (int r = 0; r < 2; ++r) { double a = clock_ms(); stroke(280, 80, 60); tell_pace("seret", a + 100, clock_ms()); usleep(1200000); a = clock_ms(); stroke(r ? 90 : 280, r ? 280 : 90, 10); double b = clock_ms(); usleep(1500000); all += tell_pace("lempar", b, a + 1500) / 2; CHECK(r ? gone < -200 && gone > -900 : gone > 200 && gone < 900, "%d piksel", gone); }
     /* Slower goes less far, and a finger that has come to rest before it goes leaves the list where it is. */
-    { double a = clock_ms(); stroke(220, 160, 10); usleep(900000); tell_pace("pelan", a + 100, clock_ms()); CHECK(gone > 20 && gone < 200, "%d piksel", gone); }
+    { for (int k = 0; k < 5; ++k) { double a = clock_ms(); int late = stroke(220, 160, 10); usleep(900000); tell_pace("pelan", a + 100, clock_ms()); if (late < 10) break; printf("  jari tiruannya sendiri terlambat %d ms: diulang\n", late); if (k < 4) { stroke(160, 220, 10); usleep(900000); } } CHECK(gone > 20 && gone < 200, "%d piksel", gone); }
     { double t = clock_ms(); for (int i = 0; i <= 10; ++i) { finger(180, 280 - 19 * i, 1); until(t += 10); } usleep(150000); double b = clock_ms(); finger(180, 90, 0); usleep(600000); tell_pace("ditahan", b, clock_ms()); CHECK(gone == 0, "%d piksel", gone); }
     usleep(1000000); int was = turns; usleep(1500000); printf("  diam: %d putaran; tidur sesudah gambar %d kali dari %d\n", turns - was, (int)idle_after, (int)shown_count); CHECK(turns - was <= 3); CHECK(shown_count > 60 && idle_after < 3, "%d kali", (int)idle_after); CHECK(all > 40, "%.1f gambar per detik", all); raise(SIGTERM); return unused;
 }

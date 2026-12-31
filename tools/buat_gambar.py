@@ -16,6 +16,7 @@ LISTS = {
     "folder": ("H0-folder", "H1-isi-folder", "G1-dilanjutkan"),
     "suara": ("H7-crossfeed", "H2-dsd", "H3-dsd-info"),
     "huruf": ("98-lirik-0-1", "98-lirik-1-1", "98-lirik-2-1"),
+    "terjemahan": ("V1-terjemahan", "V2-terjemahan-dua-panjang", "V4-tanpa-terjemahan"),
     "bagikan": ("80-bagikan-lirik", "76-bagikan-info", "78-bagikan-sampul"),
     "warna": ("61-warna", "62-beranda-Langit", "66-player-timer-nanti"),
     "cari": ("A5-cari-senja", "A6-hasil-senja", "B0-lanjut"),

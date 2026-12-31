@@ -26,7 +26,7 @@ typedef struct {
 bool bt_start(const char *script, const char *slow, void (*changed)(void));
 void bt_stop(void);
 void bt_get(bt_status *out);
-/* These return at once; the answer shows up in bt_get. */
+/* These return at once; the answer shows up in bt_get. To connect and to let go is seen there right away, long before it is done. */
 void bt_turn(bool on);
 void bt_scan(void);
 /* Known headphones that are out of reach are tried again for a few minutes. After that they still come back when they

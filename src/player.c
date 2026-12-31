@@ -66,7 +66,7 @@ static struct {
 static void publish(player_state state, bool with_position)
 {
     pthread_mutex_lock(&lock);
-    if (ask.play) { /* a newer song was asked for: news about the old one is void */
+    if (ask.play || (ask.seek && state == PLAYER_BAD_AUDIO)) { /* a newer song was asked for, or the sound was sent another way: news about the old one is void */
         pthread_mutex_unlock(&lock);
         return;
     }
@@ -379,7 +379,8 @@ static void *run(void *unused)
         if (set || play)
             paused = ask.paused;
         bool other_way = song.remade && song.way != ao_way(); /* it may need another rate there */
-        if (seek && !play && (song.crossing || !song.open || other_way) && (state == PLAYER_PLAYING || state == PLAYER_PAUSED || state == PLAYER_ENDED)) {
+        bool broke = state == PLAYER_BAD_AUDIO; /* and a jump, which also comes with every new way for the sound, is a new beginning */
+        if (seek && !play && (broke || ((song.crossing || !song.open || other_way) && (state == PLAYER_PLAYING || state == PLAYER_PAUSED || state == PLAYER_ENDED)))) {
             /* The jump is meant for the song that is heard, and the decoder has left that already. */
             if (song.crossing) {
                 if (!next_told)
@@ -566,8 +567,11 @@ void player_seek(int32_t position_ms)
 {
     pthread_mutex_lock(&lock);
     ask.position_ms = position_ms > 0 ? position_ms : 0;
-    if (!ask.play)
+    if (!ask.play) {
         ask.seek = true;
+        if (seen.state == PLAYER_BAD_AUDIO) /* it is tried again: until that is over nothing has failed */
+            seen.state = PLAYER_OPENING;
+    }
     seen.position_ms = ask.position_ms;
     seen_limit_ms = ask.position_ms;
     pthread_cond_signal(&wake);

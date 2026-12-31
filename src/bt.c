@@ -19,7 +19,7 @@ static pthread_cond_t wake;
 static void (*tell)(void);
 static char script[600], slow_mark[700];
 static bool running;
-static atomic_bool quit, interrupt;
+static atomic_bool quit, interrupt, leaving; /* the last one: the radio goes off or the app closes, and every link goes with that */
 static bt_status now;
 static struct {
     bool on, scan, drop, again;
@@ -90,16 +90,21 @@ static void turn_off(void)
     run_script(script, "off", "", out, sizeof(out), 25000, NULL);
 }
 
-static void show(bt_state state, bt_problem problem, const char *linked)
+/* What is wished for shows at once, see bt_connect. So while something newer waits, how an older job went is no news: false. */
+static bool show(bt_state state, bt_problem problem, const char *linked)
 {
     pthread_mutex_lock(&lock);
-    now.joins += state == BT_CONNECTED && now.state == BT_CONNECTING; /* seen together, or the sound wouldn't go there */
-    now.state = state;
-    now.problem = problem;
-    if (linked)
-        snprintf(now.linked, sizeof(now.linked), "%s", linked);
+    bool news = !my.on || (want.on && !want.drop && !want.address[0]);
+    if (news) {
+        now.joins += state == BT_CONNECTED && now.state == BT_CONNECTING; /* seen together, or the sound wouldn't go there */
+        now.state = state;
+        now.problem = problem;
+        if (linked)
+            snprintf(now.linked, sizeof(now.linked), "%s", linked);
+    }
     pthread_mutex_unlock(&lock);
     tell();
+    return news;
 }
 
 /* Rows of "address, tab, paired or -, tab, name". With keep, new ones that were found stay in the list. */
@@ -149,12 +154,13 @@ static void try_later(void)
     my.next_try = now_ms() + (uint64_t)(patience[my.tries] * bt_look_ms);
 }
 
-/* Also when it was given up halfway: the link could still come about. */
+/* Also when it was given up halfway: the link could still come about. It takes a second or two, and another wish doesn't cut it
+ * short, or two pairs would be connected. */
 static void unlink_now(void)
 {
     char out[200];
     if (my.tried[0])
-        run("disconnect", my.tried, out, sizeof(out), 10000);
+        run_script(script, "disconnect", my.tried, out, sizeof(out), 10000, &leaving);
     my.linked[0] = my.tried[0] = '\0';
 }
 
@@ -190,17 +196,18 @@ static void switch_radio(void)
 
 static void join(const char *address, bool by_itself)
 {
-    char out[200], to[18];
+    char out[200] = "", to[18];
     snprintf(to, sizeof(to), "%s", address);
+    if (!show(BT_CONNECTING, BT_FINE, to))
+        return;
     if (strcasecmp(my.tried, to))
         unlink_now();
     snprintf(my.tried, sizeof(my.tried), "%s", to);
     my.linked[0] = '\0';
     my.seen = false;
     my.missed = 0;
-    show(BT_CONNECTING, BT_FINE, to);
     uint64_t from = now_ms();
-    int code = run("connect", to, out, sizeof(out), 110000);
+    int code = interrupt ? -1 : run("connect", to, out, sizeof(out), 110000);
     bool given_up = interrupt;
     for (char *c = out; *c; ++c)
         *c = *c == '\n' ? ' ' : *c;
@@ -294,7 +301,7 @@ static void *work(void *unused)
             want.scan = want.drop = want.again = false;
             want.address[0] = '\0';
         }
-        interrupt = quit;
+        interrupt = leaving = quit;
         pthread_mutex_unlock(&lock);
         if (quit)
             break;
@@ -314,9 +321,10 @@ static void *work(void *unused)
             my.tries = 0;
             join(address, true);
         } else if (scan) {
-            show(BT_SCANNING, BT_FINE, NULL);
-            list("scan", 25000, false);
-            show(my.linked[0] ? BT_CONNECTED : BT_READY, BT_FINE, NULL);
+            if (show(BT_SCANNING, BT_FINE, NULL)) {
+                list("scan", 25000, false);
+                show(my.linked[0] ? BT_CONNECTED : BT_READY, BT_FINE, NULL);
+            }
         } else if (idle)
             look();
     }
@@ -332,7 +340,7 @@ bool bt_start(const char *path, const char *slow, void (*changed)(void))
     tell = changed;
     memset(&now, 0, sizeof(now));
     memset(&want, 0, sizeof(want));
-    quit = interrupt = false;
+    quit = interrupt = leaving = false;
     pthread_condattr_t steady; /* the clock of the Disc may be set while this waits */
     pthread_condattr_init(&steady);
     pthread_condattr_setclock(&steady, CLOCK_MONOTONIC);
@@ -346,7 +354,7 @@ void bt_stop(void)
     if (!running)
         return;
     pthread_mutex_lock(&lock);
-    quit = interrupt = true;
+    quit = interrupt = leaving = true;
     pthread_cond_signal(&wake);
     pthread_mutex_unlock(&lock);
     pthread_join(thread, NULL);
@@ -365,7 +373,7 @@ void bt_turn(bool on)
 {
     pthread_mutex_lock(&lock);
     if (want.on && !on) /* don't wait for a search or a connection nobody wants any more */
-        interrupt = true;
+        interrupt = leaving = true;
     want.on = on;
     if (!on)
         want.address[0] = '\0';
@@ -376,9 +384,19 @@ void bt_turn(bool on)
 void bt_scan(void)
 {
     pthread_mutex_lock(&lock);
-    want.scan = true;
+    if (now.state != BT_CONNECTING) /* or the search would hide how that went */
+        want.scan = true;
     pthread_cond_signal(&wake);
     pthread_mutex_unlock(&lock);
+}
+
+/* The thread may still be busy with something else, or first has to let others go. Whoever looks sees the wish all the same, and never
+ * again how it was before. Needs the lock. */
+static void show_wish(bt_state state, const char *linked)
+{
+    now.state = state;
+    now.problem = BT_FINE;
+    snprintf(now.linked, sizeof(now.linked), "%s", linked);
 }
 
 void bt_connect(const char *address)
@@ -386,10 +404,13 @@ void bt_connect(const char *address)
     if (!bt_is_address(address))
         return;
     pthread_mutex_lock(&lock);
-    snprintf(want.address, sizeof(want.address), "%s", address);
-    want.drop = want.again = false;
-    if (now.state == BT_SCANNING || (now.state == BT_CONNECTING && strcasecmp(now.linked, address)))
-        interrupt = true;
+    if (want.on) {
+        snprintf(want.address, sizeof(want.address), "%s", address);
+        want.drop = want.again = false;
+        if (now.state == BT_SCANNING || (now.state == BT_CONNECTING && strcasecmp(now.linked, address)))
+            interrupt = true;
+        show_wish(BT_CONNECTING, address);
+    }
     pthread_cond_signal(&wake);
     pthread_mutex_unlock(&lock);
 }
@@ -397,11 +418,14 @@ void bt_connect(const char *address)
 void bt_disconnect(void)
 {
     pthread_mutex_lock(&lock);
-    want.drop = true;
-    want.again = false;
-    want.address[0] = '\0';
-    if (now.state == BT_CONNECTING)
-        interrupt = true;
+    if (want.on) {
+        want.drop = true;
+        want.again = false;
+        want.address[0] = '\0';
+        if (now.state == BT_CONNECTING || now.state == BT_SCANNING)
+            interrupt = true;
+        show_wish(BT_READY, "");
+    }
     pthread_cond_signal(&wake);
     pthread_mutex_unlock(&lock);
 }

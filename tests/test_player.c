@@ -224,6 +224,27 @@ static void part_bluetooth(void)
     *gone = 0; ao_alsa_library = "/tidak/ada.so"; ao_route("AA:BB:CC:00:00:01"); player_play(a, 0, false); rest(300); player_pause(true); rest(100); player_pause(false); rest(300);
     ao_route(""); dlclose(lib);
 }
+/* The sound is sent another way in the very moment the old one breaks off: while the player still tries that, or when it has just given up. It
+ * must neither stay silent nor call it a failure. Only when the new way takes nothing either, that is told. */
+static void part_pindah(void)
+{
+    if (!getenv("RIMAKATA_ALSA")) { printf("tanpa RIMAKATA_ALSA\n"); exit(2); }
+    ao_alsa_library = getenv("RIMAKATA_ALSA"); void *lib = dlopen(ao_alsa_library, RTLD_NOW); if (!lib) exit(2);
+    int *gone = dlsym(lib, "fake_alsa_gone"), *asked = dlsym(lib, "fake_alsa_asked"); const char *a = song("a.flac", "ms=200000\nwait=150") /* opens as slowly as on the Disc: what is said meanwhile is seen */, *to[] = {"", "AA:BB:CC:00:00:03"}; ao_set_volume(100); ao_set_far_volume(100);
+    for (int i = 0; i < 8; ++i) {
+        bool given_up = i & 1, fails = i & 2; const char *way = to[i / 4]; ao_route("AA:BB:CC:00:00:01"); player_play(a, 20000 + i * 1000, false); CHECK(wait_state(PLAYER_PLAYING, 4000), "%d", i); rest(400);
+        *gone = 1; if (given_up) CHECK(wait_state(PLAYER_BAD_AUDIO, 6000), "%d", i); else { rest(700); CHECK(player_get().state == PLAYER_PLAYING, "%d", i); }
+        int32_t at = player_get().position_ms; if (*way) *gone = fails; hw.dac_open_fails = !*way && fails ? 100000 : 0; int before = *asked; ao_route(way); player_seek(at); CHECK(player_get().state != PLAYER_BAD_AUDIO, "%d: masih dianggap gagal", i);
+        bool bad = false; for (int k = 0; k < 500 && !bad && (fails || player_get().position_ms < at + 500); ++k) { rest(20); bad = player_get().state == PLAYER_BAD_AUDIO; }
+        if (fails) CHECK(bad, "%d: keadaan %d, padahal tidak ada suara", i, player_get().state);
+        else CHECK(!bad && player_get().state == PLAYER_PLAYING && near(player_get().position_ms, at + 500, 200), "%d: keadaan %d, gagal %d, %d dan %d", i, player_get().state, bad, player_get().position_ms, at);
+        if (!*way) CHECK(*asked - before <= 1, "%d: %d kali lagi ke headphone yang lama", i, *asked - before); /* nobody waits there any more */
+        *gone = hw.dac_open_fails = 0;
+    }
+    /* Paused meanwhile: it stays so, there as well. */
+    ao_route("AA:BB:CC:00:00:01"); player_play(a, 50000, false); CHECK(wait_state(PLAYER_PLAYING, 4000)); rest(300); *gone = 1; rest(700); player_pause(true); ao_route(""); player_seek(50300); CHECK(wait_state(PLAYER_PAUSED, 6000)); long long f = hw.frames; rest(400); CHECK(player_get().state == PLAYER_PAUSED && hw.frames == f && near(player_get().position_ms, 50300, 20), "%d", player_get().position_ms);
+    player_pause(false); CHECK(wait_state(PLAYER_PLAYING, 2000)); rest(400); CHECK(hw.frames > f && near(player_get().position_ms, 50700, 300)); *gone = 0; dlclose(lib);
+}
 
 /* A DAC on the cable. The numbers it gets must be those of the song, whatever kind of samples it takes. */
 static char place[11][200];
@@ -511,6 +532,7 @@ int main(int argc, char **argv)
     else if (!strcmp(part, "units")) part_units();
     else if (!strcmp(part, "tune")) part_tune();
     else if (!strcmp(part, "bluetooth")) part_bluetooth();
+    else if (!strcmp(part, "pindah")) part_pindah();
     else if (!strcmp(part, "jeda")) part_jeda();
     else if (!strcmp(part, "halus")) part_halus();
     else if (!strcmp(part, "usb")) part_usb();

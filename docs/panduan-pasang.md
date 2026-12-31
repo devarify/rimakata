@@ -4,7 +4,7 @@ Rimakata adalah pemutar musik dengan lirik berjalan. Aplikasinya disimpan di kar
 
 ![Beranda, layar putar, dan lirik](gambar/layar.png)
 
-> **Versi 1.12.0.** Memutar lagu, lirik lewat Wi-Fi, unduh banyak lirik sekaligus, headphone Bluetooth yang menyambung ulang sendiri, USB Audio, pengisian baterai, pencarian, lagu tanpa jeda, kunci layar, pembukaan yang cepat, dan memperbarui langsung dari Disc sudah berjalan di Disc sungguhan. Fitur yang lebih baru sebagian baru lulus di simulator; [daftarnya ada di sini](../README.md#yang-perlu-dipastikan-di-disc). Cadangkan isi kartu TF dulu, dan mulai mendengarkan dengan volume rendah. Aplikasi pihak ketiga di Disc berjalan dengan akses penuh ke sistem, jadi pasang hanya dari sumber yang kamu percaya. Jangan memakai 1.1.0, karena Disc bisa memulai ulang.
+> **Versi 1.12.1.** Memutar lagu, lirik lewat Wi-Fi, unduh banyak lirik sekaligus, headphone Bluetooth yang menyambung ulang sendiri, USB Audio, pengisian baterai, pencarian, lagu tanpa jeda, kunci layar, pembukaan yang cepat, dan memperbarui langsung dari Disc sudah berjalan di Disc sungguhan. Fitur yang lebih baru sebagian baru lulus di simulator; [daftarnya ada di sini](../README.md#yang-perlu-dipastikan-di-disc). Cadangkan isi kartu TF dulu, dan mulai mendengarkan dengan volume rendah. Aplikasi pihak ketiga di Disc berjalan dengan akses penuh ke sistem, jadi pasang hanya dari sumber yang kamu percaya. Jangan memakai 1.1.0, karena Disc bisa memulai ulang.
 
 ## Siapkan
 - Snowsky Disc dengan firmware terbaru. Pastikan ada menu **Settings → App management**. Kalau belum ada, [perbarui firmware](https://www.fiio.com/newsinfo/1111807.html) dulu. Aplikasi sejenis, Disc Albums, meminta V2.73 ke atas.
@@ -93,6 +93,8 @@ Headphone terakhir disambungkan lagi sendiri saat Rimakata dibuka berikutnya, da
 
 **Tombol di headphone** langsung bekerja: putar, jeda, lagu berikutnya, dan sebelumnya, juga saat layar Disc mati. Tekanan mana untuk apa mengikuti headphone-nya.
 
+**Berpindah ke headphone lain:** ketuk namanya di halaman Bluetooth. Lagunya menunggu beberapa detik, lalu lanjut di sana dari tempat yang sama. Mengetuk headphone yang sedang tersambung melepaskannya, dan lagunya lanjut lewat colokan.
+
 **Punya lebih dari satu headphone?** Equalizer dan crossfeed diingat sendiri-sendiri untuk tiap headphone Bluetooth dan tiap DAC USB. Sambungkan headphone-nya, buka **••• → Equalizer**, lalu pilih. Di puncak halamannya tertulis untuk siapa pilihan itu. Yang belum pernah diatur memakai pilihan untuk headphone kabel.
 
 ![Logo saat dibuka, Bluetooth yang sedang menyala, dan lagu yang menunggu headphone](gambar/pembuka.png)
@@ -107,7 +109,7 @@ Ketuk ikon roda gigi di beranda. Yang paling sering dibuka ada di tiga petak pal
 | Kelompok | Isinya |
 |---|---|
 | **Suara** | Crossfeed, Jaga telinga, Lanjut otomatis |
-| **Tampilan** | Mode malam, Warna menu, Huruf menu, Ukuran lirik, Latar lirik, Bahasa |
+| **Tampilan** | Mode malam, Warna menu, Huruf menu, Ukuran lirik, Terjemahan lirik, Latar lirik, Bahasa |
 | **Layar & kunci** | Kapan layar mati, juga saat membaca lirik, dan layar kunci |
 | **Lirik & internet** | Wi-Fi, Pakai Wi-Fi Disc, Lirik online, Sumber cadangan, Unduh lirik semua lagu, Kabar versi baru |
 | **Disc & bantuan** | Baterai, Penyimpanan, Setelan dari Disc, Cek perangkat, Cara pakai |
@@ -162,6 +164,7 @@ Pertanyaan volume dan pengingat bisa dimatikan di **Pengaturan → Suara → Jag
 | Mengatur layar kunci | **Pengaturan → Layar & kunci**: **Kunci layar** untuk menyalakan atau mematikannya, **Lama layar kunci**, dan **Mulai mengunci** |
 | Mengganti warna di belakang lirik | `•••` → **Latar lirik** di layar lirik, atau **Pengaturan → Tampilan** |
 | Huruf lirik lebih besar | `•••` → **Ukuran lirik** di layar lirik, atau **Pengaturan → Tampilan** |
+| Menampilkan atau menyembunyikan terjemahan lirik | `•••` → **Terjemahan lirik** di layar lirik, atau **Pengaturan → Tampilan**. Hanya ada kalau file liriknya memuat dua bahasa: tiap baris dua kali dengan waktu yang sama, aslinya dulu |
 | Tulisan di menu lebih besar | **Pengaturan → Tampilan → Huruf menu → Besar** |
 | Layar tidak menyilaukan di malam hari | **Pengaturan → Tampilan → Mode malam**, lalu **Menurut jam** atau **Selalu**. Kecerahannya kamu pilih sendiri. **Menurut jam** baru bekerja setelah jamnya diketahui, lihat baris berikut |
 | Melihat jam dan tanggal di layar kunci | Pakai Wi-Fi sekali setelah Disc dinyalakan: buka lirik lagu yang belum punya lirik di kartu, atau ketuk **Cek pembaruan**. Jam Disc sendiri bisa kembali ke tahun 2020 begitu dinyalakan, jadi Rimakata membaca jam dari jawaban server |
@@ -299,7 +302,7 @@ Lirik, playlist, dan pengaturanmu tetap ada. Setelah pembaruan, koleksi bisa dib
 
 Kalau Disc memulai ulang, lampirkan `jejak.txt`, `jejak-lalu.txt`, dan `jejak-restart.txt` dari folder yang sama. Yang pertama jejak kunjungan terakhir, yang kedua kunjungan sebelumnya, dan yang ketiga kunjungan terakhir yang terputus. Isinya langkah aplikasi beserta waktunya, sisa memori, ukuran kartu, dan nama DAC USB, tanpa nama lagu atau nama Wi-Fi.
 
-Kalau lagu atau suara gagal, laporan tersimpan sendiri, jadi langkah 1 sampai 3 boleh dilewati. Laporan memuat nama file lagu yang terakhir diputar, tetapi tidak nama Wi-Fi atau sandi.
+Kalau lagu atau suara gagal, laporan tersimpan sendiri, jadi langkah 1 sampai 3 boleh dilewati. Laporan memuat nama file lagu yang terakhir diputar dan langkah-langkah terakhir aplikasi, tetapi tidak nama Wi-Fi atau sandi.
 
 ![Pengaturan dan Cek perangkat](gambar/cek.png)
 

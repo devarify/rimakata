@@ -9,6 +9,7 @@
 
 #include "audio_out.h"
 #include "disc_hw.h"
+#include "guard.h"
 #include "player.h"
 #include "port.h"
 #include "stock.h"
@@ -142,6 +143,10 @@ static void *ask_all(void *unused)
     /* Which mode the Disc runs in shows in what it started. */
     copy_command(out, "programs", "ps w 2>/dev/null | grep -v ' \\[' | cut -c1-110 | head -60 | sed -E 's/([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}/(address)/g'");
     copy_file(out, "memory", "/proc/meminfo");
+    /* What led here. The trace itself is written over by the visits that follow, and this is often read only after some of them. */
+    static char steps[GUARD_LAST + 1];
+    guard_last(steps);
+    fprintf(out, "\n[the last steps]\n%s", steps);
     bool whole = fclose(out) == 0;
     job.saved = whole && !job.stop && write_file(job.path, data, length);
     free(data);
@@ -166,6 +171,7 @@ bool report_begin(const report_facts *f)
     job.stop = job.over = job.saved = false;
     snprintf(job.path, sizeof(job.path), "%s/laporan.txt", f->app);
     job.head = own_words(f);
+    guard_step("report");
     job.runs = job.head && pthread_create(&job.thread, NULL, ask_all, NULL) == 0;
     if (!job.runs)
         free(job.head);

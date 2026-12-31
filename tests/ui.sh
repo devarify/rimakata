@@ -11,11 +11,13 @@ cat > "$R/app/wifi.sh" <<W
 case \$1 in scan) touch "$R/radio"; sleep 0.4; printf 'aa:aa:aa:aa:aa:01\t2412\t-40\t[WPA2-PSK-CCMP][ESS]\tRumah\naa:aa:aa:aa:aa:02\t2412\t-60\t[ESS]\tKafe Sudut\naa:aa:aa:aa:aa:03\t2412\t-85\t[WPA2-PSK-CCMP][ESS]\tKantor 5G\naa:aa:aa:aa:aa:04\t2412\t-70\t[WPA2-EAP-CCMP][ESS]\tKampus\n';;
 up) touch "$R/radio"; sleep 0.4; [ ! -f "$R/salah" ];; down) rm -f "$R/radio";; esac
 W
-# And one for bt.sh, with one known pair of headphones and one new one.
+# And one for bt.sh, with one known pair of headphones and one new one; with "bt-dua" there is a second pair that is known. "bt-jalur" says where
+# sound can go. As on the Disc, that way is gone at once when they are let go, and only later is the program done with it.
 cat > "$R/app/bt.sh" <<W
-case \$1 in on) echo "\$2" >> "$R/bt-hidup"; while [ -f "$R/bt-tahan" ]; do sleep 0.05; done; sleep 0.3; [ ! -f "$R/bt-rusak" ] && touch "$R/bt-nyala";; off) rm -f "$R/bt-nyala";;
-list|scan) [ \$1 = scan ] && sleep 0.5; printf 'AA:BB:CC:00:00:01\tpaired\tHeadphone Biru\nbukan alamat\t-\tx\n'; [ \$1 = scan ] && printf 'AA:BB:CC:00:00:02\t-\tSpeaker Baru\n'; exit 0;;
-connect) sleep 0.3; echo \$2 >> "$R/bt-sambung"; while [ -f "$R/sambung-tahan" ]; do sleep 0.05; done; [ \$2 = AA:BB:CC:00:00:01 ] && [ ! -f "$R/bt-jauh" ];; disconnect) echo \$2 >> "$R/bt-lepas";; esac
+case \$1 in on) echo "\$2" >> "$R/bt-hidup"; while [ -f "$R/bt-tahan" ]; do sleep 0.05; done; sleep 0.3; [ ! -f "$R/bt-rusak" ] && touch "$R/bt-nyala";; off) rm -f "$R/bt-nyala" "$R/bt-jalur";;
+list|scan) [ \$1 = scan ] && sleep 0.5; while [ \$1 = scan ] && [ -f "$R/cari-tahan" ]; do sleep 0.05; done; printf 'AA:BB:CC:00:00:01\tpaired\tHeadphone Biru\nbukan alamat\t-\tx\n'; [ -f "$R/bt-dua" ] && printf 'AA:BB:CC:00:00:03\tpaired\tHeadphone Hitam\n'; [ \$1 = scan ] && printf 'AA:BB:CC:00:00:02\t-\tSpeaker Baru\n'; exit 0;;
+connect) sleep 0.3; echo \$2 >> "$R/bt-sambung"; while [ -f "$R/sambung-tahan" ]; do sleep 0.05; done; [ \$2 != AA:BB:CC:00:00:02 ] && [ ! -f "$R/bt-jauh" ] && echo \$2 > "$R/bt-jalur";;
+disconnect) rm -f "$R/bt-jalur"; echo \$2 >> "$R/bt-lepas"; sleep 0.3; while [ -f "$R/lepas-tahan" ]; do sleep 0.05; done; echo \$2 >> "$R/bt-lepas-usai";; esac
 W
 mkdir -p "$R/stok"; python3 -I "$here/make_stock.py" "$R/stok" "$R/musik"
 export PATH="$here/alat:$PATH"; [ -x "$here/alat/sqlite3" ] || chmod +x "$here/alat/sqlite3"
