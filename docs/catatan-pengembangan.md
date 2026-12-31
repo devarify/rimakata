@@ -20,6 +20,7 @@ Tujuannya pemutar musik dengan lirik berjalan untuk Snowsky Disc (layar bulat 36
 | Tag dibaca sendiri (`src/tags.c`) | Fungsi info ringkas milik firmware tidak memberi data yang bisa dipakai (lihat 1.0.0). Decoder juga jadi khusus untuk pemutar. |
 | Rimakata tidak berjalan bersama player bawaan | Firmware menghentikan `mq_player` saat aplikasi pihak ketiga dibuka dan memulihkannya saat ditutup. SDK baru mengusulkan mode layanan untuk player bawaan; mode itu belum ada. Karena itu Rimakata harus menjadi player lengkap. |
 | Lirik dari LRCLIB | Permintaan awal pengguna adalah sumber seperti Musixmatch. Pengguna lalu menyetujui LRCLIB. |
+| Pakai atau tanpa terjemahan dipilih di layar lirik, dan yang belum ada diunduh per lagu (1.12.3) | Permintaan pengguna. Menampilkan yang sudah tersimpan dan mengirim ke internet adalah dua hal yang berbeda; lihat [1.12.3](#1123) |
 | Terjemahan lirik oleh MyMemory, mati sejak awal, dengan jatah yang disebut di layar (1.12.2) | Pilihan pengguna, setelah melihat bahwa hampir semua file liriknya hanya satu bahasa; yang lain dibandingkan di [1.12.2](#1122) |
 | LRCMux sebagai sumber cadangan yang mati sejak awal (1.4.0) | Pengguna meminta Genius dan YouTube. API resmi keduanya tidak memberi lirik; alasannya ada di [riwayat 1.4.0](#sumber-lirik-lain) |
 | Pencocokan ketat: judul, artis, dan durasi (selisih kurang dari 3 detik) | Lirik yang salah lebih mengganggu daripada tidak ada lirik. Kalau ragu, tidak ditampilkan. |
@@ -523,6 +524,39 @@ Pengguna ingin mencoba pembaruan dari Disc, jadi perlu versi yang lebih baru dar
 | "Lyrics background" terpotong di menu lirik berbahasa Inggris. Sudah ada di 1.6.0 | Di menu itu cukup "Background" |
 | Tidak ada pengujian yang tahu kalau isi playlist diberi nama sebelum benar-benar ada di kartu | Kartu tiruannya sekarang menolak file seperti itu |
 
+### 1.12.3
+**Terjemahan dipilih di layar lirik,** atas permintaan pengguna setelah memakai 1.12.2 di Disc: "terjemahannya muncul harus diaktifkan dulu, meskipun terjemahan sudah pernah di download". Satu sakelar mengurus dua hal, menampilkan dan mengirim. Yang sudah tersimpan ikut tersembunyi begitu izinnya mati, dan pilihannya ada di dalam menu.
+
+| Keputusan | Alasan |
+|---|---|
+| Tombol di baris bawah layar lirik; pengatur waktu lirik pindah ke `•••` | Dipilih pengguna. Empat tombol tidak muat di sana tanpa berdempetan, dan waktu lirik jarang diatur |
+| Unduh per lagu, bukan sendiri begitu diizinkan | Dipilih pengguna. Jatah sekitar 7 lagu sehari hanya terpakai untuk lagu yang memang dibaca terjemahannya |
+| Yang tersimpan tampil tanpa izin dan tanpa Wi-Fi | Izinnya tentang apa yang dikirim. Menampilkan yang sudah ada tidak mengirim apa pun |
+| Yang gagal tidak dicoba lagi sendiri | Yang meminta sudah tahu dan bisa mengetuknya lagi. Wi-Fi tidak menyala tanpa sebab yang terlihat |
+| Unduhan selesai walau layarnya mati | Sudah diminta dengan sengaja, dan hanya beberapa detik |
+| Yang belum mengizinkan tidak melihat tawaran | Terjemahan dari file menyala sejak awal, jadi tawarannya akan muncul di tiap lagu bagi yang tidak pernah memintanya |
+
+Uji ketukan ganda menemukan satu kesalahan sebelum terbit: ketukan kedua pada **Unduh terjemahan** jatuh ke tombol kembali di belakangnya. Selama mengunduh, tempat itu sekarang menahan ketukan.
+
+Peninjauan menemukan empat lagi. Semuanya diperbaiki sebelum terbit, dan masing-masing punya uji yang gagal sebelum perbaikannya:
+
+| Yang terjadi | Sebabnya | Sekarang |
+|---|---|---|
+| Tombol terjemahan membuka halaman izin yang sudah disetujui | Terjemahannya datang selagi orang menggulir liriknya. Hasilnya ditahan sampai ia selesai, dan tombolnya belum tahu | Tombolnya menghitung yang sudah datang (`translation_used`) |
+| Unduhan berhenti diam-diam saat headphone atau kartu terlepas, atau lagunya diulang | Liriknya dibaca ulang dan dianggap lirik baru | Lirik yang sama tidak diganti (`watch_lyrics`, `take_song`), kecuali filenya sekarang membawa terjemahan sendiri |
+| Pesan "Dengan terjemahan" menutupi **Unduh terjemahan** selama 1,8 detik, dan ketukan padanya mengirim liriknya | Pesan tampil di tempat judul, dan tidak menahan ketukan | Pesan tampil di bawah tawarannya, dan tawaran itu sendiri sudah menjadi jawaban |
+| **Pakai** mengirim lagu yang sedang diputar, bukan yang tadi dipilih | Lagunya berganti selagi halaman izin dibaca | Hanya lagu yang dipilih yang diunduh (`translation.meant`) |
+
+Perbaikannya dibaca sekali lagi, dan itu menemukan tiga yang kecil di dalam perbaikannya sendiri: pesan "Tanpa terjemahan" yang tertinggal di sebelah tombol yang sudah menyala lagi, pesan yang tetap rendah setelah halamannya ditinggalkan, dan terjemahan milik file yang kalah dari yang diunduh. Ketiganya juga diperbaiki dengan ujinya.
+
+Pemeriksaan lengkapnya menemukan satu kesalahan di pemutar yang lebih tua dari perubahan ini. Sejak blok suara pertama dikirim, posisi lagu dibawa maju oleh jam, padahal suaranya baru mulai sesudah cukup banyak yang menunggu. Begitu suaranya keluar, posisinya mundur lagi: 1 sampai 4 milidetik di emulator, dan sampai 43 milidetik di tiruan dengan kartu yang lambat lewat Bluetooth. Sekarang posisinya ikut menunggu suara pertama (`ao_begun`), seperti yang sudah dijanjikan di Aturan perilaku. Ujinya `pemutar-awal`: lagu dari kartu yang lambat, lewat colokan dan lewat Bluetooth, enam pemeriksaannya gagal dengan pemutar yang lama. Peninjau menemukan bahwa perbaikan pertamanya membuat posisi sesudah jeda bisa diam sampai blok berikutnya datang. Karena itu lewat colokan dan USB awal suaranya dihitung dari banyaknya yang sudah dikirim, dan hanya Bluetooth yang bertanya kepada penggeraknya; ujinya sekarang juga melihat lompatan maju.
+
+Yang diketahui dan dibiarkan, karena lebih tua dari perubahan ini: membuka halaman Wi-Fi, headphone yang terlepas, atau lagu yang mulai lagi di tengah unduhan memutus permintaan yang sedang berjalan (`lyrics_request`), dan potongan yang sama dikirim sekali lagi. Ruginya paling banyak 480 dari 5.000 huruf sehari. Lewat Bluetooth, posisi lagu masih mundur sesudah jeda (0,1 sampai 0,26 detik di tiruan) dan sesudah melompat (0,2 sampai 0,35 detik): keheningan yang menjaga sambungannya dan simpanan headphone memang masih di depan lagunya. Di layar lirik, baris sebelumnya bisa menyala sekejap karena itu.
+
+Mengenali bahasa dan mencocokkan simpanan sekarang terjadi sekali untuk tiap lagu yang liriknya punya waktu, juga bila terjemahan mati. Diukur sebagai kode MIPS di emulator: sekitar 1 milidetik untuk 100 baris, dan 13 milidetik untuk 1.000 baris.
+
+`translate_connected`, `lyrics_expect`, dan jeda 1,5 detik di `src/translate.c` melayani cara lama. Layar tidak memakainya lagi; ujinya masih, dan membuangnya menunggu versi yang memang mengubah `src/lyrics.c`.
+
 ### 1.12.2
 **Terjemahan online.** Nomornya pilihan pemilik proyek. 1.12.1 hanya menampilkan terjemahan yang sudah ada di file lirik. Di kartu pengguna tidak satu pun dari 392 file `.lrc` memuatnya: LRCLIB hampir selalu hanya punya bahasa aslinya. Pengguna lalu memilih supaya Rimakata menerjemahkannya lewat internet, asalkan batasnya disebut.
 
@@ -1013,6 +1047,10 @@ Bagian uji mana yang menjaga fitur mana ada di [peta fitur](fitur.md).
 
 Basis data Disc dibuat oleh `tests/make_stock.py`; `tests/alat/sqlite3` menggantikan perintah `sqlite3` firmware.
 
+**Hasil 1.12.3:** 95.476 pemeriksaan di PC dalam 191 bagian, 5.367 pemeriksaan layar sebagai kode MIPS dalam 38 bagian, dan inti, pemutar, sampul, serta jejak juga sebagai kode MIPS. Program yang dirilis dijalankan apa adanya dengan layar dan jari tiruan, 59 pemeriksaan, dan versi-versi yang sudah beredar mengambil versi ini lalu membukanya sendiri. Belum pernah dijalankan di Disc sungguhan. Pemeriksaan lengkapnya dijalankan dua kali. Yang pertama gagal di satu tempat, `pemutar-basic` di emulator: posisi lagunya mundur sesaat. Itu kesalahan di aplikasinya, bukan di ujinya (bab 2), jadi programnya berubah dan seluruhnya diulang.
+- Kegagalan itu hanya muncul 13 kali dari 840 percobaan di emulator yang sibuk, dan uji yang sama sudah lulus di tiap versi sebelumnya. Mengulangnya sampai lulus akan menyembunyikannya. Yang menunjukkan sebabnya adalah mencatat semua angkanya tepat saat posisinya mundur; dua dugaan sebelum itu gugur oleh pengukurannya sendiri.
+- Uji lamanya menolak langkah mundur sekecil apa pun, padahal 1 milidetik sudah bisa datang dari pembulatan. Sekarang batasnya 10 milidetik, dan `pemutar-awal` menangkap kesalahan aslinya setiap kali, bukan sesekali.
+
 **Hasil 1.12.2:** 96.596 pemeriksaan di PC dalam 187 bagian, 5.599 pemeriksaan layar sebagai kode MIPS dalam 38 bagian, dan inti, pemutar, sampul, serta jejak juga sebagai kode MIPS. Program yang dirilis dijalankan apa adanya dengan layar dan jari tiruan, 59 pemeriksaan, dan versi-versi yang sudah beredar mengambil versi ini lalu membukanya sendiri. ThreadSanitizer untuk bagian yang baru hanya menunjuk kode uji. Tiap perbaikan dicoba juga dengan merusaknya lagi di salinan; kalau itu tidak ketahuan, ujinya yang dipertajam. Semuanya lulus pada akhirnya; dua hal gagal dulu, dan sebabnya ujinya sendiri:
 - File baru di `src` yang dipakai uji inti juga harus masuk ke daftar di `tests/mips.sh`. `semua` dan `bangun` tidak memakai daftar itu, jadi baru `mips` yang menemukannya.
 - Uji tombol headphone menghitung utas tepat sesudah `pthread_join`. Sistem membangunkan penunggunya sedikit sebelum utas itu hilang dari `/proc/self/task`, dan di emulator yang sibuk selisihnya cukup untuk salah hitung: 16 dari 60 kali. Sekarang ia menunggu utas itu sungguh hilang, dan 60 dari 60 kali lulus.
@@ -1127,7 +1165,8 @@ File ini ada di `apps/rimakata/` pada kartu TF. Rimakata menulisnya sendiri saat
 - **USB Audio**: penjaga volumenya, dan DAC selain PD6. Suaranya sudah terbukti di 1.1.4, dan 192 kHz di 1.5.0.
 - **Lanjut otomatis dan timer tidur.** Lagu tanpa jeda sudah terbukti: 12 kali di `jejak.txt` 1.2.1 lewat AkLIAM PD6 (29 sampai 45 ms), dan sekali di 1.3.0 lewat Bluetooth (43 ms).
 - **Mematikan Disc** setelah timer tidur dan setelah lama tidak dipakai (1.5.1), termasuk apakah layarnya tetap gelap sampai mati.
-- **Yang baru di 1.12.2:** terjemahan online. Layanannya sudah menjawab kode yang sama di komputer, tiga detik setelah liriknya dibuka; di Disc belum. Yang paling belum pasti: berapa lama menunggunya lewat Wi-Fi Disc, apakah jatahnya sungguh cukup untuk tujuh lagu, dan kapan tepatnya jatah baru datang.
+- **Yang baru di 1.12.3:** memilih terjemahan di layar lirik dan mengunduhnya per lagu. Yang paling belum pasti: apakah tombol di tepi bawah layar itu mudah kena, dan apakah **Unduh terjemahan** terlihat pada pandangan pertama.
+- **Yang baru di 1.12.2:** terjemahan online. Layanannya sudah menjawab kode yang sama di komputer, tiga detik setelah liriknya dibuka. Di Disc pengguna terjemahannya muncul setelah diizinkan. Yang paling belum pasti: berapa lama menunggunya lewat Wi-Fi Disc, apakah jatahnya sungguh cukup untuk tujuh lagu, dan kapan tepatnya jatah baru datang.
 - **Yang baru di 1.12.1:** terjemahan lirik, ketukan ganda pada baris Bluetooth, berpindah headphone di tengah lagu, dan melepasnya. Yang paling belum pasti: berapa lama lagunya menunggu sampai headphone yang baru bersuara.
 - **Yang baru di 1.12.0:** rangkuman bulanan, pemakaian baterai, dan Kabar versi baru. Tombol di headphone sudah terbukti untuk jeda, putar, dan lagu berikutnya dengan layar menyala; belum untuk lagu sebelumnya, dan belum dengan layar mati. Yang paling belum pasti: apakah persen tiap jam yang ditampilkan (7,4% lewat Bluetooth) cocok dengan lamanya baterai yang sesungguhnya.
 - **Yang baru di 1.11.0:** papan ketik QWERTY dan teks yang digeser; keduanya sudah terlihat di Disc, kenyamanannya belum diketahui. Yang paling belum pasti: apakah tombol selebar 31 piksel, sekitar 4 mm, kena di huruf yang dimaksud.

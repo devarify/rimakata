@@ -39,6 +39,21 @@ static bool wait_state(player_state s, int ms)
 static void rest(int ms) { for (uint64_t end = now_ms() + (uint64_t)ms, now; (now = now_ms()) < end;) usleep((useconds_t)(end - now) * 1000); }
 static bool near(int a, int b, int by) { return abs(a - b) <= by; }
 
+/* How unevenly the place in the song goes, read as often as can be: how far back, and how far ahead of the clock at once. It is told in whole
+ * milliseconds, and the player may be held up between asking the card and looking at the clock: less than LITTLE is only that, and no screen shows it. */
+#define LITTLE 10
+typedef struct { int back, ahead; } steps;
+static steps watch(int ms)
+{
+    steps most = {0, 0}; uint64_t before = now_ms(), end = before + (uint64_t)ms; int32_t last = player_get().position_ms;
+    while (before < end) {
+        usleep(1000); uint64_t now = now_ms(); int32_t p = player_get().position_ms; int by = p - last, passed = (int)(now_ms() - before); last = p; before = now;
+        if (-by > most.back) most.back = -by;
+        if (by - passed > most.ahead) most.ahead = by - passed;
+    }
+    return most;
+}
+
 static void part_basic(void)
 {
     const char *a = song("a.flac", "ms=200000"), *b = song("b.flac", "ms=1200\nrate=44100");
@@ -46,10 +61,9 @@ static void part_basic(void)
     CHECK(player_get().state == PLAYER_OPENING);
     CHECK(wait_state(PLAYER_PLAYING, 1500));
     uint64_t t0 = now_ms(); int32_t p0 = player_get().position_ms;
-    int32_t last = p0; bool back = false;
-    while (now_ms() < t0 + 2000) { int32_t p = player_get().position_ms; back |= p < last; last = p; usleep(3000); }
+    steps by = watch(2000); int32_t last = player_get().position_ms;
     CHECK(near(last - p0, 2000, 60), "maju %d", last - p0);
-    CHECK(!back);
+    CHECK(by.back < LITTLE && by.ahead < LITTLE, "mundur %d ms, melompat %d ms", by.back, by.ahead);
     CHECK(near(last, (int)(hw.frames * 1000 / 48000), 40), "terdengar %lld", hw.frames * 1000 / 48000);
     CHECK(player_get().serial == serial && player_get().duration_ms == 200000 && hw.underruns == 0);
     /* Pause ten times: nothing lost, nothing repeated. */
@@ -84,6 +98,27 @@ static void part_basic(void)
     CHECK(near((int)(now_ms() - t0), 1200, 200), "%d ms", (int)(now_ms() - t0));
     CHECK(near((int)(hw.frames - before), 52920, 2 * 2048), "%lld", hw.frames - before);
 }
+/* The place in the song waits for the first sound, however long a slow card takes for that, and then goes on evenly: it never goes ahead only to
+ * come back, and never stands still while there is sound. */
+static void part_awal(void)
+{
+    if (!getenv("RIMAKATA_ALSA")) { printf("tanpa RIMAKATA_ALSA\n"); exit(2); }
+    const char *slow = song("lambat.flac", "ms=90000\nslow=6"); hw.coarse = 240; player_play(slow, 0, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); steps by = watch(500);
+    CHECK(by.back < LITTLE && by.ahead < LITTLE && near(player_get().position_ms, 460, 60), "di awal lagu: mundur %d ms, melompat %d ms, sampai %d", by.back, by.ahead, player_get().position_ms);
+    player_seek(30000); by = watch(500); CHECK(by.back < LITTLE && by.ahead < LITTLE && near(player_get().position_ms, 30460, 60), "sesudah melompat: mundur %d ms, melompat %d ms, sampai %d", by.back, by.ahead, player_get().position_ms);
+    player_pause(true); CHECK(wait_state(PLAYER_PAUSED, 700)); int32_t at = player_get().position_ms; player_pause(false); CHECK(wait_state(PLAYER_PLAYING, 700)); by = watch(500);
+    CHECK(by.back < LITTLE && by.ahead < LITTLE && near(player_get().position_ms, at + 500, 60), "sesudah jeda: mundur %d ms, melompat %d ms, dari %d sampai %d", by.back, by.ahead, at, player_get().position_ms);
+    /* Over Bluetooth it takes longest: the stream begins when it is full, or silence is ahead of the song, and the headphones hold some themselves. */
+    ao_alsa_library = getenv("RIMAKATA_ALSA"); void *lib = dlopen(ao_alsa_library, RTLD_NOW); if (!lib) exit(2);
+    int *extra = dlsym(lib, "fake_alsa_extra_ms"); ao_set_far_volume(100); hw.coarse = 0;
+    for (int i = 0; i < 4; ++i) {
+        *extra = i & 1 ? 150 : 0; if (i < 2) { ao_route(""); ao_route("AA:BB:CC:00:00:01"); } player_play(slow, 0, false); CHECK(wait_state(PLAYER_PLAYING, 1500)); by = watch(700); steps then = watch(200);
+        CHECK(by.back < LITTLE && then.back < LITTLE && then.ahead < LITTLE && player_get().position_ms > 350 && player_get().position_ms < 900, "%s, %d ms di headphone: mundur %d ms, lalu mundur %d dan melompat %d ms, sampai %d", i < 2 ? "baru tersambung" : "sudah berjalan", *extra, by.back, then.back, then.ahead, player_get().position_ms);
+        player_pause(true); CHECK(wait_state(PLAYER_PAUSED, 900)); rest(200);
+    }
+    ao_route(""); player_stop(); dlclose(lib); player_start(NULL);
+}
+
 static void part_bad(void)
 {
     const char *a = song("a.flac", "ms=200000"), *cut = song("cut.flac", "ms=200000\ncut=700"), *zero = song("nol.flac", "ms=0");
@@ -534,6 +569,7 @@ int main(int argc, char **argv)
     else if (!strcmp(part, "bluetooth")) part_bluetooth();
     else if (!strcmp(part, "pindah")) part_pindah();
     else if (!strcmp(part, "jeda")) part_jeda();
+    else if (!strcmp(part, "awal")) part_awal();
     else if (!strcmp(part, "halus")) part_halus();
     else if (!strcmp(part, "usb")) part_usb();
     else if (!strcmp(part, "sigap")) part_sigap();

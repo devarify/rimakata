@@ -9,6 +9,8 @@ bool ao_open(unsigned int rate);
 bool ao_write(const int32_t *frames, unsigned int count);
 /* Frames of music written but not heard yet. */
 unsigned int ao_delay(void);
+/* Whether the stream is being heard. It only begins when enough is waiting. */
+bool ao_begun(void);
 unsigned int ao_buffer(void);
 /* Stops at once and drops what is buffered. Bluetooth headphones are another matter: starting them takes two seconds, so
  * their stream stays open, and what is on its way to them, a fifth of a second, is still heard. */

@@ -56,7 +56,7 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static http_server from;
 static void (*notify)(void);
 static sheet *now, *held; /* on the page; and the one a request is under way for, which may be an earlier one */
-static bool asking, queued, fresh; /* queued: the network thread knows of it, or is at it */
+static bool asking, queued, fresh, hurried; /* queued: the network thread knows of it, or is at it */
 static uint64_t since, rest_until;
 static translate_state trouble;
 static int failed; /* how often, one after the other */
@@ -541,7 +541,7 @@ void translate_start(const http_server *server, void (*changed)(void))
     char path[700];
     from = server ? *server : (http_server){0};
     notify = changed;
-    asking = queued = fresh = false;
+    asking = queued = fresh = hurried = false;
     since = rest_until = 0;
     failed = 0;
     share_ends = used = loose = 0;
@@ -581,8 +581,11 @@ void translate_ask(bool may)
 {
     pthread_mutex_lock(&lock);
     may = may && from.host;
-    if (may && !asking) /* who only looks in for a moment doesn't need it yet */
+    if (may && hurried)
+        since = 0;
+    else if (may && !asking) /* who only looks in for a moment doesn't need it yet */
         since = now_ms();
+    hurried = hurried && !may;
     asking = may;
     bool begin = !queued && wanted();
     queued = queued || begin;
@@ -596,6 +599,14 @@ void translate_retry(void)
     pthread_mutex_lock(&lock);
     rest_until = 0;
     failed = 0;
+    pthread_mutex_unlock(&lock);
+}
+
+void translate_now(void)
+{
+    translate_retry();
+    pthread_mutex_lock(&lock);
+    hurried = true;
     pthread_mutex_unlock(&lock);
 }
 

@@ -7,6 +7,7 @@ typedef struct {
     int max_period;       /* pcm_open refuses longer periods; 0 = no limit */
     int pcm_open_fails, dac_open_fails, write_fails; /* how many times to fail */
     int no_delay;         /* the driver can't tell how much is waiting */
+    int coarse;           /* what was played is counted in steps of so many frames, as a DMA does; 0 = one by one */
     double speed;         /* of the sound chip against the system clock; 0 = the same */
     int runaway;          /* writes return at once, as if the sound were already played */
     long long silent;     /* frames that went to a PCM nobody hears */

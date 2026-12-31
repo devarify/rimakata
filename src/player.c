@@ -89,7 +89,8 @@ static void publish(player_state state, bool with_position)
                 changed = true;
             }
             seen.position_ms = heard < 0 ? 0 : (int32_t)(heard * 1000 / song.out_rate);
-            seen_limit_ms = (int32_t)(end * 1000 / song.out_rate);
+            /* Until the first sound the place waits as well: ahead of it, it would only have to go back. */
+            seen_limit_ms = heard < 0 || !ao_begun() ? seen.position_ms : (int32_t)(end * 1000 / song.out_rate);
         }
         seen_at = now_ms();
     }

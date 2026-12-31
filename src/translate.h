@@ -10,7 +10,7 @@
 /* Timed lyrics in the language of the listener, by MyMemory, for who has allowed it. That is free, but only for so many letters
  * a day. So nothing is sent twice: what came is kept, and the next time it is there at once. */
 typedef enum {
-    TRANSLATE_IDLE,    /* there is something to translate, but nobody asks for it now */
+    TRANSLATE_IDLE,    /* something isn't translated yet, and nobody asks for it now */
     TRANSLATE_OWN,     /* the song is in that language already */
     TRANSLATE_BUSY,
     TRANSLATE_DONE,
@@ -31,6 +31,8 @@ void translate_song(const lrc *words, language to);
 void translate_ask(bool may);
 /* Somebody asks for it, or chose another network: what failed needn't wait any longer. */
 void translate_retry(void);
+/* The same, and at once: it was tapped for, so nobody only looks in. Before translate_ask. */
+void translate_now(void);
 /* There is a network, as was just seen. */
 void translate_connected(void);
 /* Puts what there is beside those words, which are the ones of translate_song, and takes away what is there for another language.

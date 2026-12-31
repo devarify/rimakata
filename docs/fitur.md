@@ -14,7 +14,7 @@ Halaman layarnya ada di `ui.c` untuk semua fitur, dan tulisannya di `text.c`. Ko
 
 | Fitur | File | Bagian uji |
 |---|---|---|
-| Putar, jeda, geser waktu, antrean, acak, ulangi | `player.c` `queue.c` | **`layar-play`** **`pemutar-basic`** `pemutar-storm` `pemutar-units` `layar-moment` `layar-rim` |
+| Putar, jeda, geser waktu, antrean, acak, ulangi | `player.c` `queue.c` | **`layar-play`** **`pemutar-basic`** `pemutar-awal` `pemutar-storm` `pemutar-units` `layar-moment` `layar-rim` |
 | Lagu rusak dan format yang ditolak | `decoder.c` `player.c` | **`pemutar-bad`** `tolak` `buta` `layar-macet` |
 | Tanpa jeda antar lagu, dan jam kartu suara yang berbeda dari jam sistem | `player.c` `audio_out.c` | **`pemutar-gapless`** **`pemutar-clocks`** `layar-silang` |
 | Lanjut otomatis saat antrean habis | `queue.c` | **`layar-lanjut`** **`layar-tambahan`** `layar-silang` |
@@ -31,7 +31,7 @@ Halaman layarnya ada di `ui.c` untuk semua fitur, dan tulisannya di `text.c`. Ko
 | Halaman volume dan tombolnya | `power.c` | **`layar-volume`** `pemutar-sigap` |
 | Equalizer dan crossfeed | `eq.c` | **`layar-eq`** **`layar-crossfeed`** `inti` |
 | Suara untuk tiap headphone dan DAC | `store.c` `eq.c` | **`layar-alat`** |
-| Bluetooth: menyalakan, memasangkan, menyambung | `bt.c`, `src/bt.sh` | **`bluetooth`** **`layar-tunggu`** **`layar-tunggu2`** **`layar-nirkabel`** **`pemutar-bluetooth`** `pemutar-jeda` `layar-nyaman2` |
+| Bluetooth: menyalakan, memasangkan, menyambung | `bt.c`, `src/bt.sh` | **`bluetooth`** **`layar-tunggu`** **`layar-tunggu2`** **`layar-nirkabel`** **`pemutar-bluetooth`** `pemutar-jeda` `pemutar-awal` `layar-nyaman2` |
 | Berpindah ke headphone lain dan melepasnya di tengah lagu, ketukan ganda | `bt.c` `player.c` `audio_out.c` | **`layar-pindah`** **`layar-pindah2`** **`layar-pindah3`** **`layar-pindah4`** **`pemutar-pindah`** `layar-nirkabel` |
 | Tombol di headphone Bluetooth: putar, jeda, ganti lagu | `remote.c` | **`tombol`** **`tombol-bus`** (dengan `dbus-daemon` yang asli) **`layar-tombol`** **`layar-tombol2`** **`layar-tombol3`** **`layar-tombol4`** |
 | Bluetooth putus dan kembali, lagu lanjut sendiri | `bt.c` | **`layar-kembali`** **`layar-kembali2`** **`layar-kembali3`** **`layar-kembali4`** `layar-nirkabel` |
@@ -64,7 +64,7 @@ Halaman layarnya ada di `ui.c` untuk semua fitur, dan tulisannya di `text.c`. Ko
 | Lirik tanpa waktu | `lrc.c` | **`layar-polos`** `layar-huruf2` |
 | Ukuran lirik | `draw.c` | **`layar-huruf`** **`layar-huruf2`** **`layar-huruf3`** |
 | Terjemahan lirik, dari file | `lrc.c` | **`layar-terjemah`** `inti` |
-| Terjemahan lirik, lewat internet | `translate.c` `lyrics.c` | **`terjemahan`** **`terjemahan2`** **`terjemahan3`** **`terjemahan4`** **`layar-terjemah2`** **`layar-terjemah3`** **`layar-terjemah4`** **`layar-terjemah5`** **`layar-terjemah6`** **`layar-terjemah7`** **`layar-terjemah8`** **`layar-terjemah9`** `inti` `jaringan` `layar-besar3` |
+| Pakai atau tanpa terjemahan, **Unduh terjemahan** | `ui.c` `translate.c` `lyrics.c` | **`terjemahan`** **`terjemahan2`** **`terjemahan3`** **`terjemahan4`** **`layar-terjemah2`** **`layar-terjemah3`** **`layar-terjemah4`** **`layar-terjemah5`** **`layar-terjemah6`** **`layar-terjemah7`** **`layar-terjemah8`** **`layar-terjemah9`** **`layar-terjemah10`** **`layar-terjemah11`** **`layar-terjemah12`** `inti` `jaringan` `layar-besar3` |
 | Latar lirik | `cover.c` `draw.c` | **`layar-latar`** |
 | Mencari lirik: LRCLIB, sumber cadangan, HTTPS | `lyrics.c` `http.c` `roots.c` | **`jaringan`** **`layar-net`** **`layar-sumber`** |
 | Unduh lirik sekaligus | `lyrics.c` | **`lirik-banyak`** **`lirik-banyak2`** **`layar-unduh`** **`layar-unduh2`** **`layar-unduh3`** **`layar-unduh4`** |

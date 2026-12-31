@@ -13,10 +13,10 @@ Halaman ini menjelaskan apa saja yang dibaca, disimpan, dan dikirim Rimakata, se
 |---|---|
 | Judul, artis, album, dan durasi lagu yang diputar serta sampai 5 lagu berikutnya di antrean | Saat layar lirik atau kartu lirik dibuka dan lirik sinkron lagu itu belum ada di kartu |
 | Judul, artis, album, dan durasi tiap lagu dari album, playlist, atau koleksi yang kamu pilih, kecuali yang liriknya sudah ada | Setelah kamu mengetuk **Unduh lirik**, lalu **Mulai** (sejak 1.8.0) |
-| Baris-baris lirik lagu yang kamu buka, dan bahasa menu Rimakata. Judul, artis, dan nama file tidak ikut | Hanya kalau kamu menyalakan **Terjemahan online**: selagi layar lirik terbuka dan menyala, dan bukan untuk lagu yang dikenali sudah berbahasa sama (sejak 1.12.2) |
+| Baris-baris lirik lagu yang kamu pilih, dan bahasa menu Rimakata. Judul, artis, dan nama file tidak ikut | Hanya kalau kamu menyalakan **Terjemahan online**, dan hanya untuk lagu yang kamu ketuk **Unduh terjemahan** (sejak 1.12.3; di 1.12.2 untuk tiap lagu yang liriknya kamu buka) |
 | Permintaan daftar rilis dan file aplikasinya, tanpa data apa pun tentangmu atau lagumu | Saat kamu mengetuk **Cek pembaruan** atau **Perbarui** (sejak 1.6.0) |
 | Permintaan daftar rilis yang sama, tanpa file aplikasinya | Paling banyak sekali sehari, hanya kalau kamu menyalakan **Kabar versi baru** (sejak 1.12.0) |
-| Nama dan versi aplikasi (`Rimakata/1.12.2`) | Bersama semua permintaan di atas |
+| Nama dan versi aplikasi (`Rimakata/1.12.3`) | Bersama semua permintaan di atas |
 
 Seperti semua server, yang dihubungi juga melihat alamat internetmu. Permintaannya lewat HTTPS dan sertifikat servernya diperiksa. Kalau server lirik meminta waktu istirahat, Rimakata menurutinya. Tidak ada laporan atau statistik yang dikirim; `laporan.txt` dan `jejak.txt` hanya ada di kartumu sampai kamu sendiri membagikannya.
 
@@ -46,7 +46,7 @@ Yang perlu kamu tahu sebelum menyalakannya, menurut keadaan pada 28 Desember 202
 Mengetuknya sekali lagi langsung mematikannya. Pencarian yang sedang berjalan ikut dihentikan, juga untuk lagu-lagu berikutnya. Lirik yang sudah tersimpan di kartu tetap ada.
 
 ### Terjemahan online
-Mati sejak awal. Sebelum dinyalakan, sebuah halaman menyebutkan apa yang dikirim, ke mana, dan batasnya. Setelah itu, baris-baris lirik yang kamu buka dikirim ke [MyMemory](https://mymemory.translated.net), layanan milik Translated di Italia, untuk diterjemahkan. Tiap baris hanya dikirim sekali, dan hasilnya disimpan di Disc; ia baru dikirim lagi kalau jawabannya tidak sampai atau tidak bisa dipakai, kalau bahasa menunya diganti, atau kalau memori Disc terlalu penuh untuk menyimpannya (sisa 16 MB atau kurang). Permintaan yang sudah dimulai saat kamu menutup layar liriknya masih diselesaikan. Lagu yang dikenali sudah berbahasa sama dengan menu tidak dikirim. Kalau Rimakata tidak mengenali bahasanya, liriknya tetap dikirim, dan layanannya yang menjawab bahwa bahasanya sudah sama.
+Mati sejak awal. Sebelum dinyalakan, sebuah halaman menyebutkan apa yang dikirim, ke mana, dan batasnya. Setelah itu, baris-baris lirik lagu yang kamu ketuk **Unduh terjemahan** dikirim ke [MyMemory](https://mymemory.translated.net), layanan milik Translated di Italia, untuk diterjemahkan. Tiap baris hanya dikirim sekali, dan hasilnya disimpan di Disc; ia baru dikirim lagi kalau jawabannya tidak sampai atau tidak bisa dipakai, kalau bahasa menunya diganti, atau kalau memori Disc terlalu penuh untuk menyimpannya (sisa 16 MB atau kurang). **Pakai** di halaman penjelasan yang dibuka dari layar lirik juga berarti lagu itu. Membuka atau memutar lagu saja tidak mengirim apa pun. Unduhannya diselesaikan walau kamu menutup layar liriknya; mematikan terjemahan atau mengganti lagu menghentikannya. Lagu yang dikenali sudah berbahasa sama dengan menu tidak ditawarkan. Kalau Rimakata tidak mengenali bahasanya, tawarannya tetap ada, dan layanannya yang menjawab bahwa bahasanya sudah sama.
 
 Yang perlu kamu tahu sebelum menyalakannya, menurut [syarat layanannya](https://mymemory.translated.net/terms-and-conditions) pada 31 Desember 2026:
 - **Teks yang dikirim disimpan jangka panjang di sana**, dipakai untuk memperbaiki layanan mereka dan mitranya, dan bisa diteruskan ke mesin penerjemah mitra itu.
@@ -55,7 +55,7 @@ Yang perlu kamu tahu sebelum menyalakannya, menurut [syarat layanannya](https://
 
 Judul, artis, dan nama file tidak ikut dikirim, kecuali kalau tertulis sebagai baris di dalam liriknya sendiri. Alamat surel tidak pernah dikirim: MyMemory memberi jatah sepuluh kali lebih banyak kepada yang menyebutkan alamat surelnya, tetapi Rimakata sengaja tidak menawarkannya.
 
-Mematikannya berlaku seketika: tidak ada baris baru yang dikirim, dan terjemahan dari internet tidak ditampilkan lagi. Yang sudah tersimpan di Disc tetap ada untuk dipakai kalau kamu menyalakannya lagi.
+Mematikannya berlaku seketika: tidak ada baris baru yang dikirim. Terjemahan yang sudah tersimpan di Disc tetap bisa ditampilkan, karena itu tidak mengirim apa pun.
 
 ## Yang diberitahukan ke headphone Bluetooth
 Supaya tombol di headphone bekerja, Rimakata mendaftar sebagai pemutar di layanan Bluetooth milik Disc sendiri (sejak 1.12.0). Headphone hanya diberi tahu apakah musik sedang berjalan atau dijeda. Judul, artis, dan panjang lagu tidak dikirim ke sana.

@@ -735,15 +735,26 @@ bool ao_write(const int32_t *frames, unsigned int count)
     return write_out(frames, count);
 }
 
+/* Of all that was sent, silence too. */
+static long left_to_hear(void)
+{
+    long delay = device_delay();
+    return delay > 0 ? delay : (long)waiting(); /* not every driver tells */
+}
+
 unsigned int ao_delay(void)
 {
     if (!pcm && (!remote || only_rested))
         return 0;
-    long delay = device_delay();
-    if (delay <= 0) /* not every driver tells */
-        delay = (long)waiting();
-    delay -= (long)rested; /* of the music, the silence behind it doesn't count */
+    long delay = left_to_hear() - (long)rested; /* of the music, the silence behind it doesn't count */
     return delay <= 0 ? 0 : delay > (long)buffer_frames ? buffer_frames : (unsigned int)delay;
+}
+
+bool ao_begun(void)
+{
+    if (!remote)
+        return pcm && sent >= start_frames;
+    return left_to_hear() < (int64_t)sent; /* it begins when it is full, and the headphones hold some as well */
 }
 
 unsigned int ao_buffer(void)

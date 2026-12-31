@@ -1,17 +1,28 @@
-Rimakata 1.12.2
+Rimakata 1.12.3
 ddc3870d210057c7d1a9431bbf498bcc3396c24c50c7e1284922be440c0b7abb 1362 LISENSI.txt
 6d54adb342b3b133ba18386709720ddac78bea193e196785b39e6631293f4878 185 app.json
 fecbe87f63b92745e8655c1f5f578505ec00aa99b6bf7a2ac80ee3d1227abc8a 8229 bt.sh
 2c0687647f7212f311e7eb4bb2a13d782217b0bc468ff27dcc490fb5ff96129b 19365 icon.png
 0386217583403602be2afb311aca9f0b01d7da6bb3a4578793d5b9d2f7404293 35284 libdisc_hw.so.1
-aeb22f493b460178ba8abc912212a2046b16ee387ef5497db39744f14a69401a 2385876 rimakata
+31211f1a3902b0ff25be704749f94f66bcc6a6a27079efb4d0ff5beca92917fd 2388100 rimakata
 bcbe85b27390df7dcf289e1f6e6264a412279dc137ea9b38ae41c69f9888a35e 2398 wifi.sh
+#+1.12.3
+#+language
+#+Pilih terjemahan|Satu ketuk di layar lirik
+#+Choose translation|One tap on the lyrics page
+#+选择翻译|在歌词页面点一下
+#+選擇翻譯|在歌詞頁面點一下
+#+download
+#+Unduh per lagu|Lalu tampil tanpa Wi-Fi
+#+Get it song by song|Then shown without Wi-Fi
+#+按歌曲下载|之后无需 Wi-Fi 即可显示
+#+按歌曲下載|之後無需 Wi-Fi 即可顯示
 #+1.12.2
 #+language
-#+Terjemahan online|Nyalakan di menu lirik
-#+Online translation|Turn it on in the lyrics menu
-#+在线翻译|在歌词菜单中开启
-#+線上翻譯|在歌詞選單中開啟
+#+Terjemahan online|Di bawah tiap baris lirik
+#+Online translation|Below each line of lyrics
+#+在线翻译|显示在每行歌词下方
+#+線上翻譯|顯示在每行歌詞下方
 #+clock
 #+Jatahnya terbatas|Sekitar 7 lagu sehari
 #+A daily limit|About 7 songs a day
@@ -75,20 +86,4 @@ bcbe85b27390df7dcf289e1f6e6264a412279dc137ea9b38ae41c69f9888a35e 2398 wifi.sh
 #+Fix text in the middle|Tap or slide what you typed
 #+可在中间修改文字|点按或滑动已输入的文字
 #+可在中間修改文字|點按或滑動已輸入的文字
-#+1.10.0
-#+night
-#+Mode malam|Layar redup menurut jam
-#+Night mode|A dim screen by the clock
-#+夜间模式|按时间调暗屏幕
-#+夜間模式|依時間調暗螢幕
-#+size
-#+Huruf menu besar|Lebih mudah dibaca
-#+Larger menu text|Easier to read
-#+大号菜单字|看得更清楚
-#+大號選單字|看得更清楚
-#+sort
-#+Urutan album dan lagu|Nama, artis, tahun, terbaru
-#+Sort albums and songs|Name, artist, year, newest
-#+专辑和歌曲排序|名称、艺术家、年份、最新
-#+專輯和歌曲排序|名稱、藝人、年份、最新
-tanda MEYCIQCZ3/IXXr3Wtf8/Dn1Z1MNevnlQ+poVbN9jIoe7AP5xqwIhALrYOrCB5qN+O5qHE6PuRZj70iqzEJn99P+QTiCTn/jl
+tanda MEQCIGN0m5o0a1LdYmWGrd2l0gCk31Jsdd+fVfbIvv+UMv/SAiBqwvjxTt+OtUhxVXwmXR8G0GM1yEaWy5XIfpBVRvr2Lg==

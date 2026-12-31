@@ -5,12 +5,24 @@
 # Mandarin sederhana, dan Mandarin tradisional, masing-masing "nama|penjelasan". Pendek: nama paling banyak 24 huruf dan
 # penjelasan 29, karena satu baris di layar hanya selebar itu. Yang ditulis adalah yang bisa dilakukan orang, bukan cara membuatnya.
 
+1.12.3
+language
+Pilih terjemahan|Satu ketuk di layar lirik
+Choose translation|One tap on the lyrics page
+选择翻译|在歌词页面点一下
+選擇翻譯|在歌詞頁面點一下
+download
+Unduh per lagu|Lalu tampil tanpa Wi-Fi
+Get it song by song|Then shown without Wi-Fi
+按歌曲下载|之后无需 Wi-Fi 即可显示
+按歌曲下載|之後無需 Wi-Fi 即可顯示
+
 1.12.2
 language
-Terjemahan online|Nyalakan di menu lirik
-Online translation|Turn it on in the lyrics menu
-在线翻译|在歌词菜单中开启
-線上翻譯|在歌詞選單中開啟
+Terjemahan online|Di bawah tiap baris lirik
+Online translation|Below each line of lyrics
+在线翻译|显示在每行歌词下方
+線上翻譯|顯示在每行歌詞下方
 clock
 Jatahnya terbatas|Sekitar 7 lagu sehari
 A daily limit|About 7 songs a day

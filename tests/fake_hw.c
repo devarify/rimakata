@@ -156,7 +156,7 @@ static void advance(struct pcm *p)
 {
     if (!p->running) return;
     double rate = p->c.rate * (hw.speed ? hw.speed : 1);
-    long long due = (long long)((clock_s() - p->since) * rate);
+    long long due = (long long)((clock_s() - p->since) * rate); if (hw.coarse) due -= due % hw.coarse;
     if (due > p->written - p->played) { due = p->written - p->played; if (p->written) { p->running = 0; hw.underruns++; } }
     if (due > 0) { p->played += due; p->since += (double)due / rate; if (!p->dead) hw.frames += due; else hw.silent += due; }
 }
