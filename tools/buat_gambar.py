@@ -1,4 +1,4 @@
-"""Gambar di docs/gambar, disusun dari layar yang disimpan pengujian. Pakai: SHOTS=<folder> make test, lalu buat_gambar.py <folder>"""
+"""Gambar di docs/gambar, disusun dari layar yang disimpan pengujian. Pakai: SHOTS=<folder> make test, lalu buat_gambar.py <folder> [nama...]; tanpa nama: semuanya"""
 import sys
 from PIL import Image, ImageDraw
 
@@ -7,7 +7,9 @@ LISTS = {
     "layar": ("67-baterai", "68-baterai-player", "05-lirik"),
     "baru": ("92-jam", "N1-penyimpanan", "L1-eq-bluetooth"),
     "malam": ("R1-malam", "S2-depan-id", "Q1-urutkan"),
-    "cara": ("M0-ganti-lagu", "M1-kembali", "M2-buka-kunci"),
+    "cara": ("M0-ganti-lagu", "M1-kembali", "M2-buka-kunci", "M3-panel-cepat"),
+    "wajah": ("X2-1", "X2-2", "X2-3"),
+    "panel": ("W3-panel-lengkap", "X1-pilih-3", "Z2-indonesia"),
     "riwayat": ("L5-beranda", "L7-riwayat", "L3-menu-album"),
     "daftar": ("02-album", "03-isi-album", "18-isi-playlist"),
     "playlist": ("93-daftar", "93-baru", "93-sering"),
@@ -33,6 +35,8 @@ mask = Image.new("L", (1440, 1440), 0)
 ImageDraw.Draw(mask).ellipse((0, 0, 1439, 1439), fill=255)
 mask = mask.resize((360, 360), Image.LANCZOS)
 for name, shots in LISTS.items():
+    if sys.argv[2:] and name not in sys.argv[2:]:
+        continue
     sheet = Image.new("RGBA", (384 * len(shots) - 24, 360), (0, 0, 0, 0))
     for i, shot in enumerate(shots):
         sheet.paste(Image.open(f"{sys.argv[1]}/{shot}.png").convert("RGB"), (i * 384, 0), mask)

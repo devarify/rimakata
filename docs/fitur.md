@@ -69,7 +69,7 @@ Halaman layarnya ada di `ui.c` untuk semua fitur, dan tulisannya di `text.c`. Ko
 | Latar lirik | `cover.c` `draw.c` | **`layar-latar`** |
 | Mencari lirik: LRCLIB, sumber cadangan, HTTPS | `lyrics.c` `http.c` `roots.c` | **`jaringan`** **`layar-net`** **`layar-sumber`** |
 | Unduh lirik sekaligus | `lyrics.c` | **`lirik-banyak`** **`lirik-banyak2`** **`layar-unduh`** **`layar-unduh2`** **`layar-unduh3`** **`layar-unduh4`** |
-| Wi-Fi | `wifi.c`, `src/wifi.sh` | **`jaringan`** **`layar-net`** |
+| Wi-Fi, dan mencoba dulu saluran yang terakhir berhasil | `wifi.c`, `src/wifi.sh` | **`wifi`** **`wifi2`** **`jaringan`** **`layar-net`** |
 | Privasi: yang boleh keluar dari Disc | `lyrics.c` `wifi.c` | **`layar-privasi`** `layar-unduh4` |
 
 ## Layar dan kenyamanan
@@ -79,8 +79,13 @@ Halaman layarnya ada di `ui.c` untuk semua fitur, dan tulisannya di `text.c`. Ko
 | Logo pembuka, layar pertama | `splash.c` `logo.c` `main.c` | **`layar-pembuka`** **`utama`** |
 | Kenalan pada pembukaan pertama | | **`layar-kenalan`** |
 | Susunan Pengaturan: petak dan kelompoknya | | **`layar-atur`** **`layar-atur2`** **`layar-atur3`** |
+| Panel cepat yang ditarik dari tepi atas | | **`layar-panel`** **`layar-panel3`** **`layar-panel4`** **`layar-panel5`** **`layar-panel6`** **`layar-panel7`** `layar-geser` `layar-nyaman` `layar-moment` |
+| Kecerahan Rimakata sendiri, dan mengembalikan kecerahan Disc | `power.c` `store.c` | **`layar-panel2`** **`layar-redup`** `layar-power` |
 | Lama layar menyala, redup, kunci | `power.c` | **`layar-power`** **`layar-layar`** **`layar-kunci`** `layar-silent` |
+| Wajah layar kunci: Angka, Jarum, Sampul, Piringan | `face.c` `cover.c` | **`layar-wajah`** **`layar-wajah2`** **`layar-wajah4`** **`layar-wajah5`** `layar-kunci` `layar-isi` |
+| Jam meja: tetap menyala saat diisi daya | `power.c` | **`layar-wajah3`** **`layar-wajah6`** **`inti`** `layar-power` |
 | Jam dan tanggal di layar kunci | `clock.c` | **`layar-jam`** **`layar-jam2`** |
+| Zona waktu menurut wilayah | `zone.c` `clock.c` | **`inti`** **`layar-zona`** **`layar-zona2`** **`layar-zona3`** **`layar-zona4`** `layar-jam` |
 | Mode malam | `power.c` | **`layar-redup`** |
 | Huruf menu besar | `draw.c` | **`layar-besar1`** **`layar-besar2`** **`layar-besar3`** **`layar-besar4`** **`layar-besar5`** **`layar-besar6`** **`layar-besar7`** **`layar-besar8`** **`layar-besar9`** **`layar-besar10`** **`layar-besar11`** **`layar-besar12`** **`layar-besar13`** **`layar-besar14`** **`layar-besar15`** **`layar-besar16`** (empat bahasa, menu dan halaman) **`layar-menu1`** **`layar-menu2`** **`layar-menu3`** **`layar-menu4`** (halaman di balik menu lagu) |
 | Warna menu | `draw.c` | **`layar-warna`** |
@@ -123,6 +128,8 @@ Halaman layarnya ada di `ui.c` untuk semua fitur, dan tulisannya di `text.c`. Ko
 | `ui.c` di satu halaman | bagian halamannya, `layar-shots`, `layar-moment`, `'layar-besar*'`, `'layar-menu*'` |
 | `draw.c`, `roll.c`, atau `text.c` | `'layar-besar*'` `'layar-menu*'` `'layar-huruf*'` `layar-shots` `layar-jari` `laju` |
 | `store.c` (isi file simpanan) | `inti` `layar-resume` `layar-careful`, lalu `periksa.sh silang` |
+| `power.c` (cahaya layar) | `layar-power` `layar-redup` `layar-panel2` `layar-wajah3` `layar-kunci` `layar-layar` |
+| `clock.c` atau `zone.c` | `inti` `layar-jam` `layar-jam2` `'layar-zona*'` `layar-redup` `layar-bulan` |
 | `library.c` (isi `koleksi`) | `inti` `layar-card` `layar-baru`, lalu `periksa.sh silang` |
 | `player.c` atau `audio_out.c` | `'pemutar-*'` `layar-play` `layar-silang`, lalu `periksa.sh mips` |
 | `lyrics.c` (utas yang memegang Wi-Fi) | `jaringan` `'lirik-*'` `'pembaruan*'` `layar-net` `layar-unduh` `'layar-kabar*'` |

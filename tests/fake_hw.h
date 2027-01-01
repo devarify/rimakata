@@ -20,6 +20,7 @@ typedef struct {
     int percent_left, percent_right; /* attenuation last set */
     int filter, dre;
     int screen, touch, screen_changes, touch_fails; /* how many times the touch panel refuses to sleep or wake */
+    int steps;              /* as many as the driver of the light knows; 0 = every percent */
     void (*on_light)(void); /* called when the light comes up, before anything else can be drawn */
     atomic_int card_ms;     /* how long the card takes until what was written is really on it */
     atomic_int crash_ms;    /* the same for the last words of a crash */

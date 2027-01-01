@@ -1,5 +1,8 @@
 /* Lyrics search against a local HTTPS server, with pretend Wi-Fi tools. argv: folder, port, ca.pem */
+#include <signal.h>
+#include <sys/wait.h>
 #include <mbedtls/x509_crt.h>
+#include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -365,6 +368,128 @@ static void test_translate_calm(const http_server *server, const http_server *se
     before = rows("kirim.txt"); CHECK(translated(l, LANG_ID) == TRANSLATE_USED_UP && rows("kirim.txt") == before + 1 && clock_now() && translate_left() == 0); lrc_free(l); unlink(at("terjemah.txt")); unlink(at("pelan.txt")); test_clock_lost = false;
 }
 
+/* What was asked of the pretend wpa_supplicant and udhcpc since this was called the last time. */
+static const char *work(void)
+{
+    static char said[700]; char *all = read_file(at("wifi-kerja"), 600, NULL); snprintf(said, sizeof(said), "%s", all ? all : "-"); free(all); unlink(at("wifi-kerja"));
+    for (char *c = said; *c; ++c) if (*c == '\n') *c = c[1] ? ',' : '\0';
+    return said;
+}
+#define WORK(is) do { const char *w_ = work(); CHECK(!strcmp(w_, is), "%s", w_); } while (0)
+static int in_file(const char *file, const char *what) { char *all = read_file(at(file), 9999, NULL); int n = 0; for (char *p = all; p && (p = strstr(p, what)); ++p) ++n; free(all); return all ? n : -1; }
+/* No file with passwords in it is left in /tmp: neither the whole one nor the one for the known channel. */
+static bool tidied(void) { char p[90]; for (int i = 0; i < 3; ++i) { snprintf(p, sizeof(p), "/tmp/rimakata-wifi/semua-%d.conf%s", (int)getpid(), (const char *const[]){"", ".dekat", ".semua"}[i]); if (access(p, F_OK) == 0) return false; } return true; }
+static wifi_result joins(void) { static atomic_bool never; wifi_result r = wifi_up(&never); CHECK(tidied()); wifi_down(); CHECK(!flag("antena")); return r; }
+static void *calls_off(void *stop) { usleep(600000); *(atomic_bool *)stop = true; return NULL; }
+static void *calls_off_late(void *stop) { char p[700]; snprintf(p, sizeof(p), "%s/ip", root); for (int i = 0; i < 400 && !file_exists(p); ++i) usleep(10000); usleep(300000); *(atomic_bool *)stop = true; return NULL; } /* when there is an address already */
+#define DISC_KNOWS "ctrl_interface=/var/run/x\ncountry=ID\n\nnetwork={\n\tssid=\"Rumah\"\n\tpsk=\"sandi } rumah\"\n}\nnetwork={\n\tssid=436166c3a9\n\tkey_mgmt=NONE\n}\n"
+
+/* From the second time on it looks first where the network was found the last time. */
+static void wifi_near(void)
+{
+    enum { HOME, OFFICE }; static const char *const near[] = {"2437 \"Rumah\"", "5180 4b616e746f72"}; char *s; static char out[500];
+    unlink(at("data/wifi.conf")); put("disc.conf", DISC_KNOWS); wifi_init("src/wifi.sh", at("disc.conf")); CHECK(wifi_save("4b616e746f72", "12345678") && !flag("data/wifi-dekat"));
+    /* The first time: everywhere, and only once. What it joined is remembered without its name. */
+    put("saluran", near[HOME]); work(); CHECK(joins() == WIFI_OK); WORK("mulai semua,alamat"); s = read_file(at("data/wifi-dekat"), 100, NULL); CHECK(s && strstr(s, " 2437 0\n") && !strstr(s, "Rumah") && !strstr(s, "52756d6168"), "%s", s ? s : "-"); free(s);
+    /* The second time: that one, on its channel, and nothing else. */
+    struct stat was, is; CHECK(stat(at("data/wifi-dekat"), &was) == 0); CHECK(joins() == WIFI_OK); WORK("mulai 2437,alamat");
+    CHECK(in_file("dipakai.conf", "network={") == 1 && in_file("dipakai.conf", "\tpsk=\"sandi } rumah\"\n") == 1 && in_file("dipakai.conf", "country=ID\n") == 1 && in_file("dipakai.conf", "ctrl_interface=/tmp/rimakata-wifi/ctrl\n") == 1 && in_file("dipakai.conf", "4b616e746f72") == 0);
+    CHECK(stat(at("data/wifi-dekat"), &is) == 0 && is.st_ino == was.st_ino); /* nothing new, so nothing is written */
+    /* The first look just misses it: it looks there again, and doesn't wait for the next one by itself. */
+    put("luput", "1"); CHECK(joins() == WIFI_OK); WORK("mulai 2437,lagi 2437,alamat");
+    /* The router has changed its channel: everywhere after all, and from then on there. */
+    put("saluran", "2462 \"Rumah\""); CHECK(joins() == WIFI_OK); s = (char *)work(); CHECK(!strncmp(s, "mulai 2437,", 11) && strstr(s, ",ulang semua,alamat") && !strstr(s, "semua,ulang"), "%s", s); CHECK(in_file("data/wifi-dekat", " 2462 0\n") == 1); CHECK(joins() == WIFI_OK); WORK("mulai 2462,alamat");
+    /* Somewhere else, with another network. */
+    put("saluran", near[OFFICE]); CHECK(joins() == WIFI_OK); CHECK(strstr(work(), "ulang semua,alamat")); CHECK(in_file("data/wifi-dekat", " 5180 0\n") == 1); CHECK(joins() == WIFI_OK); WORK("mulai 5180,alamat"); CHECK(in_file("dipakai.conf", "4b616e746f72") == 1 && in_file("dipakai.conf", "Rumah") == 0);
+    /* Nothing lets it in: said as before, and where it was is still known. */
+    put("salah", "1"); CHECK(joins() == WIFI_FAILED); unlink(at("salah")); CHECK(strstr(work(), "ulang semua")); CHECK(joins() == WIFI_OK); WORK("mulai 5180,alamat");
+    /* It joins there but gets no address, or hears it badly, as with a second router of the same name in another room: then it looks for a better one. */
+    put("tanpa-alamat", "dekat"); CHECK(joins() == WIFI_OK); WORK("mulai 5180,alamat,ulang semua,alamat"); unlink(at("tanpa-alamat"));
+    put("sinyal", "-82"); CHECK(joins() == WIFI_OK); WORK("mulai 5180,ulang semua,alamat"); CHECK(!flag("data/wifi-dekat")); CHECK(joins() == WIFI_OK); WORK("mulai semua,alamat"); CHECK(!flag("data/wifi-dekat")); /* badly everywhere: no place to go first */
+    static const char *const unclear[] = {"FAIL", "0", "-9999"}; for (int i = 0; i < 3; ++i) { put("sinyal", unclear[i]); CHECK(joins() == WIFI_OK); WORK(i ? "mulai 5180,alamat" : "mulai semua,alamat"); } unlink(at("sinyal")); /* not every driver can tell */
+    /* Forgotten, or saved with another password: forgotten with it. */
+    wifi_forget("4b616e746f72"); CHECK(!flag("data/wifi-dekat")); CHECK(wifi_save("4b616e746f72", "12345678") && joins() == WIFI_OK); WORK("mulai semua,alamat"); CHECK(flag("data/wifi-dekat")); wifi_forget("52756d6168"); CHECK(flag("data/wifi-dekat")); CHECK(wifi_save("4b616e746f72", "sandi baru") && !flag("data/wifi-dekat"));
+    /* One of the Disc's, and those are left out from now on. */
+    put("saluran", near[HOME]); CHECK(joins() == WIFI_OK && flag("data/wifi-dekat")); work(); wifi_use_disc(false); put("saluran", near[OFFICE]); CHECK(joins() == WIFI_OK); WORK("mulai semua,alamat"); CHECK(in_file("dipakai.conf", "Rumah") == 0 && in_file("data/wifi-dekat", " 5180 0\n") == 1); wifi_use_disc(true);
+    /* The same name twice, with two passwords: both are tried, as everywhere. */
+    CHECK(wifi_save("52756d6168", "sandi lain")); put("saluran", "2437"); CHECK(joins() == WIFI_OK); work(); CHECK(joins() == WIFI_OK); WORK("mulai 2437,alamat"); CHECK(in_file("dipakai.conf", "network={") == 2 && in_file("dipakai.conf", "scan_freq=2437\n") == 2 && in_file("dipakai.conf", "4b616e746f72") == 0); wifi_forget("52756d6168");
+    /* What is no such note is none. */
+    put("saluran", near[HOME]); CHECK(joins() == WIFI_OK); s = read_file(at("data/wifi-dekat"), 100, NULL); CHECK(s && strlen(s) < 40); char odd[13][120]; snprintf(odd[0], 120, "%s", ""); snprintf(odd[1], 120, "entah"); snprintf(odd[2], 120, "1 2437 0\n"); int hash = s ? (int)strcspn(s, " ") : 0;
+    static const char *const after[] = {" 99999 0\n", " -2437 0\n", "", " 2437x 0\n", " 2437 0\n\tpsk=\"lain\"\n}\n", " 2437\n", " 2437 11\n", " 2437 -1\n", " 2437 00\n", " 2437 0"}; for (int i = 0; i < 10; ++i) snprintf(odd[3 + i], 120, "%.*s%s", hash, s ? s : "", after[i]); free(s);
+    work(); for (int i = 0; i < 13; ++i) { put("data/wifi-dekat", odd[i]); CHECK(joins() == WIFI_OK); WORK("mulai semua,alamat"); CHECK(in_file("data/wifi-dekat", " 2437 0\n") == 1, "%d", i); }
+    /* It is on already, for the list of networks: then it reads the file anew, once, and that is the one for the known channel. */
+    static wifi_net seen[8]; static atomic_bool never, soon; CHECK(wifi_scan(seen, 8, &never) == 4); CHECK(joins() == WIFI_OK); WORK("mulai semua,cari,ulang 2437,alamat"); CHECK(in_file("dipakai.conf", "network={") == 1);
+    /* A wpa_supplicant that can't read such a file. */
+    put("tolak-dekat", "1"); CHECK(joins() == WIFI_OK); WORK("mulai 2437,mulai semua,alamat"); unlink(at("tolak-dekat"));
+    /* Nobody waits for it any more. */
+    put("salah", "1"); pthread_t t; if (pthread_create(&t, NULL, calls_off, &soon)) exit(2); uint64_t from = now_ms(); CHECK(wifi_up(&soon) == WIFI_FAILED && now_ms() - from < 2500 && tidied(), "%d ms", (int)(now_ms() - from)); pthread_join(t, NULL); wifi_down(); CHECK(!flag("radio")); unlink(at("salah")); CHECK(in_file("data/wifi-dekat", " 2437 1\n") == 1); work(); /* 1: it couldn't read that file */
+    /* A sleep that knows only whole seconds, with usleep and without. */
+    put("detik-utuh", "1"); CHECK(joins() == WIFI_OK); WORK("mulai 2437,alamat"); put("usleep-saja", "1"); CHECK(joins() == WIFI_OK); CHECK(strstr(work(), "usleep")); unlink(at("usleep-saja")); unlink(at("detik-utuh"));
+    /* As 1.6.0 and all up to 1.12.4 call it, while they bring this version in. And nothing that names a network comes out. */
+    put("lama.conf", "ctrl_interface=/tmp/rimakata-wifi/ctrl\nupdate_config=0\n" "network={\n\tssid=\"Rumah\"\n\tpsk=\"sandi } rumah\"\n}\n"); work(); CHECK(run_script("src/wifi.sh", "up", at("lama.conf"), out, sizeof(out), 45000, NULL) == 0); WORK("mulai semua,alamat"); CHECK(!strstr(out, "Rumah") && !strstr(out, "00:11") && !strstr(out, "sandi"), "%s", out);
+    CHECK(in_file("lama.conf", "sandi } rumah") == 1 && !flag("lama.conf.semua")); CHECK(run_script("src/wifi.sh", "up", at("lama.conf"), out, sizeof(out), 45000, NULL) == 0); WORK("-"); CHECK(run_script("src/wifi.sh", "down", at("lama.conf"), out, sizeof(out), 8000, NULL) == 0 && !flag("radio"));
+    /* Why it can't be on is told too. */
+    work(); put("rusak-sama-sekali", "1"); CHECK(joins() == WIFI_FAILED); WORK("mulai 2437,mulai semua"); unlink(at("rusak-sama-sekali")); put("orang-lain", "1"); CHECK(joins() == WIFI_FAILED); unlink(at("orang-lain")); WORK("-"); CHECK(joins() == WIFI_OK);
+}
+
+/* Looking there first is only worth it while it helps. It follows what was picked by hand, and it ends where nobody answers and where it only takes longer. */
+static void wifi_first_where(const http_server *server)
+{
+    enum { MISSED = 1 }; static const char *const missed = "mulai 2437,lagi 2437,lagi 2437,ulang semua,alamat"; static atomic_bool never, off = true, soon[8]; char *body, *s; int rest, n; pthread_t t; wifi_net nets[8];
+    http_server nobody = *server; nobody.port = "1"; /* nothing listens there */
+    put("disc.conf", DISC_KNOWS); unlink(at("data/wifi.conf")); unlink(at("data/wifi-dekat")); wifi_init("src/wifi.sh", at("disc.conf")); CHECK(http_init() && wifi_save("4b616e746f72", "12345678"));
+    /* Two of them are near, and the stronger one is joined. The other one, picked by hand, goes first from then on. */
+    put("saluran", "2437 \"Rumah\"\n5180 4b616e746f72"); work(); CHECK(joins() == WIFI_OK); WORK("mulai semua,alamat"); CHECK(in_file("data/wifi-dekat", " 2437 0\n") == 1);
+    wifi_first("4b616e746f72", 5180); for (int i = 0; i < 2; ++i) { CHECK(joins() == WIFI_OK); WORK("mulai 5180,alamat"); CHECK(in_file("dipakai.conf", "4b616e746f72") == 1 && in_file("dipakai.conf", "Rumah") == 0); }
+    /* Nobody knows where the picked one is, or it isn't there any more, or a new one was saved: everywhere. */
+    wifi_first("4b616e746f72", 0); CHECK(!flag("data/wifi-dekat")); CHECK(joins() == WIFI_OK); WORK("mulai semua,alamat");
+    wifi_first("436166c3a9", 5200); CHECK(joins() == WIFI_OK); WORK("mulai 5200,lagi 5200,lagi 5200,ulang semua,alamat"); CHECK(in_file("data/wifi-dekat", " 2437 0\n") == 1);
+    put("tanpa-frekuensi", "1"); wifi_first("4b616e746f72", 5200); CHECK(joins() == WIFI_OK); WORK("mulai 5200,lagi 5200,lagi 5200,ulang semua,alamat"); CHECK(!flag("data/wifi-dekat")); unlink(at("tanpa-frekuensi")); CHECK(joins() == WIFI_OK); WORK("mulai semua,alamat"); /* it can't tell where it is now, only that it wasn't there */
+    CHECK(flag("data/wifi-dekat") && mkdir(at("data/wifi-dekat.tmp"), 0700) == 0); wifi_first("4b616e746f72", 5180); CHECK(!flag("data/wifi-dekat")); rmdir(at("data/wifi-dekat.tmp")); CHECK(joins() == WIFI_OK); WORK("mulai semua,alamat"); /* there is no room for the new note: then the old one doesn't send it elsewhere */
+    CHECK(wifi_save("52756d61683235", "") && !flag("data/wifi-dekat")); wifi_forget("52756d61683235"); CHECK(joins() == WIFI_OK); WORK("mulai semua,alamat");
+    /* It lets us in, but nobody answers from there: perhaps another one has the better way out. An answer, also after a failure, and a question that was called off say nothing of the kind. */
+    CHECK(wifi_up(&never) == WIFI_OK && http_get(&nobody, "/x", &body, &rest, &never) < 0); wifi_down(); CHECK(!flag("data/wifi-dekat")); work();
+    CHECK(wifi_up(&never) == WIFI_OK && http_get(&nobody, "/x", &body, &rest, &never) < 0 && http_get(server, "/get?track_name=Baru&duration=210", &body, &rest, &never) > 0); free(body); wifi_down(); CHECK(flag("data/wifi-dekat")); WORK("mulai semua,alamat");
+    CHECK(wifi_up(&never) == WIFI_OK && http_get(&nobody, "/x", &body, &rest, &off) < 0); wifi_down(); CHECK(flag("data/wifi-dekat")); WORK("mulai 2437,alamat");
+    /* Somebody was reached from there, so the way out is open, whoever stays silent after that. The next connection speaks for itself. */
+    CHECK(wifi_up(&never) == WIFI_OK && http_get(server, "/get?track_name=Baru&duration=210", &body, &rest, &never) > 0); free(body); CHECK(http_get(&nobody, "/x", &body, &rest, &never) < 0); wifi_down(); CHECK(flag("data/wifi-dekat")); WORK("mulai 2437,alamat");
+    CHECK(wifi_up(&never) == WIFI_OK && http_get(server, "/get?track_name=Putus&duration=210", &body, &rest, &never) == HTTP_UNHEARD); wifi_down(); CHECK(flag("data/wifi-dekat")); WORK("mulai 2437,alamat");
+    CHECK(wifi_up(&never) == WIFI_OK && http_get(&nobody, "/x", &body, &rest, &never) < 0); wifi_down(); CHECK(!flag("data/wifi-dekat")); CHECK(joins() == WIFI_OK && flag("data/wifi-dekat")); work();
+    /* Some routers take their time with the address. They are given that where the network was known to be as well, so nothing begins anew. */
+    put("alamat-lambat", "7 5"); CHECK(joins() == WIFI_OK); WORK("mulai 2437,alamat"); unlink(at("alamat-lambat"));
+    /* Found, and it is being let in: that is waited for a little longer, but not for ever. */
+    put("lambat", "25 4WAY_HANDSHAKE"); CHECK(joins() == WIFI_OK); WORK("mulai 2437,alamat"); put("lambat", "9999 ASSOCIATING"); CHECK(joins() == WIFI_FAILED); WORK("mulai 2437,ulang semua"); CHECK(in_file("data/wifi-dekat", " 2437 0\n") == 1);
+    /* Where it always takes longer, it is left out after two times, and tried again after eight more. */
+    put("lambat", "25 SCANNING"); for (int i = 0; i < 6; ++i) {
+        static const struct { const char *before, *work, *then; } turn[] = {{" 2437 0\n", NULL, " 2437 1\n"}, {NULL, NULL, " 2437 2\n"}, {NULL, "mulai semua,alamat", " 2437 3\n"}, {" 2437 9\n", "mulai semua,alamat", " 2437 10\n"}, {NULL, NULL, " 2437 2\n"}, {" 2437 10\n", "mulai 2437,alamat", " 2437 0\n"}};
+        if (i == 5) unlink(at("lambat"));
+        if (turn[i].before) { s = read_file(at("data/wifi-dekat"), 100, NULL); char row[120]; snprintf(row, sizeof(row), "%.*s%s", s ? (int)strcspn(s, " ") : 0, s ? s : "", turn[i].before); free(s); put("data/wifi-dekat", row); }
+        CHECK(joins() == WIFI_OK); WORK(turn[i].work ? turn[i].work : missed); CHECK(in_file("data/wifi-dekat", turn[i].then) == 1, "%d", i); }
+    /* One time among the others isn't held against it. */
+    put("lambat", "25 SCANNING"); CHECK(joins() == WIFI_OK); WORK(missed); CHECK(in_file("data/wifi-dekat", " 2437 1\n") == MISSED); unlink(at("lambat")); CHECK(joins() == WIFI_OK); WORK("mulai 2437,alamat"); CHECK(in_file("data/wifi-dekat", " 2437 0\n") == 1);
+    /* Some versions of wpa_supplicant number the networks on when they read the file again. Its place in the list tells which one it is. */
+    put("nomor-lanjut", "1"); put("saluran", "2462 \"Rumah\""); CHECK(joins() == WIFI_OK); work(); CHECK(in_file("data/wifi-dekat", " 2462 0\n") == 1); CHECK(joins() == WIFI_OK); WORK("mulai 2462,alamat"); unlink(at("nomor-lanjut"));
+    /* No address there, and none anywhere. */
+    put("tanpa-alamat", "semua"); CHECK(joins() == WIFI_FAILED); WORK("mulai 2462,alamat,ulang semua,alamat"); CHECK(!flag("data/wifi-dekat")); unlink(at("tanpa-alamat"));
+    /* Called off, it takes a moment to end. What comes next waits for that, and doesn't take it for somebody else's. */
+    put("lama-mati", "0.6"); put("salah", "1"); put("cari-lama", "1.5"); for (int i = 0; i < 2; ++i) { if (pthread_create(&t, NULL, calls_off, &soon[i])) exit(2); CHECK(i ? wifi_scan(nets, 8, &soon[i]) < 0 : wifi_up(&soon[i]) == WIFI_FAILED); pthread_join(t, NULL); CHECK(tidied()); if (!i) unlink(at("salah")); work(); CHECK(wifi_up(&never) == WIFI_OK, "%d", i); WORK("mulai semua,alamat"); wifi_down(); unlink(at("data/wifi-dekat")); } unlink(at("lama-mati")); unlink(at("cari-lama"));
+    /* Called off while the radio is only just being switched on: it doesn't stay on for nobody. But somebody else's isn't switched off. */
+    put("antena-lama", "1.5"); for (int i = 2; i < 5; ++i) { if (pthread_create(&t, NULL, calls_off, &soon[i])) exit(2); CHECK(i == 2 ? wifi_up(&soon[i]) == WIFI_FAILED : wifi_scan(nets, 8, &soon[i]) < 0); pthread_join(t, NULL); CHECK(flag("antena") && tidied()); if (i == 4) put("orang-lain", "1"); wifi_down(); CHECK(flag("antena") == (i == 4), "%d", i); } unlink(at("orang-lain")); unlink(at("antena-lama")); CHECK(joins() == WIFI_OK); unlink(at("data/wifi-dekat"));
+    /* Connected, and somebody opens the list and leaves it again at once: that ends the look, and not the connection. */
+    CHECK(wifi_up(&never) == WIFI_OK); work(); put("cari-lama", "1.5"); if (pthread_create(&t, NULL, calls_off, &soon[5])) exit(2); CHECK(wifi_scan(nets, 8, &soon[5]) < 0); pthread_join(t, NULL); unlink(at("cari-lama")); CHECK(wifi_scan(nets, 8, &never) == 4 && flag("ip")); WORK("cari,cari"); wifi_down(); CHECK(!flag("antena")); unlink(at("data/wifi-dekat"));
+    /* Called off at its very end, with what was on for the list: the network that is picked now isn't passed over because there is an address already. */
+    put("saluran", "2462 \"Rumah\"\n5180 4b616e746f72"); CHECK(wifi_scan(nets, 8, &never) == 4); put("akhir-lama", "3"); if (pthread_create(&t, NULL, calls_off_late, &soon[6])) exit(2); CHECK(wifi_up(&soon[6]) == WIFI_FAILED); pthread_join(t, NULL); unlink(at("akhir-lama")); CHECK(flag("ip")); work();
+    wifi_first("4b616e746f72", 5180); CHECK(wifi_up(&never) == WIFI_OK); s = (char *)work(); CHECK(strstr(s, "5180,alamat"), "%s", s); CHECK(in_file("dipakai.conf", "4b616e746f72") == 1 && in_file("dipakai.conf", "Rumah") == 0); wifi_down(); unlink(at("data/wifi-dekat"));
+    /* The number of an earlier one is left behind, and somebody else has it by now: that one isn't ended, also when this is called off before there is a new number. */
+    pid_t other = fork(); if (!other) { pause(); _exit(0); } char number[20]; snprintf(number, sizeof(number), "%d\n", (int)other); CHECK(write_file("/tmp/rimakata-wifi/pid", number, strlen(number))); put("antena-lama", "1.5"); if (pthread_create(&t, NULL, calls_off, &soon[7])) exit(2); CHECK(wifi_up(&soon[7]) == WIFI_FAILED); pthread_join(t, NULL); wifi_down(); unlink(at("antena-lama")); usleep(50000);
+    CHECK(waitpid(other, NULL, WNOHANG) == 0 && !flag("antena")); kill(other, SIGKILL); waitpid(other, NULL, 0); CHECK(joins() == WIFI_OK); unlink(at("data/wifi-dekat"));
+    /* The same from the page with the networks: the one that is tapped there, and not the stronger one. Right after the list, and later as well. */
+    CHECK(wifi_save("415c42", "12345678")); put("saluran", "2412 \"Rumah\"\n5180 415c42"); CHECK(joins() == WIFI_OK && in_file("data/wifi-dekat", " 2412 0\n") == 1); http_free(); lyrics_start(NULL, server, server); lyrics_scan(); for (int i = 0; i < 2000 && lyrics_scan_result(nets, 8, &n) == SCAN_BUSY; ++i) usleep(5000);
+    int which = -1; for (int i = 0; i < n; ++i) if (!strcmp(nets[i].hex, "415c42")) which = i; CHECK(which >= 0 && nets[which].saved && nets[which].mhz == 5180); work(); CHECK(lyrics_join("415c42", NULL)); lyrics_rest(); CHECK(ask1(make("Baru", "Band", "Album", 210000), true, true, &n) == LYR_READY);
+    for (int i = 0; i < 400 && flag("radio"); ++i) usleep(5000); const char *w = work(); CHECK(strlen(w) == 17 && !strcmp(w + 6, "5180,alamat"), "%s", w); CHECK(in_file("dipakai.conf", "415c42") == 1 && in_file("dipakai.conf", "Rumah") == 0 && in_file("data/wifi-dekat", " 5180 0\n") == 1);
+    CHECK(ask1(make("Lanjut", "Band", "Album", 210000), true, true, &n) == LYR_READY); for (int i = 0; i < 400 && flag("radio"); ++i) usleep(5000); WORK("mulai 5180,alamat"); lyrics_stop();
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 4) return 2;
@@ -374,6 +499,12 @@ int main(int argc, char **argv)
     if (!true || !ca) return 2;
     store_init(at("data")); mkdir(at("app"), 0755); static char trace_data[600], trace_app[600]; snprintf(trace_data, 600, "%s", at("data")); snprintf(trace_app, 600, "%s", at("app")); CHECK(!guard_start(trace_data, trace_app));
     wifi_init("src/wifi.sh", at("disc.conf"));
+    if (argc > 4 && !strncmp(argv[4], "wifi", 4)) {
+        int second = argv[4][4] == '2'; if (second) wifi_first_where(&server); else wifi_near(); guard_stop(); char *s = read_file(at("app/jejak.txt"), 1 << 18, NULL); CHECK(s != NULL); if (!s) return 1;
+        static const char *const told[] = {"wifi: on in ", " ms: radio ", ", joined ", ", address ", ", signal -55", ", where it was", ", not where it was", "wifi: called off after "}, *const own[2][3] = {{", signal -82", ", wpa_supplicant stopped by itself", ", another program has it"}, {"wifi: looking called off after ", ", joined but no address", "wifi: 4 networks in "}}, *const never[] = {"Rumah", "Kantor", "4b616e", "52756d", "415c", "sandi", "00:11"};
+        for (size_t i = 0; i < ARRAY_LEN(told); ++i) CHECK(strstr(s, told[i]), "tidak ada: %s", told[i]); for (size_t i = 0; i < 3; ++i) CHECK(strstr(s, own[second][i]), "tidak ada: %s", own[second][i]); for (size_t i = 0; i < ARRAY_LEN(never); ++i) CHECK(!strstr(s, never[i]), "ada: %s", never[i]);
+        free(s); free(ca); return CHECK_DONE(argv[4]);
+    }
     if (argc > 4 && !strncmp(argv[4], "terjemah", 8)) {
         wifi_init(at("wifi.sh"), ""); CHECK(wifi_save("52756d6168", "rahasia123")); many_server = server; many_spare = spare; translator = (http_server){"localhost", argv[2], "/terjemah", ca}; lyrics_start(NULL, &server, &spare); translate_start(&translator, NULL);
         test_settle_ms = 50; switch (argv[4][8]) { case '5': test_translate_calm(&server, &spare); break; case 0: test_translate(&server, &spare); break; case '2': test_translate_share(&server, &spare); break; case '3': test_translate_trouble(&server, &spare); break; default: test_translate_order(); }
@@ -580,7 +711,7 @@ int main(int argc, char **argv)
     put("disc.conf", "ctrl_interface=/var/run/x\nupdate_config=1\ncountry=ID\n\nnetwork={\n\tssid=\"Rumah\"\n\tpsk=\"sandi } rumah\"\n\tdisabled=1\n}\nnetwork={\n\tssid=436166c3a9\n\tkey_mgmt=NONE\n}\nnetwork={\n\tssid=P\"A\\\\B\"\n\tpsk=\"terpotong");
     CHECK(wifi_from_disc() == 3 && wifi_has_saved(), "%d", wifi_from_disc());
     CHECK(wifi_save("4b616e746f72", "12345678"));
-    unlink(at("salah")); unlink(at("dipakai.conf"));
+    unlink(at("salah")); unlink(at("dipakai.conf")); unlink(at("data/wifi-dekat")); /* looked for everywhere, as the first time */
     CHECK(wifi_up(&stop) == WIFI_OK);
     char *all = read_file(at("dipakai.conf"), 9999, NULL), *entry = all;
     int entries = 0, ends = 0;
@@ -607,7 +738,7 @@ int main(int argc, char **argv)
     free(ca);
     /* The trace tells how long it all took and what came of it, but no name of a network or a song. */
     guard_stop(); char *trace = read_file(at("app/jejak.txt"), 1 << 18, NULL); CHECK(trace != NULL); if (!trace) return 1;
-    static const char *const told[] = {"wifi: 4 networks in ", "wifi: on in ", "wifi: no connection after ", "ms, 8 networks near, SCANNING", "ms, joined but no address", "wifi: looking called off after ", "wifi: off", "lyrics: found after ", "lyrics: not there, after ", "lyrics: no answer, after ", "lyrics: instrumental, after "}, *const never[] = {"wifi: no list", "Rumah", "Kantor", "Caf", "Band", "Baru", "Lanjut", "rahasia", "tepat", "localhost"};
+    static const char *const told[] = {"wifi: 4 networks in ", "wifi: on in ", "wifi: no connection after ", "ms, 8 networks near, SCANNING", "ms, joined but no address", "wifi: looking called off after ", "wifi: off", "lyrics: found after ", "lyrics: not there, after ", "lyrics: no answer, after ", "lyrics: instrumental, after "}, *const never[] = {"wifi: no list", "Rumah", "Kantor", "4b616e", "52756d", "sandi", "Caf", "Band", "Baru", "Lanjut", "rahasia", "tepat", "localhost"};
     for (size_t i = 0; i < ARRAY_LEN(told); ++i) CHECK(strstr(trace, told[i]), "tidak ada: %s", told[i]); for (size_t i = 0; i < ARRAY_LEN(never); ++i) CHECK(!strstr(trace, never[i]), "ada: %s", never[i]);
     free(trace); return CHECK_DONE("lirik dan jaringan");
 }

@@ -23,6 +23,7 @@
 #include "disc_hw.h"
 #include "draw.h"
 #include "eq.h"
+#include "face.h"
 #include "folders.h"
 #include "guard.h"
 #include "library.h"
@@ -52,7 +53,7 @@
 #include "util.h"
 
 typedef enum { S_HOME, S_ALBUMS, S_ARTISTS, S_GENRES, S_LISTS, S_RECENT, S_TRACKS, S_PLAYER, S_LYRICS, S_QUEUE, S_MENU, S_INFO, S_SHARE, S_ADD, S_FILES, S_BAD_LRC,
-               S_DELETE, S_ACTIONS, S_ARRANGE, S_FILL, S_SETTINGS, S_BLUETOOTH, S_USB, S_DISC, S_EQ, S_CROSS, S_LANGUAGE, S_COLOR, S_NAP, S_WIFI, S_KEYS, S_CHECK, S_EARS, S_LOUD, S_VOLUME, S_CHARGE, S_PRIVACY, S_SCREEN, S_PICK, S_BACK, S_BATTERY, S_SPARE, S_ABOUT, S_SIZE, S_FETCH, S_GUIDE, S_STORAGE, S_ORDER, S_NIGHT, S_HOURS, S_LIGHT, S_LETTERS, S_SOUND, S_LOOKS, S_DEVICE, S_NEWS, S_MONTHS, S_MONTH, S_TRANSLATE } screen_id;
+               S_DELETE, S_ACTIONS, S_ARRANGE, S_FILL, S_SETTINGS, S_BLUETOOTH, S_USB, S_DISC, S_EQ, S_CROSS, S_LANGUAGE, S_COLOR, S_NAP, S_WIFI, S_KEYS, S_CHECK, S_EARS, S_LOUD, S_VOLUME, S_CHARGE, S_PRIVACY, S_SCREEN, S_PICK, S_BACK, S_BATTERY, S_SPARE, S_ABOUT, S_SIZE, S_FETCH, S_GUIDE, S_STORAGE, S_ORDER, S_NIGHT, S_HOURS, S_LIGHT, S_LETTERS, S_SOUND, S_LOOKS, S_DEVICE, S_NEWS, S_MONTHS, S_MONTH, S_TRANSLATE, S_QUICK, S_FACE, S_ZONE, S_ZONES } screen_id;
 typedef enum { FINE, BAD_SONG, NO_CARD, NO_SOUND } trouble_id;
 typedef enum { FROM_ALL, FROM_ALBUM, FROM_ARTIST, FROM_GENRE, FROM_LIST, FROM_LIKES, FROM_SEARCH, FROM_NEW, FROM_OFTEN, FROM_FOLDER } source_kind; /* saved by number: new ones come last */
 
@@ -67,6 +68,7 @@ typedef struct {
 typedef struct {
     screen_id id;
     source from; /* S_TRACKS and the pages about all of its songs, and S_KEYS when it searches */
+    int which; /* S_PICK: one of times; S_ZONES: the region */
     int scroll;
     bool seen; /* its list was moved to where one wants to begin */
 } place;
@@ -110,6 +112,9 @@ static int shift, far_shift;   /* of this song, and of the Bluetooth headphones 
 static enum { TUNE_NOT, TUNE_SONG, TUNE_FAR } tuning; /* the timing row is open on the lyrics, for one of them */
 static bool lock_on, locked;      /* whether a screen that comes back is locked, and whether it is now */
 static int lock_shows, lock_after, dark_after, lyrics_dark; /* seconds */
+static int lock_face;              /* what is on the locked screen, one of FACE_ */
+static bool lock_stays;            /* on a charger it gets dim, but not dark */
+static const zone *own_zone;      /* the clock goes by it; NULL: by what the Disc says */
 static int lyrics_back;           /* BACK_ALBUM and so on */
 static int lyrics_size;           /* one of lyrics_sizes */
 static bool translated;           /* the second language is shown as well */
@@ -117,6 +122,7 @@ static bool menu_large;           /* larger letters there */
 static sort_by album_sort, song_sort;
 static enum { NIGHT_OFF, NIGHT_HOURS, NIGHT_ALWAYS } night;
 static int night_from, night_to, night_light; /* hours; percent, 0 when none was chosen yet */
+static int own_light;     /* by day, in percent; 0: as the Disc is set */
 static bool translate_on; /* what isn't in the listener's language may be sent to be translated */
 static bool online_on, spare_on, disc_wifi; /* allowed to look for lyrics on the internet, there also in the second source, and to use the Disc's networks */
 
@@ -244,7 +250,8 @@ static struct {
     int dx, dy;
     bool swiped; /* a finished stroke waits for take_stroke */
     bool seeking; /* on the progress bar */
-    bool on_volume;
+    bool on_volume; /* it slides that, or the light */
+    enum { PULL_NOT, PULL_MAYBE, PULL_ON } pull; /* it came down at the top rim, and may bring the panel; it has brought it */
     bool on_dim;  /* the screen was dim: who touches it then may only want to see it, so nothing is sought */
     int still_x, still_y; /* the place where it lies, */
     uint64_t still;       /* and since when */
@@ -263,6 +270,17 @@ static void use(void);
 
 static bool too_early(int x, int y);
 static void take_stroke(void);
+static void hint_hide(void);
+static bool panel_moves(void);
+static void panel_press(void);
+static void panel_follow(void);
+static void panel_release(void);
+
+/* It lies there and shows the time, for who wants that while it is charged. */
+static bool on_table(void)
+{
+    return lock_stays && lock_on && charged;
+}
 
 /* The dark screen comes back, and it comes back locked, unless it has only just gone dark. */
 static void light_up(const char *who)
@@ -271,6 +289,8 @@ static void light_up(const char *who)
         locked = true;
         guard_soon("locked: %s woke the screen", who);
     }
+    if (locked)
+        hint_hide();
     dirty |= locked;
     power_wake(locked); /* the page that was open isn't to be seen first */
 }
@@ -294,25 +314,30 @@ bool ui_touch(bool down, int x, int y)
             take_stroke(); /* both may have waited while the app was busy */
             if (!lit)
                 light_up("a touch");
-            hand.swallowed = !lit || too_early(x, y);
+            else if (locked && on_table())
+                power_touch();
+            hand.swallowed = !lit || panel_moves() || too_early(x, y);
             hand.on_dim = dim;
             hand.from_x = x;
             hand.from_y = y;
             hand.since = now_ms();
             hand.seeking = hand.on_volume = false;
             travel = 0;
+            panel_press();
         }
         hand.last = now_ms();
         hand.x = x;
         hand.y = y;
         int far = (int)hypot(x - hand.from_x, y - hand.from_y);
         travel = far > travel ? far : travel;
-    } else if (hand.down && !hand.swallowed) {
+        panel_follow();
+    } else if (hand.down) {
         hand.dx = hand.x - hand.from_x;
         hand.dy = hand.y - hand.from_y;
-        hand.swiped = now_ms() - hand.since < (locked ? 4000 : 1500); /* the words on the locked screen move along, which invites to take one's time */
+        hand.swiped = !hand.swallowed && hand.pull != PULL_ON && now_ms() - hand.since < (locked ? 4000 : 1500); /* the words on the locked screen move along, which invites to take one's time */
+        panel_release();
     }
-    bool pass = !hand.swallowed && !locked;
+    bool pass = !hand.swallowed && !locked && hand.pull != PULL_ON;
     hand.down = down;
     if (!down)
         hand.swallowed = false;
@@ -336,8 +361,13 @@ static bool flicked(void)
 /* ---- what is on the screen ---- */
 
 static lv_obj_t *page;
-static struct {
+static struct parts {
     lv_obj_t *now, *left, *bar, *knob, *shift, *text, *password, *more[2], *caret, *play, *mini_play, *ring, *level, *hint, *clock, *day;
+    lv_obj_t *lit, *unlit, *number[2]; /* of the light in the panel: the bright part and the rest, and how much it says on each */
+    bool night;       /* it is that of the night */
+    lv_obj_t *dial, *plate; /* of the locked screen: the hands instead of a clock, and what lies under the day */
+    int face;         /* which one is there */
+    bool sample;      /* nobody knows the time: it only shows what that would look like */
     int angle;        /* of the ring */
     int hint_at;      /* where the words on the locked screen rest */
     int sign, words;  /* what the page of the lyrics says about their translation, and for which of them */
@@ -370,10 +400,18 @@ static void toast_hide(void)
     memset(&note_pill, 0, sizeof(note_pill));
 }
 
+/* What a page says about itself goes along with it. */
+static void hint_hide(void)
+{
+    if (note_pill.hint)
+        toast_hide();
+}
+
 /* Where the time stands on the locked screen, a note comes below it. */
 static int note_top(void)
 {
-    return locked && view.clock ? 192 : 44;
+    static const int below[FACE_COUNT] = {[FACE_DIGITS] = 192, [FACE_HANDS] = 230, [FACE_COVER] = 44, [FACE_RECORD] = 230};
+    return locked && (view.clock || view.dial) ? below[view.face] : 44;
 }
 
 /* It goes along when that page comes or goes. */
@@ -400,6 +438,12 @@ static void toast(const char *s)
 #define SOON_MS 5000  /* so long it is said to who turns up that the Disc turns off soon, */
 #define LAST_MS 15000 /* and to everybody before it does */
 
+/* Something is said that goes by itself in a moment, and not for as long as something is waited for. */
+static bool is_said(void)
+{
+    return note_pill.obj && note_pill.until <= now_ms() + LAST_MS;
+}
+
 /* Somebody is there: the time without use begins anew. */
 static void use(void)
 {
@@ -414,9 +458,11 @@ static bool of_song; /* it is about the song that plays, so it goes with it */
 
 static void toast_kept(const char *s)
 {
-    snprintf(unseen, sizeof(unseen), "%s", power_screen_off() ? s : "");
+    bool nobody = power_unwatched();
+    snprintf(unseen, sizeof(unseen), "%s", nobody ? s : "");
     of_song = false;
-    toast(s);
+    if (!nobody) /* in the dim light of the night it would only be bright */
+        toast(s);
 }
 
 static void set_volume(int value);
@@ -557,11 +603,12 @@ static struct {
 
 static void save(void)
 {
-    saved_state s = {.position_ms = position(), .playing = playing || bt_first, .on_lyrics = screen == S_LYRICS, .volume = volumes[0], .far_volume = volumes[1], .usb_volume = ear.remembered ? ear.wanted : volumes[2], .color = color_choice, .ears = ears, .eq = cable_eq, .cross = cable_cross,
-                     .shuffle = queue_shuffle(), .carry_on = carries, .lock = lock_on, .lock_shows = lock_shows, .lock_after = lock_after, .dark_after = dark_after, .lyrics_dark = lyrics_dark, .lyrics_back = lyrics_back, .lyrics_size = lyrics_size, .translated = translated, .translate = translate_on, .menu_large = menu_large, .album_sort = (int)album_sort, .song_sort = (int)song_sort, .night = (int)night, .night_from = night_from, .night_to = night_to, .night_light = night_light, .battery_mah = cell_mah(), .used = {usage_of(0), usage_of(1), usage_of(2)}, .online = online_on, .spare = spare_on, .disc_wifi = disc_wifi, .notice = notice.on, .notice_known = notice.known, .notice_visits = notice.visits, .repeat = (int)queue_repeat(), .source = (int)playing_from.kind, .source_since = (int)playing_from.since};
+    saved_state s = {.position_ms = position(), .playing = playing || bt_first, .on_lyrics = screen == S_LYRICS || (screen == S_QUICK && depth && trail[depth - 1].id == S_LYRICS), .volume = volumes[0], .far_volume = volumes[1], .usb_volume = ear.remembered ? ear.wanted : volumes[2], .color = color_choice, .ears = ears, .eq = cable_eq, .cross = cable_cross,
+                     .shuffle = queue_shuffle(), .carry_on = carries, .lock = lock_on, .lock_shows = lock_shows, .lock_after = lock_after, .lock_face = lock_face, .lock_stays = lock_stays, .dark_after = dark_after, .lyrics_dark = lyrics_dark, .lyrics_back = lyrics_back, .lyrics_size = lyrics_size, .translated = translated, .translate = translate_on, .menu_large = menu_large, .album_sort = (int)album_sort, .song_sort = (int)song_sort, .night = (int)night, .night_from = night_from, .night_to = night_to, .night_light = night_light, .light = own_light, .light_then = own_light ? power_of_disc() : 0, .battery_mah = cell_mah(), .used = {usage_of(0), usage_of(1), usage_of(2)}, .online = online_on, .spare = spare_on, .disc_wifi = disc_wifi, .notice = notice.on, .notice_known = notice.known, .notice_visits = notice.visits, .repeat = (int)queue_repeat(), .source = (int)playing_from.kind, .source_since = (int)playing_from.since};
     snprintf(s.path, sizeof(s.path), "%s", song.path);
     snprintf(s.source_name, sizeof(s.source_name), "%s", playing_from.name);
     snprintf(s.bluetooth, sizeof(s.bluetooth), "%s", last_bt);
+    snprintf(s.zone, sizeof(s.zone), "%s", own_zone ? own_zone->name : "");
     snprintf(s.notice_version, sizeof(s.notice_version), "%s", notice.version);
     queue_order o = queue_mixed();
     s.list_at = queue_home();
@@ -1293,14 +1340,14 @@ static void ear_no(int unused)
 static void watch_ears(void)
 {
     uint64_t now = now_ms(), gone = ear.seen ? now - ear.seen : 0;
-    bool seen = !power_screen_off() && !on_photo;
+    bool seen = !power_unwatched() && !on_photo;
     ear.seen = now;
     if (playing && !trouble) {
         ear.heard += gone;
         ear.rested = 0;
     } else if ((ear.rested += gone) >= EAR_REST_MS)
         ear.heard = ear.told = 0;
-    if ((ears & EARS_REST) && playing && seen && ear.heard - ear.told >= EAR_LONG_MS) {
+    if ((ears & EARS_REST) && playing && seen && !is_said() && ear.heard - ear.told >= EAR_LONG_MS) {
         ear.told = ear.heard;
         toast(text(T_EARS_NOW));
         note_pill.until = now + 5000;
@@ -1380,7 +1427,7 @@ static void fail(trouble_id what)
     stopped_at = player_get().position_ms;
     trouble = what;
     guard_soon("trouble %d", (int)what);
-    if (what == BAD_SONG && playing && power_screen_off() && ++bad_in_a_row <= 5 && queue_count() > 1) {
+    if (what == BAD_SONG && playing && power_unwatched() && ++bad_in_a_row <= 5 && queue_count() > 1) {
         if (report_due)
             report_now(); /* it tells about this song */
         step_song(1, false); /* nobody is looking: just go on */
@@ -1617,7 +1664,7 @@ static void go(screen_id s)
     }
     trail[++depth] = (place){.id = s};
     guard_soon("page %d", (int)s);
-    tuning = TUNE_NOT;
+    keep_timing(); /* whoever leaves without the tick has set it as well */
     dirty = true;
     if (s == S_LYRICS && !timed() && lyric_state == LYR_WAITING)
         fetch_lyrics(true, false);
@@ -1632,6 +1679,7 @@ static bool welcome; /* the page with what is new opened by itself, after an upd
 
 static void leave(screen_id s)
 {
+    hint_hide();
     if (s == S_LYRICS && song.path[0])
         store_set_shift(song.path, shift);
     if (s == S_WIFI)
@@ -1664,7 +1712,7 @@ static void go_back(int unused)
     leave(was);
     --depth;
     guard_soon("back to page %d", (int)screen);
-    tuning = TUNE_NOT;
+    keep_timing();
     dirty = true;
     if (was == S_LYRICS)
         save();
@@ -3180,8 +3228,7 @@ static void share_turn(int by)
         return;
     share.card = to;
     dirty = true;
-    if (note_pill.hint)
-        toast_hide();
+    hint_hide();
     if (to == CARD_WORDS && (share.count || share_fill()))
         share_hint();
 }
@@ -3430,8 +3477,7 @@ static void month_turn(bool to_table)
         return;
     month_table = to_table;
     dirty = true;
-    if (note_pill.hint)
-        toast_hide();
+    hint_hide();
 }
 
 /* The name on the left, how much of it on the right. */
@@ -3564,7 +3610,10 @@ static void watch_battery(void)
         if (abs(cell_mah() - before) >= 10)
             save();
     }
-    if ((now - battery.looked < BATTERY_LOOK_MS && !charger_news) || power_screen_off())
+    static bool alone;
+    bool back = alone && !power_unwatched(), seen = !power_unwatched() && !on_photo; /* back: what nobody could see is said now */
+    alone = power_unwatched();
+    if ((now - battery.looked < BATTERY_LOOK_MS && !charger_news && !back) || power_screen_off())
         return;
     battery.looked = now;
     charger_news = false;
@@ -3572,7 +3621,7 @@ static void watch_battery(void)
     int percent = port_battery();
     dirty |= screen == S_BATTERY && !locked;
     bool in_words = screen == S_USB && usb.charges; /* that page says it itself */
-    if ((percent != battery.percent || charger != battery.charger) && (screen == S_HOME || screen == S_PLAYER || in_words))
+    if ((percent != battery.percent || charger != battery.charger) && (locked || screen == S_HOME || screen == S_PLAYER || screen == S_QUICK || screen == S_FACE || in_words))
         dirty = true;
     bool charging = charger == CHARGER_FILLS;
     battery.most = charging && battery.charger == CHARGER_FILLS && battery.most > percent ? battery.most : percent;
@@ -3580,7 +3629,7 @@ static void watch_battery(void)
     battery.charger = charger;
     if (charger == CHARGER_NONE)
         battery.told = 0;
-    else if (!charging && !(battery.told & 1u << charger) && !on_photo) { /* or it would look as if the charger did nothing */
+    else if (!charging && !(battery.told & 1u << charger) && seen) { /* or it would look as if the charger did nothing */
         battery.told |= 1u << charger;
         if (!in_words)
             toast(text(charger == CHARGER_HELD ? T_HELD : T_HEAT));
@@ -3592,7 +3641,7 @@ static void watch_battery(void)
     if (fills || percent > 25)
         battery.warned = 100;
     int step = percent <= 10 ? 10 : percent <= 20 ? 20 : 100;
-    if (!fills && step < battery.warned && !on_photo) {
+    if (!fills && step < battery.warned && seen) {
         char s[60];
         battery.warned = step;
         snprintf(s, sizeof(s), text(T_BATTERY_LOW), percent);
@@ -4005,7 +4054,7 @@ static const cover_scene *scene_of(const cover *c, int disc)
     if (id != scene_id || !scene_whole || (disc && disc != scene_disc)) {
         cover_scene_free(&scene);
         scene_id = id;
-        scene_disc = disc ? disc : SMALL_DISC; /* the locked screen will mostly want that one */
+        scene_disc = disc ? disc : lock_face == FACE_RECORD ? FACE_LABEL : SMALL_DISC; /* the locked screen will mostly want that one */
         scene_whole = cover_scene_make(id, c, scene_disc, &scene);
     }
     return scene_whole ? &scene : NULL;
@@ -4037,21 +4086,35 @@ static lv_obj_t *thin_ring(int x, int y, int size, int width, uint32_t color, in
     return o;
 }
 
+/* The plate under it is as wide as it needs. */
+static void show_day(const char *s)
+{
+    set_words(view.day, s);
+    if (view.plate) {
+        int w = text_width(s) + 28;
+        lv_obj_set_width(view.plate, (lv_coord_t)w);
+        lv_obj_set_x(view.plate, (lv_coord_t)(180 - w / 2));
+    }
+}
+
 /* Returns when it will look different. */
 static int show_clock(int next)
 {
     char s[80];
     struct tm now;
-    if (clock_local(&now) != (view.clock != NULL)) { /* somebody has only just said it */
+    bool known = clock_local(&now);
+    if (known != ((view.clock || view.dial) && !view.sample)) { /* somebody has only just said it */
         dirty = true;
         return 1;
     }
-    if (!view.clock)
+    if (!known)
         return next;
     snprintf(s, sizeof(s), "%02d:%02d", now.tm_hour, now.tm_min);
     set_words(view.clock, s);
+    if (view.dial)
+        face_hands(view.dial, now.tm_hour, now.tm_min);
     text_date(s, sizeof(s), &now);
-    set_words(view.day, s);
+    show_day(s);
     int left = (60 - now.tm_sec) * 1000;
     return left < next ? left : next;
 }
@@ -4067,34 +4130,64 @@ static void show_disc_of(const cover *c, const cover_scene *s, int x, int y, int
     view.ring = thin_ring(x - gap, y - gap, size + 2 * gap, width, playing ? colors.accent : 0xD5CCD0, view.angle);
 }
 
-/* What a touch in the pocket gets to see: nothing on it can be pressed. */
-static void show_lock(void)
+/* ---- what it looks like ---- */
+
+static uint32_t *record;       /* only while that face is in use */
+static uint32_t *behind_words; /* the cover of behind_id, for the face that shows all of it */
+static uint64_t behind_id;
+
+static const uint32_t *cover_behind(const cover *c)
 {
-    enum { HINT = 300, CARD = 178, CARD_HEIGHT = 80, WORDS = 172 };
-    struct tm now;
-    bool known = clock_local(&now); /* asked only once: somebody can say it while the disc is being made */
-    const cover *c = current >= 0 ? big_cover(current) : NULL;
-    const cover_scene *s = scene_of(c, known ? SMALL_DISC : DISC);
-    const char *title = current >= 0 ? title_of(song.title) : "Rimakata", *artist = current >= 0 ? artist_of(song.artist) : "";
-    colors = c ? c->colors : plain_colors;
-    lv_obj_set_style_bg_color(page, rgb(c ? colors.ground : 0x000000), 0);
-    lv_obj_invalidate(page);
-    picture_create(&back_picture, page, 0, 0);
-    picture_set(&back_picture, s ? s->back : NULL, COVER_FULL, false);
-    status_line(known ? 22 : 14, s ? s->back : NULL);
+    uint64_t id = job_for(current).id;
+    if (c && (!behind_words || id != behind_id)) {
+        free(behind_words);
+        behind_words = cover_face(id, c);
+        behind_id = id;
+    }
+    return c ? behind_words : NULL;
+}
+
+/* What the page before it has shown must be gone. */
+static void faces_rest(int but)
+{
+    if (but != FACE_RECORD) {
+        free(record);
+        record = NULL;
+    }
+    if (but != FACE_COVER) {
+        free(behind_words);
+        behind_words = NULL;
+    }
+}
+
+static const char *lock_title(void) { return current >= 0 ? title_of(song.title) : "Rimakata"; }
+static const char *lock_artist(void) { return current >= 0 ? artist_of(song.artist) : ""; }
+
+/* How far the song is, along the rim. */
+static void song_ring(void)
+{
+    if (current < 0)
+        return;
+    view.angle = song_angle();
+    view.ring = thin_ring(3, 3, 354, 4, playing ? colors.accent : 0xD5CCD0, view.angle);
+}
+
+/* The time in large digits. Without it the cover is the large one. */
+static void face_digits(const cover *c, const cover_scene *s, bool known)
+{
+    enum { CARD = 178, CARD_HEIGHT = 80, WORDS = 172 };
+    const char *title = lock_title(), *artist = lock_artist();
     if (!known) {
         int left = 180 - DISC / 2;
         show_disc_of(c, s, left, 50, DISC, RING_GAP, 4);
         words(page, 62, 249, 236, 1, F21X, 0xFFFFFF, title);
         words(page, 74, 275, 212, 1, F16, 0xE6DFE2, artist);
-    } else {
-        int down = current >= 0 ? 0 : 40; /* alone it stands in the middle */
-        view.clock = words(page, 60, 34 + down, 240, 1, F72X, 0xFFFFFF, "");
-        view.day = words(page, 50, 122 + down, 260, 1, F18, 0xE6DFE2, "");
-        show_clock(0);
-        note_move();
+        return;
     }
-    if (known && current >= 0) {
+    int down = current >= 0 ? 0 : 40; /* alone it stands in the middle */
+    view.clock = words(page, 60, 34 + down, 240, 1, F72X, 0xFFFFFF, "");
+    view.day = words(page, 50, 122 + down, 260, 1, F18, 0xE6DFE2, "");
+    if (current >= 0) {
         int wide = width_in(F18B, title), wide2 = text_width(artist), w = wide > wide2 ? wide : wide2;
         w = w > WORDS ? WORDS : w + 2;
         int edge = (CARD_HEIGHT - SMALL_DISC) / 2, all = edge + SMALL_DISC + 14 + w + 28, x = 180 - all / 2;
@@ -4104,6 +4197,149 @@ static void show_lock(void)
         lv_obj_set_style_text_align(words(page, x, CARD + 17, w, 1, F18B, 0xFFFFFF, title), LV_TEXT_ALIGN_LEFT, 0);
         lv_obj_set_style_text_align(words(page, x, CARD + 42, w, 1, F16, 0xF6F2F4, artist), LV_TEXT_ALIGN_LEFT, 0);
     }
+}
+
+/* A dial. What is written there lies on plates above the hands, so it can be read at any time of the day. */
+static void face_hands_of(const cover *c)
+{
+    enum { CARD = 232, HIGH = 58, WORDS = 150 };
+    song_ring();
+    view.dial = face_dial(page);
+    view.plate = filled(page, 100, 56, 160, 27, 13, colors.ground);
+    view.day = words(view.plate, 0, 0, 260, 1, F16, 0xFFFFFF, "");
+    lv_obj_center(view.day);
+    if (current < 0)
+        return;
+    const char *title = lock_title(), *artist = lock_artist();
+    int wide = width_in(F18B, title), wide2 = text_width(artist), w = wide > wide2 ? wide : wide2;
+    w = w > WORDS ? WORDS : w + 2;
+    int edge = (HIGH - COVER_DOT) / 2, all = edge + COVER_DOT + 12 + w + 22, x = 180 - all / 2;
+    filled(page, x, CARD, all, HIGH, HIGH / 2, colors.ground);
+    picture_create(&disc_picture, page, x + edge, CARD + edge);
+    picture_set(&disc_picture, c ? c->dot : NULL, COVER_DOT, true);
+    x += edge + COVER_DOT + 12;
+    lv_obj_set_style_text_align(words(page, x, CARD + 7, w, 1, F18B, 0xFFFFFF, title), LV_TEXT_ALIGN_LEFT, 0);
+    lv_obj_set_style_text_align(words(page, x, CARD + 30, w, 1, F16, 0xF6F2F4, artist), LV_TEXT_ALIGN_LEFT, 0);
+}
+
+/* The cover fills the screen, and the time stands in its lower part. */
+static void face_cover_of(bool known)
+{
+    song_ring();
+    if (current < 0)
+        lv_obj_align(icon(page, IC_MUSIC_NOTE, I44, colors.dim), LV_ALIGN_TOP_MID, 0, 96);
+    if (known) {
+        view.clock = words(page, 60, 150, 240, 1, F72X, 0xFFFFFF, "");
+        view.day = words(page, 50, 238, 260, 1, F18, 0xF6F2F4, "");
+    }
+    if (current < 0)
+        return;
+    words(page, 66, known ? 266 : 236, 228, 1, known ? F18B : F21X, 0xFFFFFF, lock_title());
+    if (!known)
+        words(page, 74, 264, 212, 1, F16, 0xF6F2F4, lock_artist());
+}
+
+#define SPIN_STEP_MS 33 /* each is a new picture of the label */
+#define SPIN_STEPS 240  /* once round in eight seconds: a real one would be too quick to look at */
+static struct {
+    uint64_t since; /* it turns, and up to then that is counted; 0: it stands */
+    int ms;
+} spin;
+
+/* In tenths of a degree. */
+static int spin_angle(bool turns)
+{
+    uint64_t now = now_ms();
+    if (spin.since && now - spin.since < 1000) /* else nobody saw it meanwhile */
+        spin.ms = (int)((spin.ms + (now - spin.since)) % (SPIN_STEPS * SPIN_STEP_MS));
+    spin.since = turns ? now : 0;
+    return spin.ms / SPIN_STEP_MS * 3600 / SPIN_STEPS;
+}
+
+/* Nothing moves while the light is dim. */
+static bool record_turns(void)
+{
+    return playing && !trouble && !power_screen_dim() && !power_screen_off();
+}
+
+static void face_record_of(const cover *c, const cover_scene *s, bool known)
+{
+    enum { LEFT = 180 - FACE_LABEL / 2 };
+    song_ring();
+    lv_obj_t *o = box(page, LEFT, LEFT, FACE_LABEL, FACE_LABEL); /* turned, the corners of the picture would reach further, and all that be drawn again */
+    if (!s)
+        lv_obj_center(icon(filled(o, 0, 0, FACE_LABEL, FACE_LABEL, FACE_LABEL / 2, c ? colors.wash : raised_color), IC_MUSIC_NOTE, I44, colors.dim));
+    picture_create(&disc_picture, o, 0, 0);
+    picture_set(&disc_picture, s ? s->disc : NULL, FACE_LABEL, true);
+    lv_img_set_pivot(disc_picture.obj, FACE_LABEL / 2, FACE_LABEL / 2);
+    lv_img_set_angle(disc_picture.obj, (int16_t)spin_angle(false));
+    if (s)
+        filled(o, FACE_LABEL / 2 - 5, FACE_LABEL / 2 - 5, 11, 11, 5, 0x0D0D0E);
+    if (known) {
+        view.clock = words(page, 100, 33, 160, 1, F40X, 0xFFFFFF, "");
+        view.day = words(page, 60, 81, 240, 1, F16, 0xE6DFE2, "");
+    }
+    if (current < 0)
+        return;
+    words(page, 66, 256, 228, 1, F18B, 0xFFFFFF, lock_title());
+    words(page, 80, 278, 200, 1, F16, 0xE6DFE2, lock_artist());
+}
+
+/* known: the time. Without it hands make no sense, and the large cover has its place. */
+static void show_face(bool known)
+{
+    const cover *c = current >= 0 ? big_cover(current) : NULL;
+    view.face = lock_face == FACE_HANDS && !known ? FACE_DIGITS : lock_face;
+    faces_rest(view.face);
+    const cover_scene *s = view.face == FACE_COVER ? NULL : scene_of(c, view.face == FACE_DIGITS ? known ? SMALL_DISC : DISC : view.face == FACE_RECORD ? FACE_LABEL : 0);
+    if (view.face == FACE_RECORD && !record)
+        record = face_record();
+    const uint32_t *back = view.face == FACE_RECORD ? record : view.face == FACE_COVER ? cover_behind(c) : s ? s->back : NULL;
+    colors = c ? c->colors : plain_colors;
+    lv_obj_set_style_bg_color(page, rgb(c ? colors.ground : 0x000000), 0);
+    lv_obj_invalidate(page);
+    picture_create(&back_picture, page, 0, 0);
+    picture_set(&back_picture, back, COVER_FULL, false);
+    if (locked)
+        status_line(!known ? 14 : view.face == FACE_RECORD ? 16 : view.face == FACE_HANDS ? 27 : 22, back);
+    if (view.face == FACE_DIGITS)
+        face_digits(c, s, known);
+    else if (view.face == FACE_HANDS)
+        face_hands_of(c);
+    else if (view.face == FACE_COVER)
+        face_cover_of(known);
+    else
+        face_record_of(c, s, known);
+    if (known) {
+        show_clock(0);
+        note_move();
+    }
+}
+
+/* What moves on it. */
+static int face_refresh(int next)
+{
+    int angle = song_angle();
+    if (view.ring && angle != view.angle)
+        lv_arc_set_angles(view.ring, 0, (uint16_t)(view.angle = angle));
+    next = show_clock(next);
+    if (view.face == FACE_RECORD && disc_picture.obj) {
+        bool turns = record_turns();
+        angle = spin_angle(turns);
+        if (angle != lv_img_get_angle(disc_picture.obj))
+            lv_img_set_angle(disc_picture.obj, (int16_t)angle);
+        if (turns)
+            next = LV_MIN(next, SPIN_STEP_MS - spin.ms % SPIN_STEP_MS);
+    }
+    return playing && next > 1000 ? 1000 : next;
+}
+
+/* What a touch in the pocket gets to see: nothing on it can be pressed. */
+static void show_lock(void)
+{
+    enum { HINT = 300 };
+    struct tm now;
+    show_face(clock_local(&now)); /* asked only once: somebody can say it while the cover is being made ready */
     /* Follows the finger a little way up, so it shows by itself what opens it. */
     view.hint = box(page, 80, HINT, 200, 44);
     view.hint_at = HINT;
@@ -4645,6 +4881,8 @@ static void join_net(int i)
 static void show_wifi(void)
 {
     scan_state s = lyrics_scan_result(nets, ARRAY_LEN(nets), &net_count);
+    if (s == SCAN_NONE) /* the list was opened once more, over this page, and left again: that ended it for both */
+        lyrics_scan();
     if (s == SCAN_BUSY || s == SCAN_NONE) {
         message(M_FINDING_WIFI, NULL, NULL, 0, NULL, 0, 64, 240);
         return;
@@ -4680,6 +4918,12 @@ static void brief(char *out, size_t size, const char *s, int most)
     snprintf(out, size, "%.*s%s", (int)n, s, s[n] ? "…" : "");
 }
 
+/* Which songs the page is about. Opened in the settings it means all of them, and another list may wait beneath it, under its own name. */
+static const char *fetch_what(void)
+{
+    return here.from.kind == FROM_ALL ? text(T_ALL_SONGS) : all_name;
+}
+
 static void fetch_song(int i, lyrics_song *s)
 {
     const track *t = &lib->tracks[fetch_list[i]];
@@ -4700,7 +4944,7 @@ static void begin_fetch(int unused)
         strcat(from.name, "/");
     fetch_list = collect(&from, &count);
     fetch_shows = lyrics_fetch(count, fetch_song);
-    brief(fetch_name, sizeof(fetch_name), all_name, 24);
+    brief(fetch_name, sizeof(fetch_name), fetch_what(), 24);
     free(fetch_list);
     fetch_list = NULL;
     dirty = true;
@@ -4743,8 +4987,6 @@ static void fetch_all(int unused)
     fetch_shows = lyrics_fetched().busy;
     go(S_FETCH);
     here.from.kind = FROM_ALL;
-    snprintf(all_name, sizeof(all_name), "%s", text(T_ALL_SONGS));
-    count_text(all_count, sizeof(all_count), lib->track_count);
 }
 
 static int fetch_text(char *out, size_t size)
@@ -4779,9 +5021,12 @@ static void show_fetch(void)
         return;
     }
     if (!fetch_shows || now == FETCH_OFF) {
-        char what[100];
-        brief(what, sizeof(what), all_name, 24);
-        int n = snprintf(s, sizeof(s), "%s\n%s\n", what, all_count);
+        char what[100], count[60];
+        brief(what, sizeof(what), fetch_what(), 24);
+        snprintf(count, sizeof(count), "%s", all_count);
+        if (here.from.kind == FROM_ALL)
+            count_text(count, sizeof(count), lib ? lib->track_count : 0);
+        int n = snprintf(s, sizeof(s), "%s\n%s\n", what, count);
         snprintf(s + n, sizeof(s) - (size_t)n, text(T_FETCH_NOTE), spare_on ? "LRCLIB & LRCMux" : "LRCLIB");
         message(M_FETCH, s, begin_fetch, 0, NULL, 0, 56, 250);
         view.text = NULL;
@@ -4945,7 +5190,7 @@ static void watch_bluetooth(void)
         bt_asked = false;
     }
     bt = fresh;
-    if (screen == S_BLUETOOTH || screen == S_SETTINGS)
+    if (screen == S_BLUETOOTH || screen == S_SETTINGS || screen == S_QUICK)
         dirty = true;
     if (bt.state == BT_READY && (was == BT_STARTING || was == BT_OFF) && last_bt[0]) /* it may start between two looks */
         bt_connect(last_bt);
@@ -5009,7 +5254,7 @@ static void far_press(remote_press p)
     guard_soon("headphone button: %s", is[p].name);
     report_key(is[p].code, 1);
     use();
-    if (screen == S_CHECK && !power_screen_off())
+    if (screen == S_CHECK && !locked && !power_screen_off())
         return;
     if (p == REMOTE_TOGGLE)
         p = press_waits || (playing && !trouble) ? REMOTE_PAUSE : REMOTE_PLAY;
@@ -5083,7 +5328,7 @@ static void watch_usb(void)
         guard_soon("usb: %s", found ? name : "the DAC is gone");
         if (screen == S_CHARGE) /* nothing to ask any more */
             go_back(0);
-        if (screen == S_USB || screen == S_SETTINGS)
+        if (screen == S_USB || screen == S_SETTINGS || screen == S_QUICK)
             dirty = true;
     }
     if (found && !way()) {
@@ -5656,7 +5901,6 @@ static const struct {
     {&lock_after, T_LOCK_AFTER, {0, 5, 15, 30, 60}, 5},
 };
 enum { TIME_DARK, TIME_LYRICS, TIME_SHOWS, TIME_AFTER };
-static int picking; /* one of times */
 
 static const char *time_name(int which, int seconds)
 {
@@ -5669,13 +5913,13 @@ static const char *time_name(int which, int seconds)
 
 static void open_times(int which)
 {
-    picking = which;
     go(S_PICK);
+    here.which = which;
 }
 
 static void pick_time(int seconds)
 {
-    *times[picking].value = seconds;
+    *times[here.which].value = seconds;
     power_times(dark_after, lyrics_dark, lock_shows);
     save();
     go_back(0);
@@ -5683,11 +5927,12 @@ static void pick_time(int seconds)
 
 static void show_pick(void)
 {
-    for (int i = 0; i < times[picking].count; ++i) {
-        int seconds = times[picking].choice[i];
-        option(IC_TIMER, time_name(picking, seconds), "", *times[picking].value == seconds, pick_time, seconds);
+    int which = here.which;
+    for (int i = 0; i < times[which].count; ++i) {
+        int seconds = times[which].choice[i];
+        option(IC_TIMER, time_name(which, seconds), "", *times[which].value == seconds, pick_time, seconds);
     }
-    show_options(text(times[picking].title), NULL);
+    show_options(text(times[which].title), NULL);
 }
 
 static const char *back_name(int i)
@@ -5762,7 +6007,7 @@ static void show_night(void)
     lv_obj_t *in = roll_create(page, &spec, here.scroll);
     page_title(in, text(T_NIGHT), NULL);
     if (lost) /* until then it stays as bright as by day, and nobody would know why */
-        words(in, 60, under_title(0), 240, 2, F16, colors.accent, text(T_NIGHT_CLOCK));
+        words(in, 60, under_title(0), 240, 2, F16, colors.accent, text(clock_now() ? T_ZONE_PICK : T_NIGHT_CLOCK));
 }
 
 /* by: 1 or -1 for the beginning, 2 or -2 for the end. They never meet, or it would be night all day long. */
@@ -5824,15 +6069,206 @@ static void show_light(void)
     }
 }
 
+/* Each face as it will look, one beside the other. The one that is seen is the one in use. */
+static void turn_face(int by)
+{
+    int to = lock_face + by;
+    if (to < 0 || to >= FACE_COUNT)
+        return;
+    lock_face = to;
+    save();
+    dirty = true;
+    hint_hide();
+}
+
+static void open_faces(int unused)
+{
+    (void)unused;
+    go(S_FACE);
+    toast(text(T_FACE_MORE));
+    note_pill.hint = true;
+}
+
+static void show_faces(void)
+{
+    struct tm now;
+    bool known = clock_local(&now);
+    view.sample = !known;
+    show_face(true);
+    if (!known) {
+        set_words(view.clock, "10:09");
+        if (view.dial)
+            face_hands(view.dial, 10, 9);
+        show_day(text(T_CLOCK_UNKNOWN));
+    }
+    enum { WIDE = 132 };
+    lv_obj_t *o = filled(page, 180 - WIDE / 2, 300, WIDE, 46, 23, 0x000000); /* the name belongs to this page, not to the face */
+    lv_obj_set_style_bg_opa(o, LV_OPA_60, 0);
+    words(o, 0, 4, WIDE, 1, F18B, 0xFFFFFF, text(T_FACES + lock_face));
+    for (int i = 0; i < FACE_COUNT; ++i)
+        lv_obj_set_style_bg_opa(filled(o, WIDE / 2 + (2 * i - FACE_COUNT + 1) * 8 - 3, 31, 7, 7, 3, 0xFFFFFF), i == lock_face ? LV_OPA_COVER : 90, 0);
+}
+
+static void turn_stays(int unused)
+{
+    (void)unused;
+    lock_stays = !lock_stays;
+    save();
+    dirty = true;
+}
+
+/* ---- the time zone: the Disc's own, or one that is chosen by region ---- */
+
+static int64_t zone_minute; /* the one that is shown on both pages */
+
+/* Which offset counts there just now. While nobody knows what day it is: the one in winter. */
+static int zone_ahead(const zone *z)
+{
+    int64_t now = clock_now();
+    return now ? zone_minutes(z, now) : z->ahead;
+}
+
+/* "WITA, GMT+8" */
+static void zone_title(char *out, size_t size, const zone *z)
+{
+    char ahead[24];
+    zone_text(ahead, sizeof(ahead), zone_ahead(z));
+    if (z->tag)
+        snprintf(out, size, text(T_ZONE_IS), z->tag, ahead);
+    else
+        snprintf(out, size, "%s", ahead);
+}
+
+/* "GMT+7 sampai GMT+9" */
+static void zone_span(char *out, size_t size, int region)
+{
+    int from = 24 * 60, to = -24 * 60;
+    char first[24], last[24];
+    for (int i = 0; i < zone_count(); ++i)
+        if (zone_at(i)->region == region) {
+            int ahead = zone_ahead(zone_at(i));
+            from = LV_MIN(from, ahead);
+            to = LV_MAX(to, ahead);
+        }
+    zone_text(first, sizeof(first), from);
+    zone_text(last, sizeof(last), to);
+    snprintf(out, size, text(T_ZONE_SPAN), first, last);
+}
+
+/* What the clock goes by, for the page that leads here. */
+static void zone_says(char *out, size_t size)
+{
+    int ahead = 0;
+    char s[24];
+    if (!own_zone && !clock_disc(&ahead)) {
+        snprintf(out, size, "%s", text(T_ZONE_NONE));
+        return;
+    }
+    zone_text(s, sizeof(s), own_zone ? zone_ahead(own_zone) : ahead);
+    snprintf(out, size, text(T_ZONE_IS), !own_zone ? text(T_LIKE_DISC) : own_zone->tag ? own_zone->tag : text(T_ZONES + own_zone->region), s);
+}
+
+/* i: -1 for what the Disc says. */
+static void use_zone(int i)
+{
+    clock_zone(own_zone = zone_at(i));
+    save();
+    dirty = true;
+    if (screen == S_ZONES) /* the page before this one says what time it is now */
+        go_back(0);
+}
+
+static void open_region(int region)
+{
+    go(S_ZONES);
+    here.which = region;
+}
+
+/* Both pages say what time it is: that has to be right, also when somebody has only just said it. */
+static int zone_refresh(int next)
+{
+    dirty |= zone_minute != clock_now() / 60;
+    return next < 1000 ? next : 1000;
+}
+
+static void show_zone(void)
+{
+    struct tm now;
+    bool known = clock_local(&now), lost = !clock_now();
+    char s[100], hour[16];
+    int ahead;
+    zone_minute = clock_now() / 60;
+    option(IC_SCHEDULE, text(T_LIKE_DISC), "", !own_zone, use_zone, -1);
+    if (clock_disc(&ahead))
+        zone_text(s, sizeof(s), ahead);
+    else
+        snprintf(s, sizeof(s), "%s", text(T_ZONE_NONE));
+    option_sub(s);
+    for (int r = 0; r < ZONES_REGIONS; ++r) {
+        bool chosen = own_zone && own_zone->region == r;
+        option(IC_LANGUAGE, text(T_ZONES + r), "", chosen, open_region, r);
+        if (chosen)
+            zone_title(s, sizeof(s), own_zone);
+        else
+            zone_span(s, sizeof(s), r);
+        option_sub(s);
+    }
+    roll_spec spec = {.count = option_count, .head = lost ? list_top(2) + 1 : list_top(known), .describe = describe_option, .tap = tap_option};
+    lv_obj_t *in = roll_create(page, &spec, here.scroll);
+    if (known) {
+        snprintf(hour, sizeof(hour), "%02d:%02d", now.tm_hour, now.tm_min);
+        snprintf(s, sizeof(s), text(T_ZONE_NOW), hour);
+    }
+    page_title(in, text(T_ZONE), known ? s : NULL);
+    if (lost)
+        words(in, 60, under_title(0), 240, 2, F16, colors.accent, text(T_NIGHT_CLOCK));
+}
+
+/* Those of one region, each with the time it is there: who doesn't know the name of the zone knows what the clock should say. */
+static void show_zones(void)
+{
+    struct tm there;
+    char s[100], hour[16] = "";
+    int chosen = -1;
+    bool summer = false;
+    zone_minute = clock_now() / 60;
+    for (int i = 0; i < zone_count(); ++i) {
+        const zone *z = zone_at(i);
+        if (z->region != here.which)
+            continue;
+        if (z == own_zone)
+            chosen = option_count;
+        else if (clock_there(z, &there))
+            snprintf(hour, sizeof(hour), "%02d:%02d", there.tm_hour, there.tm_min);
+        zone_title(s, sizeof(s), z);
+        option(NULL, s, z == own_zone ? "" : hour, z == own_zone, use_zone, i);
+        option_sub(z->places[text_lang()]);
+        summer |= z->summer != 0;
+    }
+    roll_spec spec = {.count = option_count, .head = list_top(summer), .describe = describe_option, .tap = tap_option};
+    page_title(roll_create(page, &spec, here.scroll), text(T_ZONES + here.which), summer ? text(T_ZONE_SUMMER) : NULL);
+    if (!here.seen && chosen > 2)
+        roll_show(chosen);
+    here.seen = true;
+}
+
 static void show_screen(void)
 {
     time_option(IC_TIMER, TIME_DARK);
     time_option(IC_LYRICS, TIME_LYRICS);
     option(IC_LOCK, text(T_LOCK), text(lock_on ? T_ON : T_OFF), false, turn_lock, 0);
     if (lock_on) {
+        option(IC_WALLPAPER, text(T_FACE), "", false, open_faces, 0);
+        option_sub(text(T_FACES + lock_face));
         time_option(IC_TIMER, TIME_SHOWS);
         time_option(IC_LOCK, TIME_AFTER);
+        option(IC_BOLT, text(T_LOCK_STAYS), text(lock_stays ? T_ON : T_OFF), lock_stays, turn_stays, 0);
+        option_sub(text(T_LOCK_STAYS_SUB));
     }
+    char s[100];
+    zone_says(s, sizeof(s));
+    option(IC_SCHEDULE, text(T_ZONE), "", false, open_page, S_ZONE);
+    option_sub(s);
     show_options(text(T_SCREEN), NULL);
 }
 
@@ -6036,14 +6472,14 @@ static void show_news(void)
 
 /* ---- how to move around ---- */
 
-/* Three things nobody can see on the pages themselves. A finger shows each of them, a few times. */
-enum { GUIDE_SONG, GUIDE_BACK, GUIDE_OPEN, GUIDES };
+/* Four things nobody can see on the pages themselves. A finger shows each of them, a few times. */
+enum { GUIDE_SONG, GUIDE_BACK, GUIDE_OPEN, GUIDE_PULL, GUIDES };
 #define GUIDE_MS 1900
 #define GUIDE_TIMES 6
 static int guide_at;
 static uint64_t guide_since;
 typedef struct { int x0, y0, x1, y1; } guide_way;
-static const guide_way guide_ways[GUIDES] = {{108, 90, 28, 90}, {15, 92, 100, 92}, {68, 112, 68, 66}}; /* on the small Disc */
+static const guide_way guide_ways[GUIDES] = {{108, 90, 28, 90}, {15, 92, 100, 92}, {68, 112, 68, 66}, {68, 20, 68, 66}}; /* on the small Disc */
 
 static void open_guide(int unused)
 {
@@ -6064,6 +6500,7 @@ static void guide_turn(int by)
 static void show_guide(void)
 {
     enum { X = 112, Y = 52, SIZE = 136 };
+    static const struct { const char *sign; int y; } on[GUIDES] = {[GUIDE_SONG] = {IC_MUSIC_NOTE, 22}, [GUIDE_OPEN] = {IC_LOCK, 8}, [GUIDE_PULL] = {IC_TUNE, 90}};
     bool last = guide_at == GUIDES - 1;
     if (!last)
         text_button(page, 120, 6, 120, 40, NO_COLOR, colors.dim, text(T_SKIP), go_back, 0);
@@ -6076,7 +6513,7 @@ static void show_guide(void)
         for (int i = 0; i < 2; ++i)
             filled(o, SIZE / 2 - (i ? 38 : 28), 30 + i * 20, i ? 76 : 56, 10, 5, raised_color);
     else
-        lv_obj_align(icon(o, guide_at ? IC_LOCK : IC_MUSIC_NOTE, I34, colors.dim), LV_ALIGN_TOP_MID, 0, guide_at ? 8 : 22);
+        lv_obj_align(icon(o, on[guide_at].sign, I34, colors.dim), LV_ALIGN_TOP_MID, 0, (lv_coord_t)on[guide_at].y);
     filled(o, left - 17, top - 17, abs(w->x1 - w->x0) + 34, abs(w->y1 - w->y0) + 34, 17, raised_color);
     view.knob = filled(o, 0, 0, 30, 30, 15, colors.accent);
     guide_since = now_ms();
@@ -6140,14 +6577,24 @@ static void row_of_group(const char *symbol, int name, int holds, screen_id s)
 }
 
 /* What is changed most, with what it is set to. */
-static void settings_tile(lv_obj_t *in, int i, int y, int h, const char *symbol, const char *name, const char *state, screen_id s)
+static void tile(lv_obj_t *in, int x, int y, int w, int h, action run, screen_id s, const char *symbol, bool on, const char *name, const char *state)
 {
-    enum { WIDE = 98, APART = 105, ROOM = WIDE - 8 };
-    lv_obj_t *o = solid(button(in, 180 - APART - WIDE / 2 + i * APART, y, WIDE, h, open_page, s), SURFACE);
+    int below = h - 2 * tall(F16) - 10;
+    lv_obj_t *o = solid(button(in, x, y, w, h, run, s), SURFACE);
     lv_obj_set_style_radius(o, 20, 0);
-    lv_obj_align(icon(o, symbol, I26, colors.accent), LV_ALIGN_TOP_MID, 0, 10);
-    fitting(words(o, 4, 40, ROOM, 1, F16, colors.ink, name), F16, name, ROOM);
-    fitting(words(o, 4, 40 + tall(F16), ROOM, 1, F16, colors.dim, state), F16, state, ROOM);
+    lv_obj_align(icon(o, symbol, I26, on ? colors.accent : colors.dim), LV_ALIGN_TOP_MID, 0, (lv_coord_t)(below / 2 - 10));
+    fitting(words(o, 4, below, w - 8, 1, F16, colors.ink, name), F16, name, w - 8);
+    fitting(words(o, 4, below + tall(F16), w - 8, 1, F16, colors.dim, state), F16, state, w - 8);
+}
+
+static const char *bt_says(void)
+{
+    return bt.state == BT_CONNECTED ? bt_name(bt.linked) : text(bt.state == BT_OFF ? T_OFF : T_ON);
+}
+
+static const char *usb_says(void)
+{
+    return !port_feeds() ? text(T_OFF) : usb.found ? usb.name : text(T_USB_NONE);
 }
 
 static void show_settings(void)
@@ -6171,9 +6618,9 @@ static void show_settings(void)
     roll_spec spec = {.count = option_count, .head = top + high + 8, .describe = describe_option, .tap = tap_option};
     lv_obj_t *in = roll_create(page, &spec, here.scroll);
     page_title(in, text(T_SETTINGS), NULL);
-    settings_tile(in, 0, top, high, IC_BLUETOOTH, text(T_BLUETOOTH), bt.state == BT_CONNECTED ? bt_name(bt.linked) : text(bt.state == BT_OFF ? T_OFF : T_ON), S_BLUETOOTH);
-    settings_tile(in, 1, top, high, IC_USB, "USB Audio", !port_feeds() ? text(T_OFF) : usb.found ? usb.name : text(T_USB_NONE), S_USB);
-    settings_tile(in, 2, top, high, IC_GRAPHIC_EQ, text(T_EQ), eq_name(), S_EQ);
+    tile(in, 26, top, 98, high, open_page, S_BLUETOOTH, IC_BLUETOOTH, true, text(T_BLUETOOTH), bt_says());
+    tile(in, 131, top, 98, high, open_page, S_USB, IC_USB, true, "USB Audio", usb_says());
+    tile(in, 236, top, 98, high, open_page, S_EQ, IC_GRAPHIC_EQ, true, text(T_EQ), eq_name());
 }
 
 static void show_sound(void)
@@ -6267,6 +6714,309 @@ static void show_nap(void)
         option(IC_BEDTIME, s, "", false, pick_nap, minutes[i]);
     }
     show_options(text(T_NAP), nap.until && nap_text(s, sizeof(s)) ? s : opt.can_switch_off ? text(T_NAP_THEN) : NULL);
+}
+
+/* ---- the panel: what is changed on the way, pulled down over any page from the top rim ---- */
+
+enum { LIGHT_X = 56, LIGHT_Y = 58, LIGHT_WIDE = 248, LIGHT_HIGH = 44, LIGHT_ROOM = LIGHT_WIDE - LIGHT_HIGH, LIGHT_LEAST = 5, NUMBER_X = 176, NUMBER_WIDE = 56 };
+static struct {
+    bool held, changed;
+    int from; /* how much it was when the finger came down */
+} slider;
+
+/* By day in percent, at night one of night_lights. */
+static int light_now(void)
+{
+    return view.night ? light_step() : own_light ? own_light : power_of_disc();
+}
+
+/* The number is there twice, dark on the bright part and bright on the rest, and of each only that is seen which lies on its own. */
+static void light_show(void)
+{
+    char s[8];
+    int now = light_now(), wide = LIGHT_HIGH + (view.night ? now * LIGHT_ROOM / (NIGHT_LIGHTS - 1) : (now - LIGHT_LEAST) * LIGHT_ROOM / (100 - LIGHT_LEAST));
+    wide = wide < LIGHT_HIGH ? LIGHT_HIGH : wide;
+    snprintf(s, sizeof(s), "%d%%", view.night ? night_light : now);
+    lv_obj_set_width(view.lit, (lv_coord_t)wide);
+    lv_obj_set_x(view.unlit, (lv_coord_t)wide);
+    lv_obj_set_width(view.unlit, (lv_coord_t)(LIGHT_WIDE - wide));
+    lv_obj_set_x(view.number[1], (lv_coord_t)(NUMBER_X - wide));
+    set_words(view.number[0], s);
+    set_words(view.number[1], s);
+}
+
+static void light_set(int to)
+{
+    int least = view.night ? 0 : LIGHT_LEAST, most = view.night ? NIGHT_LIGHTS - 1 : 100;
+    to = to < least ? least : to > most ? most : to;
+    if (to == light_now())
+        return;
+    if (view.night) {
+        night_light = night_lights[to];
+        watch_night();
+    } else {
+        own_light = to == power_of_disc() ? 0 : to; /* as there, and as it will be there */
+        power_own(own_light);
+    }
+    slider.changed = true;
+    light_show();
+}
+
+static void light_keep(void)
+{
+    if (slider.changed)
+        save();
+    slider.changed = slider.held = false;
+}
+
+/* It follows the way the finger went, as the volume does. Up or down is a stroke for the panel, and that is seen first. */
+static void light_event(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_PRESSED) {
+        slider.held = !from_left_rim(); /* from there it leads back, as everywhere */
+        slider.from = light_now();
+    } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST)
+        light_keep();
+    if (code != LV_EVENT_PRESSING || !slider.held || travel < 8)
+        return;
+    int by = hand.x - hand.from_x;
+    if (!hand.on_volume) {
+        slider.held = hand.on_volume = abs(by) > abs(hand.y - hand.from_y);
+        if (!slider.held)
+            return;
+    }
+    if (view.night == is_night()) /* the other one is there as soon as the finger has gone */
+        light_set(slider.from + (int)lround((double)by * (view.night ? NIGHT_LIGHTS - 1 : 100 - LIGHT_LEAST) / LIGHT_ROOM));
+}
+
+/* It leads on in the place of the panel: from there one comes back to the page it was pulled over. */
+static void open_from_panel(int s)
+{
+    go_back(0);
+    if (screen != (screen_id)s)
+        go((screen_id)s);
+}
+
+static void show_quick(void)
+{
+    char s[60];
+    struct tm now;
+    if (clock_local(&now)) {
+        view.clock = words(page, 84, 28, 62, 1, F16, colors.ink, "");
+        lv_obj_set_style_text_align(view.clock, LV_TEXT_ALIGN_RIGHT, 0);
+        show_clock(0);
+    }
+    if (battery.percent >= 0) {
+        snprintf(s, sizeof(s), "%d%%", battery.percent);
+        battery_sign(212, 28, NULL);
+        status_words(241, 28, s);
+    }
+    view.night = is_night();
+    lv_obj_t *o = filled(page, LIGHT_X, LIGHT_Y, LIGHT_WIDE, LIGHT_HIGH, LIGHT_HIGH / 2, SURFACE);
+    view.unlit = box(o, 0, 0, 0, LIGHT_HIGH);
+    view.lit = filled(o, 0, 0, LIGHT_HIGH, LIGHT_HIGH, LIGHT_HIGH / 2, colors.accent);
+    lv_obj_align(icon(view.lit, view.night ? IC_DARK_MODE : IC_BRIGHTNESS_6, I26, 0x000000), LV_ALIGN_LEFT_MID, 9, 0);
+    for (int i = 0; i < 2; ++i) {
+        view.number[i] = words(i ? view.unlit : view.lit, NUMBER_X, (LIGHT_HIGH - tall(F18B)) / 2, NUMBER_WIDE, 1, F18B, i ? colors.ink : 0x000000, "");
+        lv_obj_set_style_text_align(view.number[i], LV_TEXT_ALIGN_RIGHT, 0);
+    }
+    light_show();
+    o = box(page, LIGHT_X, LIGHT_Y - 6, LIGHT_WIDE, LIGHT_HIGH + 12); /* a finger is wider than it */
+    lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_PRESS_LOCK);
+    lv_obj_add_event_cb(o, light_event, LV_EVENT_ALL, NULL);
+    bool naps = nap_text(s, sizeof(s));
+    enum { TOP = 112, HIGH = 88, BELOW = TOP + HIGH + 7 };
+    tile(page, 26, TOP, 98, HIGH, open_from_panel, S_BLUETOOTH, IC_BLUETOOTH, bt.state != BT_OFF, text(T_BLUETOOTH), bt_says());
+    tile(page, 131, TOP, 98, HIGH, open_from_panel, S_USB, IC_USB, port_feeds(), "USB Audio", usb_says());
+    tile(page, 236, TOP, 98, HIGH, open_from_panel, S_EQ, IC_GRAPHIC_EQ, disc.equalizing, text(T_EQ), eq_name());
+    tile(page, 51, BELOW, 126, HIGH, open_from_panel, S_NAP, IC_TIMER, naps, text(T_NAP), naps ? s : text(T_OFF));
+    tile(page, 183, BELOW, 126, HIGH, open_from_panel, S_NIGHT, IC_DARK_MODE, night != NIGHT_OFF, text(T_NIGHT), night == NIGHT_HOURS ? night_span() : text(night == NIGHT_ALWAYS ? T_NIGHT_ALWAYS : T_OFF));
+    icon_button(page, 156, 301, 48, IC_SETTINGS, I26, colors.ink, open_from_panel, S_SETTINGS);
+    filled(page, 160, 353, 40, 4, 2, raised_color); /* here it is pushed back up */
+}
+
+/* So near to the rim a finger often lands beside the sign, where a row would play another song. In a list it belongs to the part that
+ * scrolls, so the list can be pulled down from here too. */
+static void back_sign(lv_obj_t *in, screen_id of)
+{
+    lv_obj_t *all = button(in, 112, 0, 136, of == S_BACK ? 48 : 58, tap_back, 0); /* there two of the grounds begin below it */
+    lv_obj_add_flag(all, LV_OBJ_FLAG_FLOATING);
+    lv_obj_t *o = box(all, 45, 2, 46, 46);
+    lv_obj_set_style_radius(o, 23, 0);
+    icon(o, IC_CHEVRON_LEFT, I34, 0xFFFFFF);
+    if (of != S_ABOUT && of != S_STORAGE) /* rows pass under it */
+        lv_obj_set_style_bg_opa(solid(o, 0x000000), of == S_TRACKS || of == S_FACE ? LV_OPA_60 : LV_OPA_COVER, 0);
+}
+
+/* On its way down and up a copy of it lies over the page, as it will look and as it did. */
+#define PANEL_MS 160
+static struct {
+    lv_obj_t *obj;
+    int y, lowest;
+    bool there;  /* it has stopped */
+    bool covers; /* until its page is there */
+    bool leaves; /* up, as soon as the page beneath is there */
+} panel;
+
+static void panel_gone(void)
+{
+    if (panel.obj)
+        lv_obj_del(panel.obj); /* and with it what moves it */
+    memset(&panel, 0, sizeof(panel));
+}
+
+static bool panel_moves(void)
+{
+    return panel.obj && hand.pull != PULL_ON;
+}
+
+static void panel_at(void *obj, int32_t y)
+{
+    panel.y = y;
+    lv_obj_set_y(obj, (lv_coord_t)y);
+}
+
+static void panel_make(int y)
+{
+    panel_gone();
+    panel.obj = solid(box(lv_layer_top(), 0, y, 360, 360), 0x000000);
+    panel.y = y;
+    lv_obj_t *beneath = page;
+    struct parts of_page = view;
+    palette its = colors;
+    bool larger = draw_is_larger();
+    memset(&view, 0, sizeof(view));
+    page = panel.obj;
+    colors = plain_colors;
+    draw_larger(false);
+    show_quick();
+    back_sign(page, S_QUICK);
+    filled(page, 0, 358, 360, 2, 0, raised_color); /* or nobody would see on a black page how far it has come */
+    page = beneath;
+    view = of_page;
+    colors = its;
+    draw_larger(larger);
+}
+
+static void panel_ready(lv_anim_t *a)
+{
+    (void)a;
+    panel.there = true;
+}
+
+static void panel_goes(int to)
+{
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, panel.obj);
+    lv_anim_set_exec_cb(&a, panel_at);
+    lv_anim_set_values(&a, panel.y, to);
+    lv_anim_set_time(&a, PANEL_MS);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_set_ready_cb(&a, panel_ready);
+    lv_anim_start(&a);
+}
+
+/* Not where it would be in the way: of the lock, the letters, a card for a photo, a question, and a new version that is coming. */
+static bool panel_allowed(void)
+{
+    return !locked && !on_photo && screen != S_KEYS && screen != S_GUIDE && screen != S_LOUD && screen != S_QUICK && !update_busy();
+}
+
+/* What can be pulled down itself stays where it is while the stroke may still become one for the panel. */
+static bool beneath_rests;
+
+static void rest_beneath(bool on)
+{
+    lv_obj_t *const parts[] = {roll_part(), sheet.box};
+    for (size_t i = 0; i < ARRAY_LEN(parts); ++i)
+        if (parts[i] && on != beneath_rests)
+            (on ? lv_obj_clear_flag : lv_obj_add_flag)(parts[i], LV_OBJ_FLAG_SCROLLABLE);
+    beneath_rests = on;
+}
+
+/* Did it come down at the top rim? That is round, so it lies further in at the sides. */
+static void panel_press(void)
+{
+    enum { RIM = 40, SIDE = 88 };
+    int side = abs(hand.from_x - 180);
+    hand.pull = !hand.swallowed && side <= SIDE && hand.from_y < 180 - sqrt(180 * 180 - side * side) + RIM && panel_allowed() ? PULL_MAYBE : PULL_NOT;
+    if (hand.pull)
+        rest_beneath(true);
+}
+
+static void panel_follow(void)
+{
+    int dx = abs(hand.x - hand.from_x), dy = hand.y - hand.from_y;
+    if (hand.pull == PULL_MAYBE && (dx > TAP_TRAVEL || abs(dy) > TAP_TRAVEL)) {
+        hand.pull = dy > dx && !hand.on_volume && !page_old() && panel_allowed() ? PULL_ON : PULL_NOT;
+        if (hand.pull == PULL_ON) {
+            guard_soon("the panel, pulled from %d,%d", hand.from_x, hand.from_y);
+            lv_indev_t *finger = lv_indev_get_act();
+            lv_obj_t *pressed = finger ? finger->proc.types.pointer.act_obj : NULL;
+            if (pressed)
+                lv_event_send(pressed, LV_EVENT_PRESS_LOST, finger);
+            lv_indev_reset(NULL, NULL);
+            panel_make(hand.y - 359);
+        } else
+            rest_beneath(false);
+    }
+    if (hand.pull != PULL_ON)
+        return;
+    panel.lowest = hand.y > panel.lowest ? hand.y : panel.lowest;
+    panel_at(panel.obj, hand.y - 359);
+}
+
+/* Far enough, or quickly: it goes on by itself. Who pushes it back up has thought better of it. */
+static void panel_release(void)
+{
+    rest_beneath(false);
+    bool quick = hand.last - hand.since < 300 && hand.dy >= 50;
+    if (hand.pull == PULL_ON)
+        panel_goes((hand.dy >= 90 || quick) && hand.y > panel.lowest - 30 ? 0 : -360);
+    hand.pull = PULL_NOT;
+}
+
+static void panel_push(void)
+{
+    panel_make(0);
+    panel.leaves = true;
+    go_back(0);
+}
+
+/* It goes dark, or the app ends. */
+static void panel_drop(void)
+{
+    rest_beneath(false);
+    hand.pull = PULL_NOT;
+    panel_gone();
+    light_keep();
+}
+
+/* It has arrived: its page comes. */
+static void panel_step(void)
+{
+    if (!panel.there)
+        return;
+    panel.there = false;
+    if (panel.y < 0 || !panel_allowed())
+        panel_gone();
+    else {
+        panel.covers = true;
+        go(S_QUICK);
+    }
+}
+
+/* The page beneath is as it should be. */
+static void panel_built(void)
+{
+    if (panel.covers)
+        panel_gone();
+    if (panel.leaves) {
+        panel.leaves = false;
+        panel_goes(-360);
+    }
 }
 
 /* ---- colour ---- */
@@ -6592,7 +7342,7 @@ static void show_months(void)
 /* Pages that are full, or for looking at rather than for choosing from: their letters stay as they are. */
 static bool own_letters(screen_id s)
 {
-    static const screen_id these[] = {S_PLAYER, S_LYRICS, S_SHARE, S_MONTH, S_ABOUT, S_KEYS, S_STORAGE, S_GUIDE, S_COLOR, S_BACK, S_CHECK, S_HOURS, S_LIGHT};
+    static const screen_id these[] = {S_PLAYER, S_LYRICS, S_SHARE, S_MONTH, S_ABOUT, S_KEYS, S_STORAGE, S_GUIDE, S_COLOR, S_BACK, S_CHECK, S_HOURS, S_LIGHT, S_QUICK, S_FACE};
     for (size_t i = 0; i < ARRAY_LEN(these); ++i)
         if (s == these[i])
             return true;
@@ -6610,6 +7360,7 @@ static void build(void)
 
     if (!led.at)
         led.at = now_ms();
+    nap_text(view.minutes, sizeof(view.minutes)); /* also where the page has no sign for it, or refresh would find it old again and again */
 
     bool music = lib && lib->track_count > 0, setup = screen >= S_SETTINGS;
     draw_larger(false);
@@ -6626,7 +7377,6 @@ static void build(void)
     built_depth = depth;
     built = screen;
     rows_old = false;
-    nap_text(view.minutes, sizeof(view.minutes)); /* also where the page has no sign for it, or refresh would find it old again and again */
     bool sings = screen == S_PLAYER || screen == S_LYRICS;
     if (sings) {
         const cover *c = big_cover(current);
@@ -6730,23 +7480,18 @@ static void build(void)
     case S_BACK: show_back(); break;
     case S_SIZE: show_size(); break;
     case S_BATTERY: show_battery(); break;
+    case S_QUICK: show_quick(); break;
+    case S_FACE: show_faces(); break;
+    case S_ZONE: show_zone(); break;
+    case S_ZONES: show_zones(); break;
     case S_VOLUME: show_volume(); break;
     case S_LOUD: message(M_LOUD, NULL, ear_yes, 0, ear_no, 0, 56, 262); break;
     case S_CHARGE: message(M_CHARGE_ASK, NULL, charge_instead, 0, go_back, 0, 60, 252); break;
     }
     if (screen <= S_TRACKS)
         mini_player();
-    if (depth && !sings && screen != S_KEYS && !on_photo && screen != S_GUIDE) {
-        /* So near to the rim a finger often lands beside the sign, where a row would play another song. In a list it belongs to
-         * the part that scrolls, so the list can be pulled down from here too. */
-        lv_obj_t *all = button(roll_open() ? roll_part() : page, 112, 0, 136, screen == S_BACK ? 48 : 58, tap_back, 0); /* there two of the grounds begin below it */
-        lv_obj_add_flag(all, LV_OBJ_FLAG_FLOATING);
-        lv_obj_t *o = box(all, 45, 2, 46, 46);
-        lv_obj_set_style_radius(o, 23, 0);
-        icon(o, IC_CHEVRON_LEFT, I34, 0xFFFFFF);
-        if (screen != S_ABOUT && screen != S_STORAGE) /* rows pass under it */
-            lv_obj_set_style_bg_opa(solid(o, 0x000000), screen == S_TRACKS ? LV_OPA_60 : LV_OPA_COVER, 0);
-    }
+    if (depth && !sings && screen != S_KEYS && !on_photo && screen != S_GUIDE)
+        back_sign(roll_open() ? roll_part() : page, screen);
 }
 
 /* ---- finger ---- */
@@ -6777,6 +7522,10 @@ static void swipe(int dx, int dy)
             guide_turn(dx < 0 || guide_at == GUIDE_SONG || from_left_rim() ? 1 : -1);
             return;
         }
+        if (screen == S_FACE && (dx < 0 || lock_face)) {
+            turn_face(dx < 0 ? 1 : -1);
+            return;
+        }
         if (screen == S_SHARE && (dx < 0 || share.card)) {
             share_turn(dx < 0 ? 1 : -1);
             return;
@@ -6794,12 +7543,16 @@ static void swipe(int dx, int dy)
     } else if (abs(dy) >= 50 && abs(dy) * 4 > abs(dx) * 5) {
         if (screen == S_SHARE)
             share_step(dy < 0 ? 1 : -1);
-        else if (screen == S_GUIDE && dy < 0 && guide_at != GUIDE_BACK)
+        else if (screen == S_GUIDE && (guide_at == GUIDE_PULL ? dy > 0 : dy < 0 && guide_at != GUIDE_BACK))
             guide_turn(1);
+        else if (screen == S_QUICK && dy < 0)
+            panel_push();
         else if (screen == S_PLAYER && dy < 0 && !trouble)
             go(S_LYRICS);
-        else if (dy > 0 && (screen == S_PLAYER || (screen == S_LYRICS && (!lines || trouble))))
+        else if (dy > 0 && (screen == S_PLAYER || (screen == S_LYRICS && (!lines || trouble)))) {
+            guard_soon("down from %d,%d: back", hand.from_x, hand.from_y); /* was the panel meant? */
             go_back(0);
+        }
     }
 }
 
@@ -6820,6 +7573,7 @@ static void let_go(void)
     hand.swallowed = hand.down;
     scrub = -1;
     lv_indev_reset(NULL, NULL);
+    panel_drop();
 }
 
 /* The driver tells the gestures apart itself: 251 and 252 pressed, 266 and 267 pressed twice, 263 and 262 held.
@@ -6834,7 +7588,7 @@ void ui_key(unsigned int code, int value)
     use();
     if (key != DISC_HW_KEY_POWER)
         power_touch();
-    if (screen == S_CHECK && key != DISC_HW_KEY_POWER && !power_screen_off())
+    if (screen == S_CHECK && !locked && key != DISC_HW_KEY_POWER && !power_screen_off())
         return;
     if (key == DISC_HW_KEY_POWER) {
         if (value != 1 || code == 264) /* 264 is held: the system's business */
@@ -6944,7 +7698,7 @@ static void watch_lyrics(void)
             toast(text(s == LYR_OFFLINE ? M_OFFLINE : s == LYR_WIFI_FAILED ? M_WIFI_FAILED : s == LYR_SERVER ? M_SERVER : T_PLAIN_ONLY));
     }
     share_watch();
-    if ((screen == S_LYRICS || share_waits()) && !timed() && online_on && s == LYR_WAITING && !power_screen_off() && !trouble && current >= 0)
+    if ((screen == S_LYRICS || share_waits()) && !timed() && online_on && s == LYR_WAITING && !power_unwatched() && !trouble && current >= 0)
         fetch_lyrics(true, false);
     static scan_state seen;
     int n;
@@ -7011,6 +7765,14 @@ static int follow_lines(int next)
     return next;
 }
 
+/* What is said about the sleep timer isn't true any more. */
+static bool minutes_went(void)
+{
+    char s[60];
+    nap_text(s, sizeof(s));
+    return strcmp(s, view.minutes) != 0;
+}
+
 static int refresh(int next)
 {
     char s[300];
@@ -7019,17 +7781,23 @@ static int refresh(int next)
             int up_by = hand.down && !hand.swallowed && hand.y < hand.from_y ? (hand.from_y - hand.y) / 2 : 0;
             lv_obj_set_y(view.hint, (lv_coord_t)(view.hint_at - (up_by > 26 ? 26 : up_by)));
         }
-        int angle = song_angle();
-        if (view.ring && angle != view.angle)
-            lv_arc_set_angles(view.ring, 0, (uint16_t)(view.angle = angle));
-        next = show_clock(next);
-        return playing && next > 1000 ? 1000 : next;
+        dirty |= minutes_went();
+        return face_refresh(next);
     }
+    if (screen == S_FACE && !dirty) {
+        dirty = minutes_went();
+        next = face_refresh(next);
+    }
+    if (screen == S_ZONE || screen == S_ZONES)
+        next = zone_refresh(next);
     if (view.now && scrub < 0)
         show_time(position());
-    if (screen == S_HOME || screen == S_PLAYER) {
-        nap_text(s, sizeof(s));
-        dirty |= strcmp(s, view.minutes) != 0;
+    if (screen == S_QUICK && !dirty) {
+        next = show_clock(next);
+        dirty |= view.night != is_night();
+    }
+    if (screen == S_HOME || screen == S_PLAYER || screen == S_QUICK) {
+        dirty |= minutes_went();
         int angle = nap_angle();
         if (view.ring && abs(angle - view.angle) >= 2) /* a step that can be seen, no more often */
             lv_arc_set_angles(view.ring, 0, (uint16_t)(view.angle = angle));
@@ -7085,6 +7853,17 @@ static int refresh(int next)
     return next;
 }
 
+/* It has its light for the clock, not for the page that was open. That is still there for whoever opens the screen. */
+static void lie_down(void)
+{
+    guard_soon("locked: it is charged and stays lit");
+    locked = dirty = true;
+    hint_hide();
+    let_go();
+    if (screen == S_QUICK)
+        go_back(0);
+}
+
 int ui_step(void)
 {
     uint64_t news;
@@ -7112,7 +7891,7 @@ int ui_step(void)
     if (bt_first != waited) {
         waited = bt_first;
         dirty |= screen == S_PLAYER;
-        if (!waited && note_pill.obj && note_pill.until > now_ms() + WAIT_MS / 2)
+        if (!waited && note_pill.obj && !is_said())
             toast_hide();
     }
     static uint64_t space_asked;
@@ -7123,6 +7902,7 @@ int ui_step(void)
     if (storage_news())
         dirty |= screen == S_DEVICE || screen == S_STORAGE;
     take_stroke();
+    panel_step();
     if (!hand.down) /* a long stroke along the letters was no swipe, but the next one may be */
         roll_letters();
     int next = 5000;
@@ -7160,8 +7940,13 @@ int ui_step(void)
     reads = screen == S_LYRICS && (reads || lines);
     if (update_busy() && !locked) /* somebody waits for it */
         power_touch();
+    power_stays(on_table());
     int light = power_update(locked ? USE_LOCKED : on_photo ? USE_PHOTO : reads && playing ? USE_READING : slow ? USE_SLOW : playing ? USE_PLAYING : USE_PAUSED);
     next = light < next ? light : next;
+    if (power_stayed() && !locked) { /* instead of going dark */
+        lie_down();
+        next = 1; /* the page beneath may have shown the light of the night */
+    }
     if (note_pill.obj && now >= note_pill.until)
         toast_hide();
     if (note_pill.obj && (int)(note_pill.until - now) < next)
@@ -7170,18 +7955,21 @@ int ui_step(void)
         dark = !dark;
         guard_soon("screen: %s", dark ? "dark" : "lit");
         if (dark) {
-            _lv_inv_area(NULL, NULL); /* forget what was about to be drawn */
             if (hand.down && !hand.swallowed)
                 let_go();
+            panel_drop();
+            if (screen == S_QUICK) /* who comes back wants to go on */
+                go_back(0);
+            _lv_inv_area(NULL, NULL); /* forget what was about to be drawn, also where the panel was half way down */
         } else {
             dirty = true;
             nap.told = now + SOON_MS;
         }
         lv_disp_enable_invalidation(NULL, !dark);
-        if (!dark && unseen[0]) {
-            toast(unseen);
-            unseen[0] = '\0';
-        }
+    }
+    if (unseen[0] && !power_unwatched() && !is_said()) { /* one after the other */
+        toast(unseen);
+        unseen[0] = '\0';
     }
     next = tell_soon(next);
     if (dark)
@@ -7189,6 +7977,8 @@ int ui_step(void)
     if (dirty && (!hand.down || hand.swallowed || locked)) { /* nothing on the locked screen is held by the finger, and what lies under it isn't to be seen */
         build();
         lv_obj_update_layout(page); /* the finger may land before the next picture is drawn */
+        if (!dirty)
+            panel_built();
     }
     if (dirty) /* the page turned out to be of no use any more */
         next = 1;
@@ -7216,7 +8006,7 @@ bool ui_busy(void)
 {
     if (power_screen_off()) /* nothing is drawn, however much there is to draw */
         return false;
-    return hand.down || now_ms() - hand.last < 700 || lv_anim_count_running() > 0 || dirty;
+    return (hand.down ? !hand_rests() : now_ms() - hand.last < 700) || lv_anim_count_running() > 0 || dirty;
 }
 
 bool ui_done(void)
@@ -7356,9 +8146,10 @@ void ui_start(void)
 
     char path[700], slow[700];
     clock_start(store_path("jam", path, sizeof(path)));
+    saved_state s = store_load();
+    clock_zone(own_zone = zone_named(s.zone)); /* which month it is depends on that */
     plays_start(store_path("putaran", path, sizeof(path)));
     months_start(store_path("bulan", path, sizeof(path)));
-    saved_state s = store_load();
     splash_step(16);
     follow_disc();
     splash_step(28);
@@ -7396,6 +8187,8 @@ void ui_start(void)
     lock_on = s.lock;
     lock_shows = s.lock_shows;
     lock_after = s.lock_after;
+    lock_face = s.lock_face;
+    lock_stays = s.lock_stays;
     dark_after = s.dark_after;
     lyrics_dark = s.lyrics_dark;
     lyrics_back = s.lyrics_back;
@@ -7409,6 +8202,8 @@ void ui_start(void)
     night_to = s.night_to;
     night_light = s.night_light;
     watch_night(); /* not a bright logo in the dark first */
+    own_light = s.light_then == power_of_disc() && s.light != s.light_then ? s.light : 0; /* what was chosen on the Disc since counts */
+    power_own(own_light);
     power_times(dark_after, lyrics_dark, lock_shows);
     cell_start(s.battery_mah);
     usage_start(s.used);
@@ -7524,6 +8319,8 @@ void ui_start(void)
         toast(text(T_BT_WAITS));
         note_pill.until += WAIT_MS;
     }
+    if (s.light != own_light && !careful) /* that is over, also when the Disc is set to what it was */
+        save();
     guard_step("started");
 }
 
@@ -7549,10 +8346,12 @@ void ui_stop(void)
     port_stop();
     toast_hide();
     splash_end();
+    panel_drop();
     if (page)
         clear_page();
     cover_scene_free(&scene);
     scene_whole = false;
+    faces_rest(-1);
     covers_stop();
     draw_free();
     if (!goes_off) /* nobody is to be woken by the light */

@@ -223,16 +223,33 @@ done:
     return status;
 }
 
+static atomic_bool in_vain, reached; /* since http_unanswered() was asked the last time */
+
+static int noted(int status, const atomic_bool *stop)
+{
+    if (status >= 0 || status == HTTP_UNHEARD) /* it was sent, so there is a way out, whoever stays silent after that */
+        reached = true;
+    else if (!*stop)
+        in_vain = true;
+    return status;
+}
+
+bool http_unanswered(void)
+{
+    bool way = atomic_exchange(&reached, false);
+    return atomic_exchange(&in_vain, false) && !way;
+}
+
 int http_get(const http_server *server, const char *path, char **body, int *rest, atomic_bool *stop)
 {
     size_t size;
-    return talk(server, path, 0, body, &size, rest, NULL, stop);
+    return noted(talk(server, path, 0, body, &size, rest, NULL, stop), stop);
 }
 
 int http_fetch(const http_server *server, const char *path, size_t most, char **body, size_t *size, atomic_int *count, atomic_bool *stop)
 {
     int rest;
-    return talk(server, path, most, body, size, &rest, count, stop);
+    return noted(talk(server, path, most, body, size, &rest, count, stop), stop);
 }
 
 int http_parse(char *data, size_t length, char **body, size_t *size, int *rest)

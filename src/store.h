@@ -10,6 +10,8 @@
 /* Behind the lyrics: a colour of the album, its picture out of focus, black, or a dark tone of one of the themes. */
 enum { BACK_ALBUM, BACK_PICTURE, BACK_BLACK, BACK_COLOR, BACK_COUNT = BACK_COLOR + THEME_COUNT };
 #define LYRICS_SIZES 3
+/* What the locked screen shows: the time in digits, or with hands; the whole cover; or a record with the cover as its label. */
+enum { FACE_DIGITS, FACE_HANDS, FACE_COVER, FACE_RECORD, FACE_COUNT };
 #define EARS_REST 1 /* remind of a break */
 #define EARS_USB 2  /* ask before a DAC gets loud */
 
@@ -43,6 +45,10 @@ typedef struct {
     bool menu_large;  /* larger letters in the menus */
     int album_sort, song_sort; /* a sort_by */
     int night, night_from, night_to, night_light; /* 0 off, 1 by the clock, 2 always; two hours that differ; percent, 0 when none was chosen yet */
+    int lock_face;    /* one of FACE_ */
+    bool lock_stays;  /* on a charger it gets dim, but not dark; off at first */
+    char zone[40];    /* the name of the one that was chosen; empty: the Disc's own */
+    int light, light_then; /* of this app, in percent, and what the Disc was set to when it was chosen; 0: as the Disc */
     int battery_mah;  /* as measured, or 0 */
     usage used[USAGE_WAYS]; /* what music took from it */
     bool carry_on;    /* songs like the last one follow when the queue is over; on at first */
