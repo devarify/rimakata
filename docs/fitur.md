@@ -17,6 +17,7 @@ Halaman layarnya ada di `ui.c` untuk semua fitur, dan tulisannya di `text.c`. Ko
 | Putar, jeda, geser waktu, antrean, acak, ulangi | `player.c` `queue.c` | **`layar-play`** **`pemutar-basic`** `pemutar-awal` `pemutar-storm` `pemutar-units` `layar-moment` `layar-rim` |
 | Lagu rusak dan format yang ditolak | `decoder.c` `player.c` | **`pemutar-bad`** `tolak` `buta` `layar-macet` |
 | Tanpa jeda antar lagu, dan jam kartu suara yang berbeda dari jam sistem | `player.c` `audio_out.c` | **`pemutar-gapless`** **`pemutar-clocks`** `layar-silang` |
+| Bluetooth: lagu dengan sample rate berbeda tanpa membangunkan headphone lagi | `rate.c` `player.c` `audio_out.c` | **`pemutar-satu-laju`** **`inti`** **`layar-nirkabel2`** `pemutar-bluetooth` `layar-nirkabel` |
 | Lanjut otomatis saat antrean habis | `queue.c` | **`layar-lanjut`** **`layar-tambahan`** `layar-silang` |
 | Lagu panjang: tempatnya diingat, lompat 15 detik | `store.c` | **`layar-panjang`** **`layar-tempat`** |
 | DSD | `dsd.c` `decoder.c` | **`layar-dsd`** **`pemutar-dsd`** |
@@ -64,7 +65,7 @@ Halaman layarnya ada di `ui.c` untuk semua fitur, dan tulisannya di `text.c`. Ko
 | Lirik tanpa waktu | `lrc.c` | **`layar-polos`** `layar-huruf2` |
 | Ukuran lirik | `draw.c` | **`layar-huruf`** **`layar-huruf2`** **`layar-huruf3`** |
 | Terjemahan lirik, dari file | `lrc.c` | **`layar-terjemah`** `inti` |
-| Pakai atau tanpa terjemahan, **Unduh terjemahan** | `ui.c` `translate.c` `lyrics.c` | **`terjemahan`** **`terjemahan2`** **`terjemahan3`** **`terjemahan4`** **`layar-terjemah2`** **`layar-terjemah3`** **`layar-terjemah4`** **`layar-terjemah5`** **`layar-terjemah6`** **`layar-terjemah7`** **`layar-terjemah8`** **`layar-terjemah9`** **`layar-terjemah10`** **`layar-terjemah11`** **`layar-terjemah12`** `inti` `jaringan` `layar-besar3` |
+| Pakai atau tanpa terjemahan, mengunduhnya di latar belakang, jatah yang habis | `ui.c` `translate.c` `lyrics.c` | **`terjemahan`** **`terjemahan2`** **`terjemahan3`** **`terjemahan4`** **`terjemahan5`** **`layar-terjemah2`** **`layar-terjemah3`** **`layar-terjemah4`** **`layar-terjemah5`** **`layar-terjemah6`** **`layar-terjemah7`** **`layar-terjemah8`** **`layar-terjemah9`** **`layar-terjemah10`** **`layar-terjemah11`** **`layar-terjemah12`** **`layar-terjemah13`** **`layar-terjemah14`** **`layar-terjemah15`** `inti` `jaringan` `layar-besar3` |
 | Latar lirik | `cover.c` `draw.c` | **`layar-latar`** |
 | Mencari lirik: LRCLIB, sumber cadangan, HTTPS | `lyrics.c` `http.c` `roots.c` | **`jaringan`** **`layar-net`** **`layar-sumber`** |
 | Unduh lirik sekaligus | `lyrics.c` | **`lirik-banyak`** **`lirik-banyak2`** **`layar-unduh`** **`layar-unduh2`** **`layar-unduh3`** **`layar-unduh4`** |
@@ -85,7 +86,7 @@ Halaman layarnya ada di `ui.c` untuk semua fitur, dan tulisannya di `text.c`. Ko
 | Warna menu | `draw.c` | **`layar-warna`** |
 | Jari yang meleset, ketukan ganda, menggulir | `draw.c` `roll.c` | **`layar-nyaman`** **`layar-jari`** **`layar-dobel`** **`layar-dobel2`** `layar-rim` `layar-moment` |
 | Kecepatan menggambar | `draw.c` `roll.c` `main.c` | **`laju`** |
-| Info lagu, kartu Bagikan | `tags.c` | **`layar-info`** **`layar-share`** **`layar-shareweb`** |
+| Info lagu, kartu Bagikan | `tags.c` | **`layar-info`** **`layar-share`** **`layar-shareweb`** `layar-nirkabel2` |
 | Empat bahasa | `text.c` | **`layar-shots`** `layar-besar1` dan banyak bagian lain di akhirnya |
 | Ketukan acak | | **`layar-acak-1`** **`layar-acak-2`** |
 

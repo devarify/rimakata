@@ -340,8 +340,9 @@ static struct {
     lv_obj_t *now, *left, *bar, *knob, *shift, *text, *password, *more[2], *caret, *play, *mini_play, *ring, *level, *hint, *clock, *day;
     int angle;        /* of the ring */
     int hint_at;      /* where the words on the locked screen rest */
-    int offer;        /* what the page of the lyrics says about a translation, */
-    bool offers;      /* with something to tap in the place of the title */
+    int sign, words;  /* what the page of the lyrics says about their translation, and for which of them */
+    bool facts;       /* the page tells how fast the song goes out: */
+    int rate;
     char minutes[60]; /* of the sleep timer, as shown */
 } view;
 static picture back_picture, mini_picture;
@@ -369,11 +370,10 @@ static void toast_hide(void)
     memset(&note_pill, 0, sizeof(note_pill));
 }
 
-/* Where the time stands on the locked screen, a note comes below it. Below an offered translation too: a tap on the note would take
- * that, and nobody would have seen it. */
+/* Where the time stands on the locked screen, a note comes below it. */
 static int note_top(void)
 {
-    return locked && view.clock ? 192 : view.offers ? 74 : 44;
+    return locked && view.clock ? 192 : 44;
 }
 
 /* It goes along when that page comes or goes. */
@@ -390,10 +390,11 @@ static void toast(const char *s)
         return;
     lv_point_t size;
     lv_txt_get_size(&size, s, font(F18B), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    int w = size.x + 40 > 260 ? 260 : size.x + 40, rows = draw_is_larger() && size.x > 236 ? 2 : 1;
-    note_pill.obj = filled(lv_layer_top(), 180 - w / 2, note_top() + 2, w, rows == 1 ? 46 : 2 * tall(F18B) + 14, 23, 0xFFFFFF);
+    bool more = strchr(s, '\n'); /* it says two things */
+    int w = size.x + 40 > 260 ? 260 : size.x + 40, rows = 1 + more + (draw_is_larger() && size.x > 236);
+    note_pill.obj = filled(lv_layer_top(), 180 - w / 2, note_top() + 2, w, rows == 1 ? 46 : rows * tall(F18B) + 14, 23, 0xFFFFFF);
     lv_obj_center(words(note_pill.obj, 0, 0, w - 24, rows, F18B, 0x000000, s));
-    note_pill.until = now_ms() + 1800;
+    note_pill.until = now_ms() + (more ? 3000 : 1800);
 }
 
 #define SOON_MS 5000  /* so long it is said to who turns up that the Disc turns off soon, */
@@ -831,7 +832,8 @@ static struct {
     bool asked;    /* these words were handed over, to find what was kept for them */
     language into; /* in this language */
     bool meant;    /* the page that asks for leave was opened for them */
-    bool load;     /* the listener wants what is missing from the internet. Only for this song, and only once */
+    int serial;    /* another number for other words */
+    uint64_t heeds; /* from then on a tap on their sign counts again */
 } translation;
 
 static bool has_second(const lrc *l)
@@ -842,11 +844,18 @@ static bool has_second(const lrc *l)
     return false;
 }
 
+#define TWICE_MS 1000 /* a second tap so soon belongs to the first, */
+#define SEEN_MS 400   /* and one right after the sign changed by itself to what stood there before */
+
 static void take_lines(lrc *l)
 {
+    if (translation.asked && l) /* other words for the same song: nobody reads the old ones any more */
+        translate_leave();
     if (translation.asked)
         translate_song(NULL, translation.into);
-    translation.asked = translation.meant = translation.load = false;
+    translation.asked = translation.meant = false;
+    ++translation.serial;
+    translation.heeds = now_ms() + SEEN_MS;
     translation.in_file = translation.there = has_second(l);
     sheet_close(); /* the page still shows the old words until it is built again */
     lrc_free(lines);
@@ -884,7 +893,7 @@ static void take_song(int i, int32_t at, bool start)
     shift = store_shift(song.path);
     if (of_song)
         unseen[0] = '\0';
-    if (!goes_on && !(same && translation.load)) /* what is fetched for this song is still wanted when it begins again */
+    if (!goes_on && !(same && translation.asked && translate_get() == TRANSLATE_BUSY)) /* it begins again, and the words stay for what is being fetched */
         take_lines(NULL);
     if (!goes_on)
         memset(&listened, 0, sizeof(listened));
@@ -2894,61 +2903,87 @@ static void turn_translated(int unused)
     dirty = true;
 }
 
-enum { OFFER_NOT, OFFER_GET, OFFER_BUSY };
+/* The sign below the words tells how it stands with their translation, and what a tap does. */
+enum {
+    SIGN_PALE, /* there is none to be had, and a tap tells why */
+    SIGN_PLAIN, /* it is there, and left out */
+    SIGN_LIT,  /* it is there, and shown */
+    SIGN_GET,  /* it isn't there yet, or not all of it */
+    SIGN_BUSY, /* it is being fetched, or waits for its turn */
+};
 
-/* What stands in the place of the title, for who wants translations and has none for these words yet. */
-static int translation_offer(void)
+static int translation_sign(void)
 {
-    if (!translated || !translation.asked)
-        return OFFER_NOT;
-    if (translation.load)
-        return OFFER_BUSY;
-    translate_state s = translate_get();
-    return translates() && s != TRANSLATE_OWN && s != TRANSLATE_DONE && s != TRANSLATE_NONE ? OFFER_GET : OFFER_NOT;
+    translate_state s = translation.asked ? translate_get() : TRANSLATE_NONE;
+    if (s == TRANSLATE_BUSY)
+        return SIGN_BUSY;
+    if (s == TRANSLATE_IDLE && translates())
+        return SIGN_GET;
+    /* What just came counts, though it isn't put beside the words while somebody reads somewhere else. */
+    return !translation.there && s != TRANSLATE_DONE ? SIGN_PALE : translated ? SIGN_LIT : SIGN_PLAIN;
 }
 
-/* Is the sign below the words lit? What just came counts, though it isn't put beside them while somebody reads somewhere else. */
-static bool translation_used(void)
+/* What `says` tells about the next share, with the time until then, which is never too short. False: nobody knows it. */
+static bool renews_text(char *out, size_t size, int says)
 {
-    return translated && (translation.there || translation_offer() != OFFER_NOT || (translation.asked && translate_get() == TRANSLATE_DONE));
+    char when[40];
+    int left = translate_renews(), unit = left > 3600 ? 3600 : 60;
+    text_span(when, sizeof(when), (left + unit - 1) / unit * unit);
+    snprintf(out, size, text(says), when);
+    return left > 0;
 }
 
-static int translation_looks(void)
+/* There is no more today: that, and when there is. */
+static const char *used_up_text(void)
 {
-    return translation_offer() * 2 + translation_used();
+    static char s[100];
+    char again[60];
+    snprintf(s, sizeof(s), renews_text(again, sizeof(again), T_TRANSLATE_AGAIN) ? "%s\n%s" : "%s", text(T_TRANSLATE_NO_MORE), again);
+    return s;
 }
 
-static void get_translation(int unused)
+/* The rest of it is fetched, whatever is played or shown until then. */
+static void get_translation(void)
 {
-    (void)unused;
-    translation.load = true;
-    translate_now();
+    bool unsure = translate_unsure();
+    if (!translate_fetch()) {
+        if (translate_get() == TRANSLATE_USED_UP)
+            toast(used_up_text());
+        return;
+    }
+    translated = true; /* who asks for it wants to see it */
+    save();
+    translation.heeds = now_ms() + TWICE_MS;
     dirty = true;
+    toast(text(unsure ? T_TRANSLATE_CHECK : T_TRANSLATE_START));
 }
 
-/* With the translation or without. What was kept is there at once; the rest is offered, or first explained. */
 static void turn_words(int unused)
 {
     (void)unused;
-    translate_state s = translation.asked ? translate_get() : TRANSLATE_IDLE;
-    if (!translation.there && (s == TRANSLATE_OWN || s == TRANSLATE_NONE)) {
-        toast(text(s == TRANSLATE_OWN ? T_TRANSLATE_OWN : T_TRANSLATE_NONE));
+    int sign = translation_sign();
+    if (sign != view.sign || view.words != translation.serial || now_ms() < translation.heeds) { /* the song may end under the finger */
+        dirty = true;
         return;
     }
-    if (!translated || translation_used()) {
+    translate_state s = translation.asked ? translate_get() : TRANSLATE_NONE;
+    if (sign == SIGN_BUSY) {
+        translate_leave();
+        translation.heeds = now_ms() + TWICE_MS;
+        dirty = true;
+        toast(text(T_TRANSLATE_STOPPED));
+    } else if (sign == SIGN_GET || (sign == SIGN_PALE && s == TRANSLATE_USED_UP && translates()))
+        get_translation();
+    else if (sign != SIGN_PALE) {
         translated = !translated;
         save();
         dirty = true;
-    }
-    if (translation_offer() == OFFER_GET) /* an answer by itself. What was said before is over */
-        toast_hide();
-    else if (!translated || translation_used())
         toast(text(translated ? T_TRANSLATE_WITH : T_TRANSLATE_WITHOUT));
-    else if (online_on) { /* first who gets to know what, and how much there is of it */
+    } else if (s != TRANSLATE_OWN && s != TRANSLATE_NONE && online_on) { /* first who gets to know what, and how much there is of it */
         translation.meant = true;
         go(S_TRANSLATE);
     } else
-        toast(text(T_TRANSLATE_NONE));
+        toast(text(s == TRANSLATE_OWN ? T_TRANSLATE_OWN : T_TRANSLATE_NONE));
 }
 
 static void open_tuning(int what);
@@ -3199,11 +3234,20 @@ static void share_words(lv_obj_t *all, const palette *p)
     lv_obj_align(o, LV_ALIGN_CENTER, 0, 28);
 }
 
+/* How fast the song of this page goes out; 0: it isn't the one that plays, or nobody knows before it plays there. */
+static int goes_out(const player_status *p)
+{
+    bool now = current >= 0 && !strcmp(song.path, menu_path);
+    return now && (p->state == PLAYER_PLAYING || p->state == PLAYER_PAUSED) ? p->out_rate : 0;
+}
+
 /* All there is to tell about the song, for its page and its card. */
 static void find_facts(const track_info *t)
 {
     bool now = current >= 0 && !strcmp(song.path, menu_path);
     player_status p = player_get();
+    view.facts = true;
+    view.rate = goes_out(&p);
     made_count = 0;
     if (t->kbit)
         fact(T_BITRATE, "%d kbps%s", t->kbit, t->varies ? " VBR" : !strcmp(t->codec, "MP3") ? " CBR" : "");
@@ -3226,10 +3270,12 @@ static void find_facts(const track_info *t)
     }
     if (t->bytes)
         fact(T_SIZE, "%.1f MB", (double)t->bytes / 1e6);
-    if (now && p.out_rate && (p.state == PLAYER_PLAYING || p.state == PLAYER_PAUSED)) {
+    if (view.rate) {
         /* What Rimakata itself does to the sound on its way out-> */
         char done_to[100] = "";
-        if (p.raised > 1)
+        if (p.fitted && t->bits != 1)
+            snprintf(done_to, sizeof(done_to), "%s%s%s kHz", t->rate ? khz(t->rate) : "", t->rate ? " → " : "", khz(p.out_rate));
+        else if (p.raised > 1)
             snprintf(done_to, sizeof(done_to), "%d×", p.raised);
         if (p.gain_db != 0)
             snprintf(done_to + strlen(done_to), sizeof(done_to) - strlen(done_to), "%sGain %+.1f dB", done_to[0] ? " + " : "", p.gain_db);
@@ -4417,6 +4463,24 @@ static void lyrics_bar(int k, int y, int h)
     }
 }
 
+static void show_sign(void)
+{
+    enum { X = 96, Y = 301, SIZE = 44, BADGE = 20, STOP = 12 };
+    view.sign = translation_sign();
+    view.words = translation.serial;
+    bool busy = view.sign == SIGN_BUSY;
+    lv_obj_t *o = icon_button(page, X, Y, SIZE, busy ? "" : IC_TRANSLATE, I26, 0xFFFFFF, turn_words, 0);
+    if (busy) {
+        filled(o, (SIZE - STOP) / 2, (SIZE - STOP) / 2, STOP, STOP, 2, 0xFFFFFF);
+        view.ring = thin_ring(X, Y, SIZE, 3, colors.accent, 100); /* refresh turns it */
+    } else if (view.sign == SIGN_LIT)
+        solid(o, raised_color);
+    else if (view.sign == SIGN_PALE)
+        lv_obj_set_style_text_opa(lv_obj_get_child(o, 0), 120, 0);
+    else if (view.sign == SIGN_GET)
+        lv_obj_center(icon(filled(o, SIZE - BADGE, SIZE - BADGE, BADGE, BADGE, BADGE / 2, colors.accent), IC_FILE_DOWNLOAD, I16, 0x000000));
+}
+
 static void show_lyrics(void)
 {
     const cover_scene *s = lyrics_back == BACK_PICTURE ? scene_of(big_cover(current), 0) : NULL;
@@ -4437,16 +4501,8 @@ static void show_lyrics(void)
         text_button(page, 80, 37, 200, 34, raised_color, 0xFFFFFF, text(tuning == TUNE_FAR ? T_SHIFT_FAR : T_SHIFT_SONG), open_tuning, tuning == TUNE_FAR ? TUNE_SONG : TUNE_FAR);
     else if (tuning)
         words(page, 70, 44, 220, 1, F16, 0xE6DFE2, text(T_SHIFT_HINT));
-    else if (translation_offer() == OFFER_GET) {
-        text_button(page, 80, 37, 200, 34, raised_color, 0xFFFFFF, text(T_TRANSLATE_GET), get_translation, 0);
-        view.offers = true;
-        note_move();
-    } else {
-        bool busy = translation_offer() == OFFER_BUSY;
-        if (busy) /* a second tap belongs here too, and not to the way back that lies behind it */
-            text_button(page, 80, 37, 200, 34, NO_COLOR, 0, "", nothing, 0);
-        words(page, 88, 44, 184, 1, F16, 0xE6DFE2, busy ? text(T_TRANSLATE_BUSY) : title_of(song.title));
-    }
+    else
+        words(page, 88, 44, 184, 1, F16, 0xE6DFE2, title_of(song.title));
     if (!lines)
         return;
     int y = tuning ? 256 : 292;
@@ -4460,14 +4516,9 @@ static void show_lyrics(void)
         icon_button(page, 155, 308, 50, IC_CHECK, I34, 0xFFFFFF, open_tuning, TUNE_NOT);
         return;
     }
-    view.offer = translation_looks();
-    if (timed()) {
-        lv_obj_t *o = icon_button(page, 96, 301, 44, IC_TRANSLATE, I26, 0xFFFFFF, turn_words, 0);
-        if (translation_used())
-            solid(o, raised_color);
-        else
-            lv_obj_set_style_text_opa(lv_obj_get_child(o, 0), 155, 0);
-    } else if (online_on)
+    if (timed())
+        show_sign();
+    else if (online_on)
         icon_button(page, 96, 298, 50, IC_REFRESH, I26, 0xFFFFFF, look_better, 0);
     view.play = lv_obj_get_child(solid(icon_button(page, 153, 297, 54, IC_PLAY_ARROW, I34, 0x000000, toggle, 0), 0xFFFFFF), 0);
     icon_button(page, 214, 298, 50, IC_MORE_HORIZ, I26, 0xFFFFFF, menu_now, 0);
@@ -4565,7 +4616,6 @@ static wifi_net joining;
 /* Back to what the Wi-Fi was wanted for. */
 static void joined(void)
 {
-    translate_retry();
     while (depth && (screen == S_KEYS || screen == S_WIFI))
         go_back(0);
     bool wanted = screen == S_LYRICS || screen == S_SHARE; /* those show what becomes of it; from elsewhere nothing is sent */
@@ -5512,14 +5562,14 @@ static void turn_private(int which)
         wifi_use_disc(disc_wifi);
         if (!disc_wifi)
             lyrics_reconnect();
-        translate_retry();
     } else if (which == PRIVATE_ONLINE)
         online_on = !online_on;
     else if (which == PRIVATE_TRANSLATE)
         translate_on = false;
     else
         spare_on = false;
-    translate_ask(false);
+    if (!translates())
+        translate_drop();
     lyrics_use_spare(online_on && spare_on);
     if (!online_on)
         lyrics_fetch_stop();
@@ -5549,7 +5599,7 @@ static void allow_translate(int unused)
     go_back(0);
     translate_on = translated = true;
     if (screen == S_LYRICS && translation.meant) /* and not for a song that began meanwhile */
-        get_translation(0);
+        get_translation();
     save();
 }
 
@@ -5565,8 +5615,12 @@ static void show_privacy(void)
         option_sub(text(spare_on ? T_SPARE_ON : T_SPARE_OFF));
         option(IC_LANGUAGE, text(T_TRANSLATE), text(translate_on ? T_ALLOWED : T_REFUSED), translate_on, turn_private, PRIVATE_TRANSLATE);
         char left[80];
-        snprintf(left, sizeof(left), text(T_TRANSLATE_LEFT), translate_left());
-        option_sub(translate_on ? left : text(T_TRANSLATE_OFF));
+        int share = translate_left();
+        if (!translate_on || share < 0)
+            snprintf(left, sizeof(left), "%s", text(T_TRANSLATE_OFF));
+        else if (share || !renews_text(left, sizeof(left), T_TRANSLATE_USED))
+            snprintf(left, sizeof(left), text(T_TRANSLATE_LEFT), share);
+        option_sub(left);
     }
     if (online_on && lib && lib->track_count) {
         option(IC_FILE_DOWNLOAD, text(T_FETCH_ALL), "", false, fetch_all, 0);
@@ -6502,10 +6556,7 @@ static void clear_page(void)
     lv_obj_clean(page);
     free(photo);
     photo = NULL;
-    bool offers = view.offers;
     memset(&view, 0, sizeof(view));
-    if (offers)
-        note_move();
     back_picture = mini_picture = disc_picture = (picture){0};
     lv_img_cache_invalidate_src(NULL);
     forget_shown();
@@ -6903,19 +6954,18 @@ static void watch_lyrics(void)
     seen = now;
 }
 
-/* What was kept is put beside the words by itself. The internet is asked only for a song the listener wants it for: there are only
- * so many letters in a day. That goes on in the dark and from other pages, until it is done, called off, or another song plays. */
+/* What was kept is put beside the words by itself. The rest is only fetched when somebody taps for it, because there are only so many
+ * letters in a day. Then it goes on in the dark, on other pages and while other songs play, and how it ended is said while its song plays. */
 static void watch_translation(void)
 {
     bool pairs = timed() && !translation.in_file;
-    if (pairs != translation.asked || (pairs && translation.into != text_lang())) {
+    if (pairs != translation.asked || translation.into != text_lang()) {
+        if (translation.into != text_lang()) /* the others that wait were wanted in the other language too */
+            translate_drop();
         translation.asked = pairs;
         translation.into = text_lang();
-        translation.load = false;
         translate_song(pairs ? lines : NULL, translation.into);
     }
-    translation.load = translation.load && pairs && translated && translates();
-    translate_ask(translation.load && !trouble);
     if (pairs && !hand.down && !sheet.touched && translate_give(lines)) { /* who reads somewhere else isn't pulled away from there */
         translation.there = has_second(lines);
         if (translated) {
@@ -6923,17 +6973,17 @@ static void watch_translation(void)
             dirty |= screen == S_LYRICS;
         }
     }
-    translate_state now = translation.load && !trouble ? translate_get() : TRANSLATE_BUSY;
-    if (now != TRANSLATE_BUSY) { /* the end of it, well or not. It isn't tried again behind the listener's back */
-        translation.load = false;
-        static const int says[] = {[TRANSLATE_OWN] = T_TRANSLATE_OWN, [TRANSLATE_NONE] = T_TRANSLATE_NONE, [TRANSLATE_USED_UP] = T_TRANSLATE_NO_MORE, [TRANSLATE_OFFLINE] = T_TRANSLATE_OFFLINE, [TRANSLATE_SERVER] = T_TRANSLATE_LATER};
-        if (now != TRANSLATE_DONE && now != TRANSLATE_IDLE) {
-            toast_kept(text(says[now]));
+    translate_state how = translate_ended();
+    if (how != TRANSLATE_IDLE) {
+        static const int says[] = {[TRANSLATE_OWN] = T_TRANSLATE_OWN, [TRANSLATE_DONE] = T_TRANSLATE_READY, [TRANSLATE_NONE] = T_TRANSLATE_NONE, [TRANSLATE_OFFLINE] = T_TRANSLATE_OFFLINE, [TRANSLATE_SERVER] = T_TRANSLATE_LATER};
+        translation.heeds = LV_MAX(translation.heeds, now_ms() + SEEN_MS);
+        if (how != TRANSLATE_DONE || (translated && screen != S_LYRICS)) { /* there it can be seen */
+            toast_kept(how == TRANSLATE_USED_UP ? used_up_text() : text(says[how]));
             of_song = true;
         }
     }
     if (built == S_LYRICS && sheet.top && timed() && !tuning && !hand.down && !sheet.touched)
-        dirty |= view.offer != translation_looks();
+        dirty |= view.sign != translation_sign();
 }
 
 /* Wakes up again when the next line is due, so the words are never late. */
@@ -6984,12 +7034,23 @@ static int refresh(int next)
         if (view.ring && abs(angle - view.angle) >= 2) /* a step that can be seen, no more often */
             lv_arc_set_angles(view.ring, 0, (uint16_t)(view.angle = angle));
     }
+    if (view.facts) { /* it may be sent another way while the page is open */
+        player_status p = player_get();
+        dirty |= view.rate != goes_out(&p);
+    }
     if (view.now && playing) {
         int second = 1001 - position() % 1000;
         next = second < next ? second : next;
     }
     if (sheet.top && timed())
         next = follow_lines(next);
+    if (view.sign == SIGN_BUSY && !power_screen_dim()) { /* once round in one and a half seconds. Nothing moves while the light is dim */
+        enum { STEP = 60 }; /* each one is a new picture, so there are no more than that takes */
+        int since = (int)(now_ms() % (24 * STEP)), from = since / STEP * 15;
+        if (from != view.angle)
+            lv_arc_set_angles(view.ring, (uint16_t)(view.angle = from), (uint16_t)((from + 100) % 360));
+        next = LV_MIN(next, STEP - since % STEP);
+    }
     next = watch_leaving(next);
     next = watch_report(next);
     if (screen == S_ABOUT && !dirty)
@@ -7107,6 +7168,7 @@ int ui_step(void)
         next = (int)(note_pill.until - now);
     if (power_screen_off() != dark) {
         dark = !dark;
+        guard_soon("screen: %s", dark ? "dark" : "lit");
         if (dark) {
             _lv_inv_area(NULL, NULL); /* forget what was about to be drawn */
             if (hand.down && !hand.swallowed)

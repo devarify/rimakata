@@ -4,7 +4,7 @@
 
 Pemutar musik dengan lirik berjalan untuk Snowsky Disc: album, artis, genre, playlist, lagu yang disukai, antrean, dan lirik yang mengikuti lagu. Setelan Wi-Fi, Bluetooth, dan equalizer diambil dari Disc, jadi tidak perlu diatur dua kali. Dipasang dari kartu TF; firmware tidak diubah.
 
-> **Status 1.12.3:** memutar lagu, lirik lewat Wi-Fi, unduh banyak lirik sekaligus, headphone Bluetooth dan tombolnya, USB Audio ke AkLIAM PD6, pengisian baterai, pencarian, lagu tanpa jeda, kunci layar, pembukaan yang cepat, dan pembaruan langsung dari Disc sudah terbukti di Disc sungguhan. **Yang lain baru lulus pengujian di komputer, belum dipastikan di Disc:** memilih terjemahan di layar lirik dan mengunduhnya per lagu (1.12.3), terjemahan dari file lirik dan berpindah headphone di tengah lagu (1.12.1), rangkuman bulanan, pemakaian baterai tiap jam, kabar versi baru, pencarian yang memaafkan salah ketik, dan susunan Pengaturan yang lebih ringkas. Begitu juga sebagian fitur dari versi sebelumnya; daftarnya ada di [Yang perlu dipastikan di Disc](#yang-perlu-dipastikan-di-disc). **Jangan memakai 1.1.0: pada percobaan pertama, Disc memulai ulang.**
+> **Status 1.12.4:** memutar lagu, lirik lewat Wi-Fi, unduh banyak lirik sekaligus, headphone Bluetooth dan tombolnya, USB Audio ke AkLIAM PD6, pengisian baterai, pencarian, lagu tanpa jeda, kunci layar, pembukaan yang cepat, dan pembaruan langsung dari Disc sudah terbukti di Disc sungguhan. **Yang lain baru lulus pengujian di komputer, belum dipastikan di Disc:** terjemahan yang diunduh selagi kamu mendengarkan lagu lain, dan Bluetooth tanpa jeda saat sample rate lagunya berganti (1.12.4), terjemahan dari file lirik dan berpindah headphone di tengah lagu (1.12.1), rangkuman bulanan, pemakaian baterai tiap jam, kabar versi baru, pencarian yang memaafkan salah ketik, dan susunan Pengaturan yang lebih ringkas. Begitu juga sebagian fitur dari versi sebelumnya; daftarnya ada di [Yang perlu dipastikan di Disc](#yang-perlu-dipastikan-di-disc). **Jangan memakai 1.1.0: pada percobaan pertama, Disc memulai ulang.**
 
 Yang baru di tiap versi tertulis di [Releases](https://github.com/devarify/rimakata/releases), dan di Disc di **Pengaturan → Tentang Rimakata → Yang baru**.
 
@@ -146,16 +146,24 @@ Terjemahannya tampil kecil di bawah tiap baris, dan bisa datang dari dua tempat:
 - **File liriknya sendiri.** Banyak file `.lrc` memuat dua bahasa: tiap baris ditulis dua kali dengan waktu yang sama, aslinya dulu, lalu terjemahannya. Ini tidak butuh internet.
 - **Internet, untuk lagu yang kamu pilih.** Liriknya diterjemahkan [MyMemory](https://mymemory.translated.net) ke bahasa menu Rimakata.
 
-Tombol terjemahan di kiri bawah layar lirik memilih **dengan** atau **tanpa** terjemahan, untuk semua lagu:
-- Terjemahan yang sudah ada langsung tampil, tanpa Wi-Fi.
-- Lagu yang belum punya menampilkan **Unduh terjemahan** di tempat judulnya. Sebelum kamu mengetuknya, tidak ada yang dikirim.
-- Pertama kali, tombol itu membuka halaman yang menjelaskan apa yang akan terjadi. Pilih **Pakai** untuk melanjutkan.
+Tombol terjemahan di kiri bawah layar lirik menunjukkan keadaannya:
 
-![Tawaran mengunduh terjemahan, hasilnya di bawah tiap baris, dan lirik tanpa terjemahan](docs/gambar/terjemah-online.png)
+| Tombolnya | Artinya | Kalau diketuk |
+|---|---|---|
+| Di dalam lingkaran | Terjemahannya tampil | Disembunyikan, untuk semua lagu |
+| Putih | Sudah ada, tetapi disembunyikan | Ditampilkan, tanpa Wi-Fi |
+| Dengan panah kecil | Belum ada | Diunduh |
+| Lingkaran yang berputar | Sedang diunduh | Dihentikan; yang sudah datang disimpan |
+| Pudar | Sekarang tidak bisa | Sebabnya disebut, misalnya jatahnya habis dan kapan ada lagi |
+
+- **Tidak perlu ditunggu.** Unduhannya jalan terus walau kamu pindah halaman, mengganti lagu, atau layarnya mati. Beberapa lagu boleh diantre.
+- **Tanpa ketukanmu tidak ada yang dikirim.** Pertama kali, tombol itu membuka halaman yang menjelaskan apa yang akan terjadi. Pilih **Pakai** untuk melanjutkan.
+
+![Terjemahan yang belum ada, yang sedang diunduh, dan hasilnya di bawah tiap baris](docs/gambar/terjemah-online.png)
 
 Terjemahan lewat internet **terbatas**:
-- **Sekitar 7 lagu sehari.** MyMemory memberi 5.000 huruf sehari tanpa akun. Sisanya terlihat di **Pengaturan → Lirik & internet → Terjemahan online**. Kalau habis, liriknya tetap tampil seperti biasa, dan jatah baru datang paling lama 24 jam kemudian.
-- **Jatahnya dihemat.** Lagu yang sudah diterjemahkan disimpan di Disc, jadi berikutnya tampil tanpa Wi-Fi dan tanpa memakai jatah. Lagu yang dikenali sudah berbahasa sama dengan menu tidak ditawarkan.
+- **Sekitar 7 lagu sehari.** MyMemory memberi 5.000 huruf sehari tanpa akun. Sisanya terlihat di **Pengaturan → Lirik & internet → Terjemahan online**. Kalau habis, liriknya tetap tampil seperti biasa, tidak ada yang dicari lagi, dan mengetuk tombolnya menyebutkan kapan ada lagi (biasanya pukul 07.00 WIB).
+- **Jatahnya dihemat.** Lagu yang sudah diterjemahkan disimpan di Disc, jadi berikutnya tampil tanpa Wi-Fi dan tanpa memakai jatah. Lagu yang dikenali sudah berbahasa sama dengan menu tidak dikirim.
 - **Hasil mesin.** Lirik penuh kiasan, jadi artinya bisa keliru.
 - **Liriknya dikirim ke MyMemory dan disimpan di sana.** Karena itu pilihan ini mati sejak awal; lihat [privasi](docs/privasi.md#terjemahan-online).
 
@@ -196,7 +204,7 @@ Wi-Fi hanya menyala saat mencari atau mengunduh lirik, memilih jaringan, atau me
 Rimakata tidak punya akun, iklan, atau pelacakan. Sandi Wi-Fi dibaca dari Disc hanya untuk menyambung, tidak pernah dikirim, dan salinan sementaranya hanya ada di RAM. Di **Pengaturan → Lirik & internet** kamu memilih sendiri: **Lirik online** dan **Pakai Wi-Fi Disc** bisa ditolak, dan **Sumber cadangan** baru dipakai kalau kamu menyalakannya. GitHub hanya dihubungi saat kamu mengecek pembaruan, atau sekali sehari kalau kamu menyalakan **Kabar versi baru**. Daftar lengkap yang dibaca, disimpan, dan dikirim, beserta cara memeriksanya sendiri, ada di [docs/privasi.md](docs/privasi.md).
 
 ## Info lagu dan Bagikan
-**••• → Info lagu** menampilkan yang biasa dicari audiophile: format dan resolusi (misalnya FLAC 24/96), bitrate, sample rate, bit depth, kanal, rasio kompresi, durasi, dan ukuran file. Untuk lagu yang sedang diputar ada juga sample rate yang dikirim ke DAC, dan apa saja yang mengubah suaranya (equalizer, crossfeed, ReplayGain, balance, volume USB, penggandaan sample rate, atau konversi dari DSD). Angkanya dibaca dari file lagu.
+**••• → Info lagu** menampilkan yang biasa dicari audiophile: format dan resolusi (misalnya FLAC 24/96), bitrate, sample rate, bit depth, kanal, rasio kompresi, durasi, dan ukuran file. Untuk lagu yang sedang diputar ada juga sample rate yang dikirim ke DAC, dan apa saja yang mengubah suaranya (equalizer, crossfeed, ReplayGain, balance, volume USB, penggandaan sample rate, penyesuaian sample rate untuk Bluetooth, atau konversi dari DSD). Angkanya dibaca dari file lagu.
 
 **••• → Bagikan** membuka layar bersih untuk difoto. Kartu lagu yang sedang diputar ikut berganti saat lagu berikutnya mulai; jeda dulu kalau ingin memotretnya dengan tenang. Geser ke samping untuk berpindah di antara tiga kartu:
 - **Album:** sampul besar, judul, artis, album, dan resolusi lagu.
@@ -270,7 +278,8 @@ File `.dsf` dan `.dff` dari DSD64 sampai DSD512 bisa diputar. Rimakata mengubahn
 - **File `.dff` yang dimampatkan dengan DST** belum bisa diputar. Ubah dulu di komputer menjadi `.dsf`.
 
 ## Musik yang tidak terputus
-- **Tanpa jeda antar lagu:** lagu berikutnya disiapkan sebelum lagu ini habis, jadi album live dan konser tersambung utuh. Ini berlaku untuk lagu dengan sample rate yang sama. Kalau berbeda, DAC harus diatur ulang dan ada jeda singkat.
+- **Tanpa jeda antar lagu:** lagu berikutnya disiapkan sebelum lagu ini habis, jadi album live dan konser tersambung utuh. Lewat colokan dan USB ini berlaku untuk lagu dengan sample rate yang sama. Kalau berbeda, DAC harus diatur ulang dan ada jeda singkat.
+- **Lewat Bluetooth tanpa jeda juga bila sample rate-nya berbeda.** Headphone Bluetooth hanya menerima satu sample rate, jadi Rimakata menyesuaikan lagunya dan sambungannya tidak pernah dimulai ulang. Info lagu menyebutkannya, misalnya 44,1 → 48 kHz. Suara lewat colokan dan USB tidak disesuaikan.
 - **Lanjut otomatis:** setelah lagu terakhir, musik berlanjut dengan lagu dari artis atau genre yang sama di kartumu, atau lagu lain kalau keduanya tidak ada. Matikan di **Pengaturan → Suara → Lanjut otomatis** kalau ingin musik berhenti di akhir daftar.
 
 ## Timer tidur, layar, dan baterai
@@ -340,7 +349,8 @@ Pada pemakaian pertama, mulai dengan volume rendah dan periksa:
 - [x] tombol di headphone Bluetooth memutar, menjeda, dan memilih lagu berikutnya (1.12.0)
 - [x] jeda pendek lewat Bluetooth tidak lagi diikuti senyap 2 detik (1.4.0)
 - [ ] tombol di headphone juga bekerja saat layar mati, dan untuk lagu sebelumnya (1.12.0)
-- [ ] **Unduh terjemahan** menampilkan terjemahannya dalam beberapa detik, dan membuka lagu itu lagi langsung menampilkannya tanpa Wi-Fi (1.12.3)
+- [ ] terjemahan yang diunduh muncul walau lagunya sempat diganti atau layarnya mati, dan membuka lagu itu lagi langsung menampilkannya tanpa Wi-Fi (1.12.4)
+- [ ] album yang mencampur 44,1 dan 48 kHz diputar lewat Bluetooth tanpa jeda (1.12.4)
 - [ ] berpindah ke headphone lain di tengah lagu: lagunya menunggu, lalu lanjut di sana (1.12.1)
 - [ ] lirik dua bahasa tampil dengan terjemahan di bawah barisnya (1.12.1)
 - [ ] ketukan ganda di baris Bluetooth hanya mematikan atau menyalakan sekali (1.12.1)

@@ -34,6 +34,7 @@
 #include "plays.h"
 #include "power.h"
 #include "queue.h"
+#include "rate.h"
 #include "search.h"
 #include "stock.h"
 #include "store.h"
@@ -404,6 +405,47 @@ static double tone(const int32_t *s, int n, double hz, int rate)
 
 /* A file of the test itself: without waiting until it is really on the disk, unlike write_file. */
 static bool scribble(const char *path, const void *data, size_t n) { FILE *f = fopen(path, "wb"); bool ok = f && fwrite(data, 1, n, f) == n; return f && !fclose(f) && ok; }
+/* ---- one sample rate for another ---- */
+
+/* A tone goes in, in pieces of all sizes, and how far the other rate is from the same tone is told in dB. A tone that the other rate can't hold should leave nothing.
+ * The first and the last thousandths of a second don't count: there it begins and ends all at once. */
+static double far_from(unsigned int from, unsigned int to, double hz, bool stays, int *made)
+{
+    static int32_t in[RATE_MOST * 2], out[RATE_MOST * 2]; double off = 0, whole = 0; int n = (int)(from / 10), at = 0, sent = 0, piece = 1, skip = (int)(to / 100), most = (int)(((int64_t)n * to + from - 1) / from);
+    if (!rate_set(from, to)) return 0;
+    while (true) {
+        int part = rate_room(RATE_MOST) < piece ? rate_room(RATE_MOST) : piece; part = part > n - at ? n - at : part; piece = piece * 5 % 2039 + 1;
+        for (int i = 0; i < part; ++i) { double w = 2 * M_PI * hz * (at + i) / from; in[i * 2] = (int32_t)lrint(0.9 * INT32_MAX * sin(w)); in[i * 2 + 1] = (int32_t)lrint(0.9 * INT32_MAX * cos(w)); }
+        int got = part ? rate_run(in, part, out) : rate_end(out); at += part; if (got > RATE_MOST) return 0;
+        for (int i = 0; i < got; ++i, ++sent) if (sent >= skip && sent < most - skip) { double w = 2 * M_PI * hz * sent / to, l = stays ? 0.9 * sin(w) : 0, r = stays ? 0.9 * cos(w) : 0, a = out[i * 2] / (double)INT32_MAX - l, b = out[i * 2 + 1] / (double)INT32_MAX - r; off += a * a + b * b; whole += 0.81; }
+        if (!part) break;
+    }
+    *made = sent; return whole > 0 ? 10 * log10(off / whole + 1e-20) : 0;
+}
+
+static void test_rate(void)
+{
+    static const unsigned int songs[] = {8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000}, far[] = {44100, 48000, 88200, 96000};
+    for (size_t i = 0; i < ARRAY_LEN(songs); ++i) for (size_t k = 0; k < ARRAY_LEN(far); ++k) {
+        unsigned int from = songs[i], to = far[k], low = from < to ? from : to; if (from == to || (k > 1 && i % 3)) continue; /* the last two are seldom */
+        /* What can be heard is as it was: nothing louder than -90 dB is added, right up to 20 kHz or as far as the song goes. */
+        int made = 0; double top = low * 0.4535 < 20000 ? low * 0.4535 : 20000, worst = far_from(from, to, top, true, &made), by = from == 44100 || to == 44100 ? far_from(from, to, 997, true, &made) : -100; CHECK(worst < -90 && by < -90, "%u ke %u Hz: %.1f dB di %.0f Hz, %.1f dB di 997 Hz", from, to, worst, top, by);
+        /* No frame too many or too few: over an album the place in the songs would wander off. */
+        CHECK(made == (int)(((int64_t)(from / 10) * to + from - 1) / from), "%u ke %u Hz: %d", from, to, made);
+        /* What the other rate can't hold is gone, and doesn't come back as another tone. From 48 to 44.1 kHz there is nothing up there that the song could have. */
+        if (to < from && low - top + 50 < from / 2.0) { worst = far_from(from, to, low - top + 50, false, &made); CHECK(worst < -90, "%u ke %u Hz: %.1f dB dari %.0f Hz", from, to, worst, low - top + 50); }
+    }
+    /* However it is cut into pieces, the same comes out, and after a jump nothing of what was before. */
+    static int32_t in[9000 * 2], once[9900 * 2], again[9900 * 2]; srand(7); for (int i = 0; i < 9000 * 2; ++i) in[i] = (int32_t)((unsigned int)rand() << 1); CHECK(rate_set(44100, 48000));
+    int32_t *into[] = {once, again}; int made[2] = {0};
+    for (int t = 0; t < 2; ++t) { if (t) { rate_run(in + 700, 500, again); rate_reset(); } for (int at = 0, part; at < 9000; at += part) { part = t ? rand() % rate_room(300) + 1 : rate_room(RATE_MOST); part = part > 9000 - at ? 9000 - at : part; int got = rate_run(in + at * 2, part, into[t] + made[t] * 2); CHECK(got <= (t ? 300 : RATE_MOST), "%d", got); made[t] += got; } made[t] += rate_end(into[t] + made[t] * 2); }
+    CHECK(made[0] == 9796 && made[1] == made[0] && !memcmp(once, again, (size_t)made[0] * 8), "%d dan %d", made[0], made[1]);
+    /* As loud as can be: it stops at the edge and never turns over. A steady sound stays what it is. */
+    for (int i = 0; i < 9000; ++i) { in[i * 2] = i / 50 % 2 ? INT32_MIN : INT32_MAX; in[i * 2 + 1] = 1 << 30; } rate_reset(); int n = 0, turned = 0, moved = 0; for (int at = 0, part; at < 9000; at += part) { part = 9000 - at < rate_room(RATE_MOST) ? 9000 - at : rate_room(RATE_MOST); n += rate_run(in + at * 2, part, once + n * 2); }
+    for (int i = 200; i < n - 200; ++i) { double at = i * 44100.0 / 48000, in_it = fmod(at, 50); if (in_it > 2 && in_it < 47) turned += ((int)(at / 50) % 2 ? -1.0 : 1.0) * once[i * 2] < 0.7 * INT32_MAX; moved += abs(once[i * 2 + 1] - (1 << 30)) > 400; } CHECK(!turned && !moved && n > 9700, "%d terbalik, %d bergeser", turned, moved);
+    rate_free();
+}
+
 static void test_dsd(const char *root)
 {
     char p[300], q[300];
@@ -1527,6 +1569,7 @@ int main(int argc, char **argv)
     test_months(root);
     test_equalizer();
     test_cross();
+    test_rate();
     test_dsd(root);
     test_cell();
     test_usage(root);

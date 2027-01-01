@@ -1,11 +1,27 @@
-Rimakata 1.12.3
+Rimakata 1.12.4
 ddc3870d210057c7d1a9431bbf498bcc3396c24c50c7e1284922be440c0b7abb 1362 LISENSI.txt
 6d54adb342b3b133ba18386709720ddac78bea193e196785b39e6631293f4878 185 app.json
 fecbe87f63b92745e8655c1f5f578505ec00aa99b6bf7a2ac80ee3d1227abc8a 8229 bt.sh
 2c0687647f7212f311e7eb4bb2a13d782217b0bc468ff27dcc490fb5ff96129b 19365 icon.png
 0386217583403602be2afb311aca9f0b01d7da6bb3a4578793d5b9d2f7404293 35284 libdisc_hw.so.1
-31211f1a3902b0ff25be704749f94f66bcc6a6a27079efb4d0ff5beca92917fd 2388100 rimakata
+b91dba99fb0c27d158f2b94cce94d703489023d6ac3b623eb511b886e6a104bc 2398704 rimakata
 bcbe85b27390df7dcf289e1f6e6264a412279dc137ea9b38ae41c69f9888a35e 2398 wifi.sh
+#+1.12.4
+#+download
+#+Unduh tanpa menunggu|Terjemahan, walau ganti lagu
+#+Get it without waiting|Translations come meanwhile
+#+后台下载翻译|切换歌曲也会继续
+#+背景下載翻譯|切換歌曲也會繼續
+#+clock
+#+Jatah terjemahan|Habis? Disebut kapan ada lagi
+#+Translation limit|Says when there are more
+#+翻译额度|用完时显示何时恢复
+#+翻譯額度|用完時顯示何時恢復
+#+bluetooth
+#+Bluetooth tanpa jeda|Juga bila sample rate berbeda
+#+Bluetooth without gaps|Even if sample rates differ
+#+蓝牙无缝播放|采样率不同也不停顿
+#+藍牙無縫播放|取樣率不同也不停頓
 #+1.12.3
 #+language
 #+Pilih terjemahan|Satu ketuk di layar lirik
@@ -75,15 +91,4 @@ bcbe85b27390df7dcf289e1f6e6264a412279dc137ea9b38ae41c69f9888a35e 2398 wifi.sh
 #+News of updates|Turn on in Lyrics & internet
 #+新版本提醒|在“歌词与网络”中开启
 #+新版本提醒|在「歌詞與網路」中開啟
-#+1.11.0
-#+keyboard
-#+Papan ketik QWERTY|Huruf yang ditekan terlihat
-#+QWERTY keyboard|See each letter you press
-#+QWERTY 键盘|按下时显示字母
-#+QWERTY 鍵盤|按下時顯示字母
-#+edit
-#+Perbaiki di tengah teks|Ketuk atau geser ketikannya
-#+Fix text in the middle|Tap or slide what you typed
-#+可在中间修改文字|点按或滑动已输入的文字
-#+可在中間修改文字|點按或滑動已輸入的文字
-tanda MEQCIGN0m5o0a1LdYmWGrd2l0gCk31Jsdd+fVfbIvv+UMv/SAiBqwvjxTt+OtUhxVXwmXR8G0GM1yEaWy5XIfpBVRvr2Lg==
+tanda MEYCIQCzn/DhOJiDxPXILwrDaQOSDzLwDxPYUGO0ih+PcLolgwIhAO4N5EPsMz2KdAHqTvN/bUITbwWrwZNRWl+9Sp3VPPnz

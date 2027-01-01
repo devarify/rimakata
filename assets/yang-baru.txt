@@ -5,6 +5,23 @@
 # Mandarin sederhana, dan Mandarin tradisional, masing-masing "nama|penjelasan". Pendek: nama paling banyak 24 huruf dan
 # penjelasan 29, karena satu baris di layar hanya selebar itu. Yang ditulis adalah yang bisa dilakukan orang, bukan cara membuatnya.
 
+1.12.4
+download
+Unduh tanpa menunggu|Terjemahan, walau ganti lagu
+Get it without waiting|Translations come meanwhile
+后台下载翻译|切换歌曲也会继续
+背景下載翻譯|切換歌曲也會繼續
+clock
+Jatah terjemahan|Habis? Disebut kapan ada lagi
+Translation limit|Says when there are more
+翻译额度|用完时显示何时恢复
+翻譯額度|用完時顯示何時恢復
+bluetooth
+Bluetooth tanpa jeda|Juga bila sample rate berbeda
+Bluetooth without gaps|Even if sample rates differ
+蓝牙无缝播放|采样率不同也不停顿
+藍牙無縫播放|取樣率不同也不停頓
+
 1.12.3
 language
 Pilih terjemahan|Satu ketuk di layar lirik

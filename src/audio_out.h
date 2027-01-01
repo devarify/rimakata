@@ -6,6 +6,10 @@
 
 /* DAC session plus PCM. All calls come from the player thread, except the volumes. */
 bool ao_open(unsigned int rate);
+/* The sample rate it is open with. Headphones have one of their own, whatever was asked for: then ao_fixed is true, and the sound has
+ * to be brought to that one. All others get what was asked for. */
+unsigned int ao_rate(void);
+bool ao_fixed(void);
 bool ao_write(const int32_t *frames, unsigned int count);
 /* Frames of music written but not heard yet. */
 unsigned int ao_delay(void);
@@ -42,6 +46,8 @@ void ao_route(const char *address);
 bool ao_wireless(void);
 typedef enum { AO_SOCKETS, AO_CABLE, AO_WIRELESS } ao_kind;
 ao_kind ao_way(void); /* where it goes; ao_wireless is short for the last of them */
+void ao_arrive(void);  /* what was opened last is known in all its parts */
+bool ao_arrived(void); /* false from the ao_route that sends it another way until then */
 /* How many bits a sample has on its way to the USB DAC, 0 when none is open. */
 int ao_usb_bits(void);
 extern const char *ao_alsa_library;

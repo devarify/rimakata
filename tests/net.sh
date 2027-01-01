@@ -1,5 +1,5 @@
 #!/bin/bash
-# net.sh <program> [banyak|banyak2|terjemah|terjemah2|terjemah3|terjemah4]: runs test_net or test_update with a local server and pretend Wi-Fi tools. Those parts have a
+# net.sh <program> [banyak|banyak2|terjemah|terjemah2|terjemah3|terjemah4|terjemah5]: runs test_net or test_update with a local server and pretend Wi-Fi tools. Those parts have a
 # pretend wifi.sh as well, so they needn't wait for the others.
 [ -n "$2" ] || exec 9> /tmp/rimakata-net.kunci; [ -n "$2" ] || flock 9 # both use the real wifi.sh, and that has one folder for the whole computer: one after the other
 program=$1; R=$(mktemp -d /tmp/rimakata-net-XXXXXX); mkdir -p "$R/bin" "$R/musik"
